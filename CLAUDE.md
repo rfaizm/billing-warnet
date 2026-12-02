@@ -23,7 +23,7 @@ Update this table at the end of every milestone. Mark the active one with 🔨.
  
 | # | Milestone | Status |
 |---|---|---|
-| M0 | Repo skeleton, .gitignore, README, CI green | 🔨 |
+| M0 | Repo skeleton, .gitignore, README, CI green | ✅ |
 | M1 | `Warnet.Core` domain rules + unit tests | ⬜ |
 | M2 | Operator app + embedded server + DB + login + PC dashboard + FakeAgent + pairing | ⬜ |
 | M3 | Agent Service + lock screen UI + named pipe + VM pairs | ⬜ |
@@ -79,4 +79,17 @@ Keep the dependency rules in TRD §4. Core and Contracts reference nothing.
 - Write or update tests for any rule about money, time, wallets, or expiry.
 - After coding: run `dotnet build` and `dotnet test` yourself, then give "How to check".
 - At the end of a milestone: update the status table above and commit with a clear message.
+
+## Tests: four layers
+
+Every change adds the tests of each layer it touches. Code built before this rule (Nov 2026) gets its missing tests added later (`docs/PRD.md`).
+
+| Layer | What | Required for |
+|---|---|---|
+| **Unit** | Pure logic, no network or database | every backend domain rule, every Android ViewModel, every admin `domain`/`application` function |
+| **Integration** | One codebase against a real or fake neighbour | every backend endpoint (API seam, real PostGIS), every Android repository (fake server), every admin repository (mocked API) |
+| **Contract** | Requests and responses match `api/openapi.yaml` | automatic in every backend API test: nothing to write, but a new endpoint must be in the contract first |
+| **E2E** | A key journey on the real stack | each key journey in the PRD (Maestro for Android, Playwright for admin), added when that journey ships |
+
+Each codebase's `CLAUDE.md` says how. CI runs them all on every pull request.
  
