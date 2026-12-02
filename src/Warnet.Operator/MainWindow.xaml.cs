@@ -1,9 +1,9 @@
 ﻿using System.IO;
 using System.Windows;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using MudBlazor.Services;
-using Warnet.Infrastructure;
+using Warnet.Server;
 
 namespace Warnet.Operator;
 
@@ -16,23 +16,29 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(dataDir);
         var dbPath = Path.Combine(dataDir, "warnet.db");
 
-        // Services = shared objects the Blazor pages can ask for.
-        var services = new ServiceCollection();
-        services.AddWpfBlazorWebView();
-        services.AddMudServices();
-        services.AddDbContextFactory<WarnetDbContext>(o => o.UseSqlite($"Data Source={dbPath}"));
-        services.AddSingleton<OperatorAccounts>();
-        var provider = services.BuildServiceProvider();
+        // One set of services for both the web server and the Blazor pages,
+        // so they share the same database and (later) the same live PC list.
+        var builder = WarnetServer.CreateBuilder(dbPath);
+        builder.Services.AddWpfBlazorWebView();
+        builder.Services.AddMudServices();
+        var server = builder.Build();
+        WarnetServer.Setup(server);
 
-        // Create the database on first run, or add new tables after an update.
-        // ponytail: no backup before migrating yet; BackupJob arrives in M8 (TRD section 10).
-        using (var db = provider.GetRequiredService<IDbContextFactory<WarnetDbContext>>().CreateDbContext())
+        try
         {
-            db.Database.Migrate();
-            db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;"); // saved in the file, safe to repeat
+            server.Start(); // runs in the background; the window stays responsive
+        }
+        catch (IOException)
+        {
+            // ponytail: no single-instance guard yet (TRD section 3.2), this message covers the common case.
+            MessageBox.Show(
+                "Port 5000 sudah dipakai. Mungkin aplikasi operator sudah berjalan.",
+                "Warnet Operator", MessageBoxButton.OK, MessageBoxImage.Error);
+            Application.Current.Shutdown();
+            return;
         }
 
-        Resources.Add("services", provider);
+        Resources.Add("services", server.Services);
         InitializeComponent();
     }
 }
