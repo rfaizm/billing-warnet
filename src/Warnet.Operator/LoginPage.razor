@@ -1,0 +1,39 @@
+@inject OperatorAccounts Accounts
+
+<MudPaper Class="pa-6">
+    <MudText Typo="Typo.h5" Class="mb-4">Masuk Operator</MudText>
+
+    <form @onsubmit="LoginAsync">
+        <MudTextField @bind-Value="_username" Label="Username" Immediate="true" />
+        <MudTextField @bind-Value="_password" Label="Kata sandi" InputType="InputType.Password" Immediate="true" />
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-4">@_error</MudAlert>
+        }
+
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Class="mt-4">
+            Masuk
+        </MudButton>
+    </form>
+</MudPaper>
+
+@code {
+    [Parameter] public EventCallback<OperatorAccount> OnLoggedIn { get; set; }
+
+    private string _username = "";
+    private string _password = "";
+    private string? _error;
+
+    private async Task LoginAsync()
+    {
+        var account = await Accounts.LoginAsync(_username, _password);
+        if (account is null)
+        {
+            _error = "Username atau kata sandi salah.";
+            _password = "";
+            return;
+        }
+        await OnLoggedIn.InvokeAsync(account);
+    }
+}

@@ -1,0 +1,48 @@
+@inject OperatorAccounts Accounts
+
+<MudPaper Class="pa-6">
+    <MudText Typo="Typo.h5">Selamat datang!</MudText>
+    <MudText Typo="Typo.body1" Class="mb-4">Buat akun operator pertama. Akun ini punya akses penuh.</MudText>
+
+    <form @onsubmit="SaveAsync">
+        <MudTextField @bind-Value="_name" Label="Nama" Immediate="true" />
+        <MudTextField @bind-Value="_username" Label="Username" Immediate="true" />
+        <MudTextField @bind-Value="_password" Label="Kata sandi" InputType="InputType.Password" Immediate="true"
+                      HelperText="@($"Minimal {OperatorAccounts.MinPasswordLength} karakter")" />
+        <MudTextField @bind-Value="_confirm" Label="Ulangi kata sandi" InputType="InputType.Password" Immediate="true" />
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-4">@_error</MudAlert>
+        }
+
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Class="mt-4">
+            Simpan
+        </MudButton>
+    </form>
+</MudPaper>
+
+@code {
+    [Parameter] public EventCallback OnCreated { get; set; }
+
+    private string _name = "";
+    private string _username = "";
+    private string _password = "";
+    private string _confirm = "";
+    private string? _error;
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_username))
+            _error = "Nama dan username wajib diisi.";
+        else if (_password.Length < OperatorAccounts.MinPasswordLength)
+            _error = $"Kata sandi minimal {OperatorAccounts.MinPasswordLength} karakter.";
+        else if (_password != _confirm)
+            _error = "Kata sandi dan ulangan tidak sama.";
+        else
+        {
+            await Accounts.CreateFirstAsync(_name, _username, _password);
+            await OnCreated.InvokeAsync();
+        }
+    }
+}

@@ -1,5 +1,32 @@
+@inject OperatorAccounts Accounts
+
 <MudThemeProvider />
 
-<MudContainer Class="mt-8">
-    <MudText Typo="Typo.h3">Halo Operator</MudText>
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+    @if (_hasOperator is null)
+    {
+        <MudProgressCircular Indeterminate="true" />
+    }
+    else if (_hasOperator == false)
+    {
+        <SetupWizard OnCreated="() => _hasOperator = true" />
+    }
+    else if (_current is null)
+    {
+        <LoginPage OnLoggedIn="account => _current = account" />
+    }
+    else
+    {
+        <MudText Typo="Typo.h3">Halo, @_current.Name</MudText>
+        <MudButton Variant="Variant.Outlined" Class="mt-4" OnClick="() => _current = null">Keluar akun</MudButton>
+    }
 </MudContainer>
+
+@code {
+    private bool? _hasOperator;
+
+    // The operator who is logged in right now (null = nobody).
+    private OperatorAccount? _current;
+
+    protected override async Task OnInitializedAsync() => _hasOperator = await Accounts.AnyExistsAsync();
+}
