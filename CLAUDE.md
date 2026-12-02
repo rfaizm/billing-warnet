@@ -34,8 +34,8 @@ Update this table at the end of every milestone. Mark the active one with 🔨.
 | M8 | Ledger, void, shift close, reports, Excel export, backup | ⬜ |
 | M9 | Waiting list, real printer, operator installer, demo rehearsal | ⬜ |
  
-Last thing done: _M0 skeleton built locally (build + test pass)_
-Next step: _Push to GitHub, see CI green, then close M0_
+Last thing done: _M0 done — skeleton pushed, CI green on GitHub_
+Next step: _M1 — `Warnet.Core` domain rules + unit tests_
  
 ## Environment
 - Windows, PowerShell. Project folder: `E:\Project\warnet-billing`
