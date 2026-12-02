@@ -16,7 +16,7 @@ git --version        # should show a version
 code --version       # VS Code
 claude --version     # Claude Code
 ```
-- [ ] All 4 show a version. If one fails → install that tool first.
+- [x] All 4 show a version. If one fails → install that tool first.
 ### 0.2 Keep NuGet off drive C (2 min)
 ```powershell
 setx NUGET_PACKAGES "E:\nuget"
@@ -25,7 +25,7 @@ Close PowerShell and open it again. Check:
 ```powershell
 echo $env:NUGET_PACKAGES     # should show E:\nuget
 ```
-- [ ] Shows `E:\nuget`
+- [x] Shows `E:\nuget`
 ### 0.3 Put the files in place (5 min)
 In `E:\Project\warnet-billing`:
 ```
@@ -36,7 +36,7 @@ warnet-billing\
    ├─ TRD.md
    └─ GUIDE.md        <- this file
 ```
-- [ ] Files are in place
+- [x] Files are in place
 ### 0.4 Start git (3 min)
 ```powershell
 cd E:\Project\warnet-billing
@@ -44,7 +44,7 @@ git init
 git add .
 git commit -m "docs: add PRD, TRD, CLAUDE.md, guide"
 ```
-- [ ] `git log` shows 1 commit
+- [x] `git log` shows 1 commit
 ### 0.5 Start Claude Code (2 min)
 ```powershell
 cd E:\Project\warnet-billing
@@ -54,7 +54,7 @@ First prompt to test it read CLAUDE.md:
 ```
 Read CLAUDE.md, docs/PRD.md and docs/TRD.md. Tell me in 5 simple bullets what this project is and what milestone we start with. Do not write code yet.
 ```
-- [ ] Claude answers in simple English and says "M0"
+- [x] Claude answers in simple English and says "M0"
 ---
  
 ## M0 — Empty project skeleton (about 1–2 hours)

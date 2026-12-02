@@ -23,7 +23,7 @@ Update this table at the end of every milestone. Mark the active one with 🔨.
  
 | # | Milestone | Status |
 |---|---|---|
-| M0 | Repo skeleton, .gitignore, README, CI green | ⬜ |
+| M0 | Repo skeleton, .gitignore, README, CI green | 🔨 |
 | M1 | `Warnet.Core` domain rules + unit tests | ⬜ |
 | M2 | Operator app + embedded server + DB + login + PC dashboard + FakeAgent + pairing | ⬜ |
 | M3 | Agent Service + lock screen UI + named pipe + VM pairs | ⬜ |
@@ -34,8 +34,8 @@ Update this table at the end of every milestone. Mark the active one with 🔨.
 | M8 | Ledger, void, shift close, reports, Excel export, backup | ⬜ |
 | M9 | Waiting list, real printer, operator installer, demo rehearsal | ⬜ |
  
-Last thing done: _(nothing yet)_
-Next step: _M0_
+Last thing done: _M0 skeleton built locally (build + test pass)_
+Next step: _Push to GitHub, see CI green, then close M0_
  
 ## Environment
 - Windows, PowerShell. Project folder: `E:\Project\warnet-billing`

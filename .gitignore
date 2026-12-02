@@ -1,0 +1,16 @@
+# Build output
+bin/
+obj/
+publish/
+TestResults/
+
+# Local data and secrets (TRD §17) - never commit
+appsettings.*.local.json
+secrets.dat
+*.db
+*.db-shm
+*.db-wal
+
+# Editor files
+.vs/
+*.user
