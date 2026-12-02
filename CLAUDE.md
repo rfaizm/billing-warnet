@@ -92,4 +92,38 @@ Every change adds the tests of each layer it touches. Code built before this rul
 | **E2E** | A key journey on the real stack | each key journey in the PRD (Maestro for Android, Playwright for admin), added when that journey ships |
 
 Each codebase's `CLAUDE.md` says how. CI runs them all on every pull request.
+
+### Commit messages: Conventional Commits
+
+```
+<type>(<scope>): <summary>
+
+<body: why this change, and anything surprising>
+
+Refs: #<issue>
+```
+
+- **type**: `feat` (new behaviour), `fix` (bug), `refactor` (same behaviour, better code), `test`, `docs`, `chore` (tooling, deps), `ci`, `perf`.
+- **scope**: `backend`, `passenger`, `driver`, `android-core`, `admin`, `api`, `deploy`, `docs`.
+- **summary**: imperative mood, lowercase, 72 characters max, no period. Example: `feat(backend): expire requested bookings after accept window`.
+- **body**: wrap at 72. Explain *why*, not what the diff already shows.
+- One logical change per commit. A breaking API change adds `!` after the scope and a `BREAKING CHANGE:` line in the body.
+- `Refs:` only when an issue exists.
+- Let user do the commit, just guide the user how to commi### Commit messages: Conventional Commits
+
+```
+<type>(<scope>): <summary>
+
+<body: why this change, and anything surprising>
+
+Refs: #<issue>
+```
+
+- **type**: `feat` (new behaviour), `fix` (bug), `refactor` (same behaviour, better code), `test`, `docs`, `chore` (tooling, deps), `ci`, `perf`.
+- **scope**: `backend`, `passenger`, `driver`, `android-core`, `admin`, `api`, `deploy`, `docs`.
+- **summary**: imperative mood, lowercase, 72 characters max, no period. Example: `feat(backend): expire requested bookings after accept window`.
+- **body**: wrap at 72. Explain *why*, not what the diff already shows.
+- One logical change per commit. A breaking API change adds `!` after the scope and a `BREAKING CHANGE:` line in the body.
+- `Refs:` only when an issue exists.
+
  
