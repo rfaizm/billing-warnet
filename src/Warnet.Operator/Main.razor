@@ -2,25 +2,32 @@
 
 <MudThemeProvider />
 
-<MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
-    @if (_hasOperator is null)
-    {
-        <MudProgressCircular Indeterminate="true" />
-    }
-    else if (_hasOperator == false)
-    {
+@if (_hasOperator is null)
+{
+    <MudProgressCircular Indeterminate="true" Class="ma-8" />
+}
+else if (_hasOperator == false)
+{
+    <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
         <SetupWizard OnCreated="() => _hasOperator = true" />
-    }
-    else if (_current is null)
-    {
+    </MudContainer>
+}
+else if (_current is null)
+{
+    <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
         <LoginPage OnLoggedIn="account => _current = account" />
-    }
-    else
-    {
-        <MudText Typo="Typo.h3">Halo, @_current.Name</MudText>
-        <MudButton Variant="Variant.Outlined" Class="mt-4" OnClick="() => _current = null">Keluar akun</MudButton>
-    }
-</MudContainer>
+    </MudContainer>
+}
+else
+{
+    <MudContainer MaxWidth="MaxWidth.Large" Class="mt-4">
+        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-4">
+            <MudText Typo="Typo.h5">Halo, @_current.Name</MudText>
+            <MudButton Variant="Variant.Outlined" OnClick="() => _current = null">Keluar akun</MudButton>
+        </MudStack>
+        <Dashboard />
+    </MudContainer>
+}
 
 @code {
     private bool? _hasOperator;

@@ -1,0 +1,90 @@
+@implements IDisposable
+@inject PcRegistry Registry
+@inject PcPresence Presence
+
+<MudPaper Class="pa-4 mb-4">
+    <MudText Typo="Typo.h6">Tambah PC</MudText>
+    <form @onsubmit="AddPcAsync">
+        <MudStack Row="true" AlignItems="AlignItems.End">
+            <MudTextField @bind-Value="_code" Label="Kode di layar PC" MaxLength="6" Immediate="true" />
+            <MudNumericField @bind-Value="_number" Label="Nomor PC" Min="1" Max="999" Immediate="true" />
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary">Tambah</MudButton>
+        </MudStack>
+    </form>
+    @if (_message is not null)
+    {
+        <MudAlert Severity="_severity" Class="mt-3">@_message</MudAlert>
+    }
+</MudPaper>
+
+@if (_pcs.Count == 0)
+{
+    <MudText>Belum ada PC. Ketik kode yang tampil di layar PC pelanggan di atas.</MudText>
+}
+
+<MudGrid>
+    @foreach (var pc in _pcs)
+    {
+        var online = Presence.IsOnline(pc.Id);
+        <MudItem xs="6" sm="4" md="3">
+            <MudCard Outlined="true">
+                <MudCardContent>
+                    <MudText Typo="Typo.h5">PC @pc.Number.ToString("00")</MudText>
+                    <MudText Typo="Typo.body2" Class="mb-2">@pc.MachineName</MudText>
+                    <MudChip T="string" Size="Size.Small" Color="@(online ? Color.Success : Color.Default)">
+                        @(online ? "Online" : "Offline")
+                    </MudChip>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    }
+</MudGrid>
+
+@code {
+    private List<Pc> _pcs = [];
+    private string _code = "";
+    private int _number = 1;
+    private string? _message;
+    private Severity _severity;
+
+    // Redraw every second so Online/Offline is never more than ~1 s old (PRD: within ~2 s).
+    private readonly PeriodicTimer _timer = new(TimeSpan.FromSeconds(1));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        _ = RedrawLoopAsync();
+    }
+
+    private async Task RedrawLoopAsync()
+    {
+        while (await _timer.WaitForNextTickAsync())
+            await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadAsync()
+    {
+        _pcs = await Registry.ListAsync();
+        _number = await Registry.NextFreeNumberAsync();
+    }
+
+    private async Task AddPcAsync()
+    {
+        var number = _number;
+        var result = await Registry.ApproveAsync(_code, number);
+        (_severity, _message) = result switch
+        {
+            ApproveResult.Ok => (Severity.Success, $"PC {number:00} berhasil ditambahkan."),
+            ApproveResult.NumberTaken => (Severity.Error, $"Nomor PC {number} sudah dipakai."),
+            ApproveResult.InvalidNumber => (Severity.Error, "Nomor PC harus 1 sampai 999."),
+            _ => (Severity.Error, "Kode tidak ditemukan atau sudah kedaluwarsa. Cek lagi kode di layar PC."),
+        };
+        if (result == ApproveResult.Ok)
+        {
+            _code = "";
+            await LoadAsync();
+        }
+    }
+
+    public void Dispose() => _timer.Dispose();
+}
