@@ -24,8 +24,8 @@ Update this table at the end of every milestone. Mark the active one with 🔨.
 | # | Milestone | Status |
 |---|---|---|
 | M0 | Repo skeleton, .gitignore, README, CI green | ✅ |
-| M1 | `Warnet.Core` domain rules + unit tests | ⬜ |
-| M2 | Operator app + embedded server + DB + login + PC dashboard + FakeAgent + pairing | ⬜ |
+| M1 | `Warnet.Core` domain rules + unit tests | ✅ |
+| M2 | Operator app + embedded server + DB + login + PC dashboard + FakeAgent + pairing | 🔨 |
 | M3 | Agent Service + lock screen UI + named pipe + VM pairs | ⬜ |
 | M4 | Sessions: tickets, members, cash, pending cash code, time engine | ⬜ |
 | M5 | Midtrans QRIS sandbox | ⬜ |
@@ -34,8 +34,8 @@ Update this table at the end of every milestone. Mark the active one with 🔨.
 | M8 | Ledger, void, shift close, reports, Excel export, backup | ⬜ |
 | M9 | Waiting list, real printer, operator installer, demo rehearsal | ⬜ |
  
-Last thing done: _M0 done — skeleton pushed, CI green on GitHub_
-Next step: _M1 — `Warnet.Core` domain rules + unit tests_
+Last thing done: _M1 done — HourWallet, GuestTicket, LedgerEntry + void, Shift close; 55 tests green_
+Next step: _M2 — Operator app + embedded server + DB + login_
  
 ## Environment
 - Windows, PowerShell. Project folder: `E:\Project\warnet-billing`
