@@ -1,4 +1,4 @@
-namespace Warnet.Core;
+﻿namespace Warnet.Core;
 
 // A printed guest ticket: login with code + PIN on a PC of this class.
 public sealed class GuestTicket
@@ -33,14 +33,15 @@ public sealed class GuestTicket
     public void CountReprint() => ReprintCount++;
 }
 
-public enum BatchSource { Purchase }
+public enum BatchSource { Purchase, DevSeed }
 
 // Hours from ONE purchase. Each batch has its own expiry (buying more never extends older ones).
-// The owner is a guest ticket OR an operator-started session.
+// The owner is a guest ticket, a member, OR an operator-started session.
 public sealed class HourBatch
 {
     public int Id { get; private set; }
     public int? TicketId { get; private set; }
+    public int? MemberId { get; private set; }
     public int? SessionId { get; private set; }
     public int PcClassId { get; private set; }
     public int MinutesInitial { get; private set; }
@@ -52,19 +53,35 @@ public sealed class HourBatch
 
     private HourBatch() { } // for EF Core
 
-    // Hours bought now. Validity follows the biggest package in the split.
+    // Hours bought now. Validity follows the biggest package in the split (100 h: 30 days).
     public static HourBatch Bought(int pcClassId, int hours, DateTime nowUtc, int paymentId) => new()
     {
         PcClassId = pcClassId,
         MinutesInitial = hours * 60,
         MinutesBalance = hours * 60,
         PurchasedAtUtc = nowUtc,
-        ExpiresAtUtc = PackageValidity.ForChosenHoursUtc(hours, nowUtc),
+        ExpiresAtUtc = PackageValidity.ForPurchaseUtc(hours, nowUtc),
         Source = BatchSource.Purchase,
         PaymentId = paymentId
     };
 
+    // DEV DATA ONLY (Debug build seed): a batch with some minutes already used.
+    public static HourBatch DevSeed(int memberId, int pcClassId, int packageHours, int minutesLeft, DateTime expiresAtUtc, DateTime nowUtc) => new()
+    {
+        MemberId = memberId,
+        PcClassId = pcClassId,
+        MinutesInitial = packageHours * 60,
+        MinutesBalance = minutesLeft,
+        PurchasedAtUtc = nowUtc,
+        ExpiresAtUtc = expiresAtUtc,
+        Source = BatchSource.DevSeed
+    };
+
+    // Package name for screens, from the size at purchase: "10 Jam", "100 Jam", "6 Jam".
+    public string PackageName => $"{MinutesInitial / 60} Jam";
+
     public void AssignToTicket(int ticketId) => TicketId = ticketId;
+    public void AssignToMember(int memberId) => MemberId = memberId;
     public void AssignToSession(int sessionId) => SessionId = sessionId;
 
     // Can still be used: has minutes and not expired.
@@ -78,6 +95,15 @@ public sealed class HourBatch
 
     // Leftover minutes are gone (e.g. operator-started session ended).
     public void Clear() => MinutesBalance = 0;
+
+    // Validity is over but minutes are left: they are lost ("hangus"), not income. Returns the minutes lost.
+    public int ExpireIfDue(DateTime nowUtc)
+    {
+        if (MinutesBalance <= 0 || ExpiresAtUtc > nowUtc) return 0;
+        var lost = MinutesBalance;
+        MinutesBalance = 0;
+        return lost;
+    }
 }
 
 public enum SessionState { Active, Grace, Ended }
@@ -90,6 +116,7 @@ public sealed class PcSession
     public int Id { get; private set; }
     public int PcId { get; private set; }
     public int? TicketId { get; private set; }
+    public int? MemberId { get; private set; }
     public bool IsOperatorStarted { get; private set; }  // started by operator, no ticket
     public DateTime StartedAtUtc { get; private set; }
     public DateTime? EndedAtUtc { get; private set; }
@@ -115,6 +142,16 @@ public sealed class PcSession
     {
         PcId = pcId,
         TicketId = ticketId,
+        StartedAtUtc = nowUtc,
+        LastTickUtc = nowUtc,
+        State = SessionState.Active
+    };
+
+    // Member pressed MULAI MAIN (or registered and paid) on this PC.
+    public static PcSession StartWithMember(int pcId, int memberId, DateTime nowUtc) => new()
+    {
+        PcId = pcId,
+        MemberId = memberId,
         StartedAtUtc = nowUtc,
         LastTickUtc = nowUtc,
         State = SessionState.Active

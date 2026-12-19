@@ -64,7 +64,9 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
             var batches = await SaleService.BatchesOfAsync(db, s, pc.PcClassId);
             var label = s.TicketId is { } tid
                 ? "Tiket " + await db.GuestTickets.Where(t => t.Id == tid).Select(t => t.Code).SingleAsync()
-                : "Tamu";
+                : s.MemberId is { } mid
+                    ? "Member " + await db.Members.Where(m => m.Id == mid).Select(m => m.Username).SingleAsync()
+                    : "Tamu";
             var status = s.State == SessionState.Grace ? PcStatus.MasaTenggang : PcStatus.Dipakai;
             cards.Add(new PcCard(pc.Id, pc.Number, cls.Id, cls.Name, cls.Kind, status, label,
                 s.SecondsLeft(batches, now), s.GraceSecondsLeft(now), s.Id, online));

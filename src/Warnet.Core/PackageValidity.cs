@@ -1,4 +1,4 @@
-namespace Warnet.Core;
+﻿namespace Warnet.Core;
 
 // Until when bought hours can be used. Computed ONCE, when the hours are bought.
 public static class PackageValidity
@@ -20,6 +20,10 @@ public static class PackageValidity
     // 11h -> 10h rule (+48h), 6h -> 5h rule (+24h), 3h -> 1h rule (end of day).
     public static DateTime ForChosenHoursUtc(int hours, DateTime purchasedUtc) =>
         ExpiresAtUtc(PackagePricing.BiggestPackageHours(hours), purchasedUtc);
+
+    // Any purchase: 100 h package (members) -> 30 days; 1..30 h -> the "choose your hours" rule.
+    public static DateTime ForPurchaseUtc(int hours, DateTime purchasedUtc) =>
+        hours == PackagePricing.MemberOnlyHours ? ExpiresAtUtc(hours, purchasedUtc) : ForChosenHoursUtc(hours, purchasedUtc);
 
     // 23:59:59 of the same Jakarta day, as UTC.
     private static DateTime EndOfDayUtc(DateTime utc)

@@ -1,4 +1,4 @@
-namespace Warnet.Core;
+﻿namespace Warnet.Core;
 
 // One line in the audit log: who did what, and when.
 // Append-only: a line is never changed or deleted (Infrastructure blocks it).
@@ -45,4 +45,11 @@ public static class AuditActions
     public const string OrderRejected = "OrderRejected";
     public const string OrderExpired = "OrderExpired";
     public const string OrderCancelled = "OrderCancelled";
+    public const string MemberLoginOk = "MemberLoginOk";
+    public const string MemberLoginFailed = "MemberLoginFailed";
+    public const string MemberCreated = "MemberCreated";
+    public const string MemberPasswordChanged = "MemberPasswordChanged";
+    public const string MemberPasswordReset = "MemberPasswordReset";
+    public const string BatchExpired = "BatchExpired";
+    public const string SettingChanged = "SettingChanged";
 }

@@ -31,6 +31,14 @@ public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats) :
     public Task<PurchaseResult> RequestPurchase(PurchaseRequest req) => agents.RequestPurchaseAsync(PcId, req);
     public Task CancelPurchase() => agents.CancelPurchaseAsync(PcId);
     public Task Logout() => agents.LogoutAsync(PcId);
+
+    // Alur 4: members
+    public Task<LoginResult> LoginMember(MemberLogin login) => agents.LoginMemberAsync(PcId, login.Username, login.Password);
+    public Task<LoginResult> ChangeMemberPassword(ChangePasswordRequest req) => agents.ChangeMemberPasswordAsync(PcId, req);
+    public Task<LoginResult> StartMemberSession() => agents.StartMemberSessionAsync(PcId);
+    public Task LeaveMemberHome() => agents.LeaveMemberHomeAsync(PcId);
+    public Task<List<HourPrice>> GetRegisterPrices() => agents.GetRegisterPricesAsync(PcId);
+    public Task<PurchaseResult> RequestRegister(RegisterRequest req) => agents.RequestRegisterAsync(PcId, req);
 #if DEBUG
     public Task SimulateQrisPaid() => agents.SimulateQrisPaidAsync(PcId);
 #endif
@@ -71,8 +79,15 @@ public sealed class AgentNotifier(
 
     private void OnPaid(Payment p)
     {
-        if (p.Kind == SaleKind.AddToSession && p.PcId is { } pcId)
-            _ = Safe(() => hub.Clients.Group(AgentHub.Group(pcId)).PurchaseCompleted(new PurchaseCompletedDto(p.Hours, p.Amount)));
+        if (!AgentService.PcQrisKinds.Contains(p.Kind) || p.PcId is not { } pcId) return;
+        var message = p.Kind switch
+        {
+            SaleKind.MemberRegister => $"🎉 Akun {p.Username} dibuat. Selamat main!",
+            SaleKind.MemberBuy when p.Method == PaymentMethod.Cash => $"✓ Kasir sudah terima pembayaran. +{p.Hours} Jam masuk ke akunmu.",
+            SaleKind.MemberBuy => $"✓ Pembayaran berhasil. +{p.Hours} Jam masuk ke akunmu.",
+            _ => null
+        };
+        _ = Safe(() => hub.Clients.Group(AgentHub.Group(pcId)).PurchaseCompleted(new PurchaseCompletedDto(p.Hours, p.Amount, message)));
     }
 
     private static async Task Safe(Func<Task> send)
@@ -97,7 +112,7 @@ public sealed class PaymentPoller(
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
                 var open = await db.Payments
                     .Where(p => p.Status == PaymentStatus.Pending && p.Method == PaymentMethod.Qris
-                        && p.Kind == SaleKind.AddToSession && p.PcId != null)
+                        && AgentService.PcQrisKinds.Contains(p.Kind) && p.PcId != null)
                     .Select(p => new { p.Id, PcId = p.PcId!.Value })
                     .ToListAsync(ct);
 

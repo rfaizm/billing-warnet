@@ -1,4 +1,4 @@
-namespace Warnet.Core;
+﻿namespace Warnet.Core;
 
 public enum PaymentMethod { Cash, Qris }
 public enum PaymentStatus { Pending, Paid, Failed, Cancelled, Expired }
@@ -8,7 +8,9 @@ public enum SaleKind
 {
     GuestTicket,   // printed ticket (code + PIN)
     StartSession,  // operator starts a guest session on a free PC
-    AddToSession   // "Tambah Paket" for a PC that is playing
+    AddToSession,  // "Tambah Paket" for a PC that is playing
+    MemberBuy,     // a member buys hours (PC or counter)
+    MemberRegister // new member account + first package (10 h or 100 h), created ONLY after payment
 }
 
 // One payment (cash or QRIS) for one sale. It also remembers WHAT is bought,
@@ -34,6 +36,9 @@ public sealed class Payment
     public int? PcId { get; private set; }
     public int? SessionId { get; private set; }
     public int? TicketId { get; private set; }  // filled after a ticket was made
+    public int? MemberId { get; private set; }  // MemberBuy, or MemberRegister after the account was made
+    public string? Username { get; private set; }      // MemberRegister: reserved name until paid / closed
+    public string? PasswordHash { get; private set; }  // MemberRegister: hash only, cleared after the account is made
 
     private Payment() { } // for EF Core
 
@@ -69,6 +74,17 @@ public sealed class Payment
     public void SetOrderId(string orderId) => OrderId = orderId;
     public void SetSessionId(int sessionId) => SessionId = sessionId;
     public void SetTicketId(int ticketId) => TicketId = ticketId;
+    public void SetMember(int memberId) => MemberId = memberId;
+
+    // Registration: who will be created when this payment is paid.
+    public void SetNewMember(string username, string passwordHash)
+    {
+        Username = MemberRules.Normalize(username);
+        PasswordHash = passwordHash;
+    }
+
+    // The account exists now: do not keep the password hash on the payment.
+    public void ClearNewMemberSecret() => PasswordHash = null;
 
     // Pending -> Paid, only once. Returns false if it was already paid (nothing to do again).
     public bool MarkPaid(DateTime nowUtc)

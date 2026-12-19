@@ -23,6 +23,8 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
     public DbSet<PendingOrder> PendingOrders => Set<PendingOrder>();
+    public DbSet<Member> Members => Set<Member>();
+    public DbSet<Setting> Settings => Set<Setting>();
 
     // Every context gets the guard that keeps AuditLog and LedgerEntry append-only.
     protected override void OnConfiguring(DbContextOptionsBuilder b) => b.AddInterceptors(AppendOnlyGuard.Instance);
@@ -65,8 +67,25 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             e.HasIndex(x => x.TicketId);
             e.HasIndex(x => x.SessionId);
             e.HasIndex(x => x.ExpiresAtUtc);
+            e.HasIndex(x => x.MemberId);
         });
-        m.Entity<PcSession>(e => e.HasIndex(x => new { x.PcId, x.State }));
+        m.Entity<PcSession>(e =>
+        {
+            e.HasIndex(x => new { x.PcId, x.State });
+            // One running session per member, enforced by the database too (two PCs at the same moment).
+            e.HasIndex(x => x.MemberId).IsUnique()
+                .HasFilter($"\"MemberId\" IS NOT NULL AND \"State\" <> {(int)SessionState.Ended}");
+        });
+        m.Entity<Member>(e =>
+        {
+            e.HasIndex(x => x.Username).IsUnique();
+            e.Property(x => x.Username).HasMaxLength(20);
+        });
+        m.Entity<Setting>(e =>
+        {
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(50);
+        });
         m.Entity<Payment>(e =>
         {
             e.HasIndex(x => x.OrderId).IsUnique();

@@ -31,6 +31,7 @@ public sealed class TestDb : IDisposable
     public SessionTicker Ticker { get; }
     public OrderService Orders { get; }
     public AgentService Agents { get; }
+    public MemberService Members { get; }
     // Own clock that never moves: all 24 PCs stay online unless a test says otherwise.
     public HeartbeatMonitor Heartbeats { get; } = new(new FakeTimeProvider());
 
@@ -49,7 +50,8 @@ public sealed class TestDb : IDisposable
         Dashboard = new DashboardService(Factory, Time, Heartbeats);
         Orders = new OrderService(Factory, Time);
         Ticker = new SessionTicker(Factory, Time, OpenPayments, writeLock, Orders);
-        Agents = new AgentService(Factory, Time, Sales, OpenPayments, writeLock);
+        Members = new MemberService(Factory, Time);
+        Agents = new AgentService(Factory, Time, Sales, OpenPayments, writeLock, Members);
     }
 
     public WarnetDbContext Db() => Factory.CreateDbContext();
@@ -68,6 +70,20 @@ public sealed class TestDb : IDisposable
         var shift = (await Shifts.OpenAsync(op.Id, 100_000, zeroConfirmed: false)).Shift!;
         session.SignIn(op, shift);
         return session;
+    }
+
+    // A member with some hours: (classId, minutes left, expires in).
+    public int AddMember(string username, string password, params (int ClassId, int Minutes, TimeSpan ExpiresIn)[] batches)
+    {
+        using var db = Db();
+        var now = Time.GetUtcNow().UtcDateTime;
+        var member = new Member(username, SaleService.HashMemberPassword(password), now);
+        db.Members.Add(member);
+        db.SaveChanges();
+        foreach (var (classId, minutes, expiresIn) in batches)
+            db.HourBatches.Add(HourBatch.DevSeed(member.Id, classId, 10, minutes, now + expiresIn, now));
+        db.SaveChanges();
+        return member.Id;
     }
 
     public void Dispose()

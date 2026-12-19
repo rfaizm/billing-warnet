@@ -33,6 +33,7 @@ public static class ServerSetup
         // Alur 3: customer PCs connect over SignalR.
         services.AddSingleton<HeartbeatMonitor>();
         services.AddSingleton<OrderService>();
+        services.AddSingleton<MemberService>();
         services.AddSingleton<AgentService>();
         services.AddSingleton<AgentNotifier>();
         services.AddSignalR();
@@ -56,6 +57,9 @@ public static class ServerSetup
         var factory = sp.GetRequiredService<IDbContextFactory<WarnetDbContext>>();
         using (var db = factory.CreateDbContext()) db.Database.Migrate();
         DevSeed.AddDemoOperators(factory);
+#if DEBUG
+        MemberService.AddDemoMembers(factory, DateTime.UtcNow); // dev data only (Debug build)
+#endif
     }
 }
 

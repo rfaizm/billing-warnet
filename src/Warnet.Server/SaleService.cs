@@ -5,8 +5,10 @@ using Warnet.Infrastructure;
 
 namespace Warnet.Server;
 
-// What the operator wants to sell.
-public sealed record SaleRequest(SaleKind Kind, int PcClassId, int Hours, int? PcId = null, int? SessionId = null);
+// What is sold. Member sales: MemberId (MemberBuy) or Username + Password / PasswordHash (MemberRegister).
+// The plain Password is only used to make the hash, never stored.
+public sealed record SaleRequest(SaleKind Kind, int PcClassId, int Hours, int? PcId = null, int? SessionId = null,
+    int? MemberId = null, string? Username = null, string? Password = null, string? PasswordHash = null);
 
 // Price and validity shown BEFORE paying.
 public sealed record SaleQuote(int Hours, long Price, string Breakdown, DateTime ExpiresAtUtc, bool EndsToday, (int Hours, long Price)? CheaperHint);
@@ -24,30 +26,47 @@ public sealed class SaleService(
     HeartbeatMonitor? heartbeats = null)
 {
     private static readonly PasswordHasher<GuestTicket> PinHasher = new();
+    private static readonly PasswordHasher<Member> MemberHasher = new();
+
+    public static string HashMemberPassword(string password) => MemberHasher.HashPassword(null!, password);
+    public static bool MemberPasswordMatches(Member m, string password) =>
+        MemberHasher.VerifyHashedPassword(m, m.PasswordHash, password ?? "") != PasswordVerificationResult.Failed;
 
     public bool QrisReady => midtrans.IsConfigured;
 
-    // Prices of the 1h / 5h / 10h packages of a class ("hours -> price").
-    public async Task<IReadOnlyDictionary<int, long>> PricesAsync(int pcClassId)
+    // Prices of the packages of a class ("hours -> price"). Members also get the 100 h package.
+    public async Task<IReadOnlyDictionary<int, long>> PricesAsync(int pcClassId, bool forMember = false)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         return await db.Packages
-            .Where(p => p.PcClassId == pcClassId && p.Active && !p.MemberOnly)
+            .Where(p => p.PcClassId == pcClassId && p.Active && (forMember || !p.MemberOnly))
             .ToDictionaryAsync(p => p.Hours, p => p.Price);
     }
 
-    public async Task<SaleQuote> QuoteAsync(int pcClassId, int hours)
+    // Guests: 1..30 h. Members: 1..30 h or the 100 h package.
+    public async Task<SaleQuote> QuoteAsync(int pcClassId, int hours, bool forMember = false)
     {
-        CheckGuestHours(hours);
-        var prices = await PricesAsync(pcClassId);
+        CheckHours(forMember ? SaleKind.MemberBuy : SaleKind.GuestTicket, hours);
+        var prices = await PricesAsync(pcClassId, forMember);
         var now = time.GetUtcNow().UtcDateTime;
+        var big = hours == PackagePricing.MemberOnlyHours;
         return new SaleQuote(
             hours,
-            PackagePricing.PriceFor(prices, hours),
-            PackagePricing.Describe(hours),
-            PackageValidity.ForChosenHoursUtc(hours, now),
-            PackagePricing.BiggestPackageHours(hours) == 1,
-            PackagePricing.CheaperBiggerPackage(prices, hours));
+            PackagePricing.PriceForPurchase(prices, hours),
+            PackagePricing.DescribePurchase(hours),
+            PackageValidity.ForPurchaseUtc(hours, now),
+            !big && PackagePricing.BiggestPackageHours(hours) == 1,
+            big ? null : PackagePricing.CheaperBiggerPackage(prices, hours));
+    }
+
+    // Username free? Not used by a member, and not reserved by an open registration (cash order or QRIS).
+    public static async Task<bool> UsernameTakenAsync(WarnetDbContext db, string username, DateTime nowUtc)
+    {
+        var name = MemberRules.Normalize(username);
+        return await db.Members.AnyAsync(m => m.Username == name)
+            || await db.PendingOrders.AnyAsync(o => o.Username == name && o.Status == OrderStatus.Pending && o.ExpiresAtUtc > nowUtc)
+            || await db.Payments.AnyAsync(p => p.Username == name && p.Kind == SaleKind.MemberRegister
+                && p.Status == PaymentStatus.Pending && (p.ExpiresAtUtc == null || p.ExpiresAtUtc > nowUtc));
     }
 
     // Cash: money received now, sale done right away.
@@ -86,9 +105,15 @@ public sealed class SaleService(
         var session = await db.Sessions.SingleOrDefaultAsync(s => s.PcId == pcId && s.State != SessionState.Ended)
             ?? throw new InvalidOperationException("Login dulu.");
         var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        return await StartPcQrisAsync(new SaleRequest(SaleKind.AddToSession, pc.PcClassId, hours, pcId, session.Id));
+    }
+
+    // Any QRIS shown on a customer PC (top-up, member buy, member register).
+    public async Task<Payment> StartPcQrisAsync(SaleRequest req)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
         var shift = await db.Shifts.SingleOrDefaultAsync(s => s.ClosedAtUtc == null)
             ?? throw new InvalidOperationException("Kasir belum buka shift. Bayar di kasir.");
-        var req = new SaleRequest(SaleKind.AddToSession, pc.PcClassId, hours, pcId, session.Id);
         var payment = await NewPaymentAsync(db, shift.OperatorId, shift.Id, req, PaymentMethod.Qris);
 #if DEBUG
         if (!midtrans.IsConfigured) return await CreateFakeQrAsync(db, payment);
@@ -110,7 +135,13 @@ public sealed class SaleService(
             var order = await db.PendingOrders.SingleAsync(o => o.Id == orderId);
             if (!order.IsOpen(now)) throw new InvalidOperationException("Pesanan sudah tidak berlaku.");
 
-            var req = new SaleRequest(SaleKind.AddToSession, order.PcClassId, order.Hours, order.PcId, order.SessionId);
+            var req = order.Kind switch
+            {
+                OrderKind.MemberBuy => new SaleRequest(SaleKind.MemberBuy, order.PcClassId, order.Hours, order.PcId, MemberId: order.MemberId),
+                OrderKind.MemberRegister => new SaleRequest(SaleKind.MemberRegister, order.PcClassId, order.Hours, order.PcId,
+                    Username: order.Username, PasswordHash: order.PasswordHash),
+                _ => new SaleRequest(SaleKind.AddToSession, order.PcClassId, order.Hours, order.PcId, order.SessionId)
+            };
             payment = await NewPaymentAsync(db, op.Operator.Id, op.Shift.Id, req, PaymentMethod.Cash);
             payment.SetCashReceived(cashReceived);
             db.Payments.Add(payment);
@@ -231,10 +262,19 @@ public sealed class SaleService(
 
     // ---- inside ----
 
-    private static void CheckGuestHours(int hours)
+    private static void CheckHours(SaleKind kind, int hours)
     {
+        if (kind == SaleKind.MemberRegister)
+        {
+            if (!MemberRules.AllowedForRegistration(hours))
+                throw new InvalidOperationException("Daftar member wajib beli paket 10 Jam atau 100 Jam.");
+            return;
+        }
         if (hours == PackagePricing.MemberOnlyHours)
-            throw new InvalidOperationException("Paket 100 jam khusus member (Alur 4).");
+        {
+            if (kind != SaleKind.MemberBuy) throw new InvalidOperationException("Paket 100 jam khusus member.");
+            return;
+        }
         if (hours is < PackagePricing.MinHours or > PackagePricing.MaxHours)
             throw new InvalidOperationException($"Pilih {PackagePricing.MinHours}–{PackagePricing.MaxHours} jam.");
     }
@@ -249,7 +289,7 @@ public sealed class SaleService(
 
     private async Task<Payment> NewPaymentAsync(WarnetDbContext db, int operatorId, int shiftId, SaleRequest req, PaymentMethod method)
     {
-        CheckGuestHours(req.Hours);
+        CheckHours(req.Kind, req.Hours);
         if (!await db.Shifts.AnyAsync(s => s.Id == shiftId && s.ClosedAtUtc == null))
             throw new InvalidOperationException("Shift sudah ditutup.");
 
@@ -272,10 +312,38 @@ public sealed class SaleService(
             pcId = pc.Id; // remember the PC: its grace waits while this payment is open
         }
 
-        var prices = await db.Packages.Where(p => p.PcClassId == req.PcClassId && p.Active && !p.MemberOnly)
+        var now = time.GetUtcNow().UtcDateTime;
+        var isMember = req.Kind is SaleKind.MemberBuy or SaleKind.MemberRegister;
+        if (isMember && !await MemberService.FeatureOnAsync(db))
+            throw new InvalidOperationException("Fitur member sedang dimatikan.");
+
+        if (req.Kind == SaleKind.MemberBuy)
+        {
+            var member = await db.Members.SingleOrDefaultAsync(m => m.Id == req.MemberId)
+                ?? throw new InvalidOperationException("Member tidak ditemukan.");
+            if (member.Status != MemberStatus.Active) throw new InvalidOperationException("Akun member diblokir.");
+        }
+        string? hash = null;
+        if (req.Kind == SaleKind.MemberRegister)
+        {
+            if (MemberRules.UsernameError(req.Username) is { } nameError) throw new InvalidOperationException(nameError);
+            if (req.PasswordHash is null)
+            {
+                // New registration: name must be free. (A cash order already reserved its own name.)
+                if (MemberRules.PasswordError(req.Password) is { } pwError) throw new InvalidOperationException(pwError);
+                if (await UsernameTakenAsync(db, req.Username!, now))
+                    throw new InvalidOperationException("Username sudah dipakai. Pilih yang lain.");
+            }
+            hash = req.PasswordHash ?? HashMemberPassword(req.Password!);
+        }
+
+        var prices = await db.Packages.Where(p => p.PcClassId == req.PcClassId && p.Active && (isMember || !p.MemberOnly))
             .ToDictionaryAsync(p => p.Hours, p => p.Price);
-        return new Payment(req.Kind, req.PcClassId, req.Hours, PackagePricing.PriceFor(prices, req.Hours), method,
-            operatorId, shiftId, time.GetUtcNow().UtcDateTime, pcId, req.SessionId);
+        var payment = new Payment(req.Kind, req.PcClassId, req.Hours, PackagePricing.PriceForPurchase(prices, req.Hours), method,
+            operatorId, shiftId, now, pcId, req.SessionId);
+        if (req.MemberId is { } memberId) payment.SetMember(memberId);
+        if (hash is not null) payment.SetNewMember(req.Username!, hash);
+        return payment;
     }
 
     private async Task<SaleResult> FulfilPaidAsync(int paymentId, string operatorName)
@@ -339,6 +407,46 @@ public sealed class SaleService(
                 db.AuditLogs.Add(new AuditLog(now, payment.OperatorId, AuditActions.SessionStarted, $"PC {pc.Number:00}"));
                 break;
             }
+            case SaleKind.MemberBuy:
+            {
+                var member = await db.Members.SingleAsync(m => m.Id == payment.MemberId);
+                batch.AssignToMember(member.Id);
+                db.HourBatches.Add(batch);
+                // Playing right now on this PC? The new hours count at once (also ends grace).
+                var running = await db.Sessions.SingleOrDefaultAsync(s => s.MemberId == member.Id && s.State != SessionState.Ended);
+                if (running is not null)
+                    running.HoursAdded([.. await BatchesOfAsync(db, running, cls.Id), batch], now);
+                (refType, refId) = ("Member", member.Id);
+                description = $"Member {member.Username}: beli {PackagePricing.DescribePurchase(payment.Hours)} {cls.Name}";
+                break;
+            }
+            case SaleKind.MemberRegister:
+            {
+                // The account is made only now, after payment.
+                if (await db.Members.AnyAsync(m => m.Username == payment.Username))
+                    throw new InvalidOperationException("Username sudah dipakai.");
+                var member = new Member(payment.Username!, payment.PasswordHash!, now);
+                db.Members.Add(member);
+                await db.SaveChangesAsync();
+
+                batch.AssignToMember(member.Id);
+                db.HourBatches.Add(batch);
+                payment.SetMember(member.Id);
+                payment.ClearNewMemberSecret();
+                db.AuditLogs.Add(new AuditLog(now, payment.OperatorId, AuditActions.MemberCreated, $"member {member.Username}"));
+
+                // Registered on a PC: start playing there right away (if the PC is still free).
+                if (payment.PcId is { } regPc && !await db.Sessions.AnyAsync(s => s.PcId == regPc && s.State != SessionState.Ended))
+                {
+                    var session = PcSession.StartWithMember(regPc, member.Id, now);
+                    db.Sessions.Add(session);
+                    await db.SaveChangesAsync();
+                    payment.SetSessionId(session.Id);
+                }
+                (refType, refId) = ("Member", member.Id);
+                description = $"Member baru {member.Username}: daftar {payment.Hours} Jam {cls.Name}";
+                break;
+            }
             default: // AddToSession
             {
                 var session = await db.Sessions.SingleAsync(s => s.Id == payment.SessionId);
@@ -383,12 +491,14 @@ public sealed class SaleService(
     internal static Task<List<HourBatch>> BatchesOfAsync(WarnetDbContext db, PcSession s, int pcClassId) =>
         s.TicketId is { } ticketId
             ? db.HourBatches.Where(b => b.TicketId == ticketId && b.PcClassId == pcClassId).ToListAsync()
+        : s.MemberId is { } memberId
+            ? db.HourBatches.Where(b => b.MemberId == memberId && b.PcClassId == pcClassId).ToListAsync()
             : db.HourBatches.Where(b => b.SessionId == s.Id).ToListAsync();
 
-    // "6 Jam (5 Jam + 1 Jam)", or just "5 Jam".
+    // "6 Jam (5 Jam + 1 Jam)", or just "5 Jam" / "100 Jam".
     public static string PackageText(int hours)
     {
-        var parts = PackagePricing.Describe(hours);
+        var parts = PackagePricing.DescribePurchase(hours);
         return parts == $"{hours} Jam" ? parts : $"{hours} Jam ({parts})";
     }
 }

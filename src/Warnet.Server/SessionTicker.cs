@@ -77,6 +77,7 @@ public sealed class SessionTicker(
         var now = time.GetUtcNow().UtcDateTime;
         // Grace waits while a payment for the PC is open (operator dialog, cash order, QRIS on the PC).
         var waiting = await AgentService.PcsWaitingForPaymentAsync(db, now);
+
         var warnings = new List<(int PcId, int Minutes)>();
 
         foreach (var s in await db.Sessions.Where(s => s.State != SessionState.Ended).ToListAsync())
@@ -88,6 +89,14 @@ public sealed class SessionTicker(
                 warnings.Add((s.PcId, minutes));
             if (s.State == SessionState.Ended)
                 db.AuditLogs.Add(new AuditLog(now, null, AuditActions.SessionEnded, $"PC {pc.Number:00}, waktu habis"));
+        }
+        // After charging: batches whose validity is over lose their leftover minutes ("hangus"), not income.
+        foreach (var b in await db.HourBatches.Where(b => b.MinutesBalance > 0 && b.ExpiresAtUtc <= now).ToListAsync())
+        {
+            var lost = b.ExpireIfDue(now);
+            if (lost == 0) continue; // already charged to 0 in this tick
+            var owner = b.MemberId is { } m ? $"member {m}" : b.TicketId is { } tk ? $"tiket {tk}" : $"sesi {b.SessionId}";
+            db.AuditLogs.Add(new AuditLog(now, null, AuditActions.BatchExpired, $"{owner}: {b.PackageName}, {lost} menit hangus"));
         }
         await db.SaveChangesAsync();
         foreach (var (pcId, minutes) in warnings) Warned?.Invoke(pcId, minutes);

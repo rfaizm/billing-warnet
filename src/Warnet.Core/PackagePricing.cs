@@ -1,4 +1,4 @@
-namespace Warnet.Core;
+﻿namespace Warnet.Core;
 
 // Prices for play-time packages. Money is in rupiah, stored as long.
 // The real prices live in the database (Package table). The list below is only
@@ -46,6 +46,13 @@ public static class PackagePricing
     // Example: Vip 6 hours = 5h (65.000) + 1h (14.000) = 79.000.
     public static long PriceFor(IReadOnlyDictionary<int, long> prices, int hours) =>
         SplitHours(hours).Sum(p => prices[p.Hours] * p.Count);
+
+    // Any purchase: 100 h is its own package (members only); 1..30 h uses the split.
+    public static long PriceForPurchase(IReadOnlyDictionary<int, long> prices, int hours) =>
+        hours == MemberOnlyHours ? prices[MemberOnlyHours] : PriceFor(prices, hours);
+
+    // Text for screens/ledger: "100 Jam" or the split, e.g. "5 Jam + 1 Jam".
+    public static string DescribePurchase(int hours) => hours == MemberOnlyHours ? "100 Jam" : Describe(hours);
 
     // Same, with the default C3NeT prices.
     public static long PriceFor(SeatClass cls, int hours) => PriceFor(DefaultPricesFor(cls), hours);

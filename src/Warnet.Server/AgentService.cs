@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Identity;
+﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Warnet.Contracts;
 using Warnet.Core;
@@ -9,8 +9,10 @@ namespace Warnet.Server;
 // Everything a customer PC can ask the server (the hub only forwards to here).
 public sealed class AgentService(
     IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, SaleService sales,
-    OpenPayments openPayments, WriteLock writeLock)
+    OpenPayments openPayments, WriteLock writeLock, MemberService? memberService = null)
 {
+    private readonly MemberService _members = memberService ?? new MemberService(dbFactory, time);
+    private readonly Dictionary<int, int> _memberAtPc = []; // PC -> member on the saldo screen (not playing yet)
     public const int MaxWrongTries = 5;
     public static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(60);
 
@@ -56,7 +58,7 @@ public sealed class AgentService(
         {
             db.AuditLogs.Add(new AuditLog(nowUtc, null, AuditActions.TicketLoginFailed, $"PC {pc.Number:00}, kode {code}"));
             await db.SaveChangesAsync();
-            return Fail(CountWrongTry(pcId, now));
+            return Fail(CountWrongTry(pcId, now, "Kode atau PIN salah ({0}/{1})."));
         }
         lock (_tries) _tries.Remove(pcId);
 
@@ -87,6 +89,7 @@ public sealed class AgentService(
     public async Task LogoutAsync(int pcId)
     {
         await CancelPurchaseAsync(pcId);
+        lock (_memberAtPc) _memberAtPc.Remove(pcId);
         using var _ = await writeLock.EnterAsync();
         await using var db = await dbFactory.CreateDbContextAsync();
         var now = time.GetUtcNow().UtcDateTime;
@@ -98,26 +101,183 @@ public sealed class AgentService(
         await db.SaveChangesAsync();
     }
 
-    // Prices for the quick buttons of the hour picker (class of this PC).
+    // ================= Alur 4: members on the PC =================
+
+    // Member login. Same 5-tries / 60 s lock as tickets. Never kicks the first PC.
+    public async Task<LoginResult> LoginMemberAsync(int pcId, string username, string password)
+    {
+        var now = time.GetUtcNow();
+        lock (_tries)
+            if (_tries.TryGetValue(pcId, out var t) && t.Until > now)
+                return Fail($"Terlalu banyak percobaan salah. Coba lagi dalam {(int)Math.Ceiling((t.Until.Value - now).TotalSeconds)} detik.");
+
+        await using var db = await dbFactory.CreateDbContextAsync();
+        if (!await MemberService.FeatureOnAsync(db)) return Fail("Fitur member sedang dimatikan.");
+        var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        if (await db.Sessions.AnyAsync(s => s.PcId == pcId && s.State != SessionState.Ended)) return Fail("PC ini sedang dipakai.");
+
+        var member = await _members.CheckLoginAsync(username, password);
+        if (member is null)
+        {
+            db.AuditLogs.Add(new AuditLog(now.UtcDateTime, null, AuditActions.MemberLoginFailed,
+                $"PC {pc.Number:00}, username {MemberRules.Normalize(username)}"));
+            await db.SaveChangesAsync();
+            return Fail(CountWrongTry(pcId, now, "Username atau password salah. ({0}/{1})"));
+        }
+        lock (_tries) _tries.Remove(pcId);
+
+        var other = await PlayingOnAsync(db, member.Id);
+        if (other is { } otherPc && otherPc != pc.Number)
+            return Fail($"Akun sedang dipakai di PC {otherPc:00}. Keluar dulu di sana.");
+
+        lock (_memberAtPc) _memberAtPc[pcId] = member.Id;
+        db.AuditLogs.Add(new AuditLog(now.UtcDateTime, null, AuditActions.MemberLoginOk, $"PC {pc.Number:00}, member {member.Username}"));
+        await db.SaveChangesAsync();
+        return new LoginResult(true, null);
+    }
+
+    // First login after a reset: new password (twice) before the saldo screen.
+    public async Task<LoginResult> ChangeMemberPasswordAsync(int pcId, ChangePasswordRequest req)
+    {
+        if (MemberAt(pcId) is not { } memberId) return Fail("Login dulu.");
+        try { await _members.ChangePasswordAsync(memberId, req.Password, req.Repeat); }
+        catch (InvalidOperationException ex) { return Fail(ex.Message); }
+        return new LoginResult(true, null);
+    }
+
+    // "MULAI MAIN": start the session of the member on this PC.
+    // One running session per member: checked here AND by a unique database index (two PCs at the same moment).
+    public async Task<LoginResult> StartMemberSessionAsync(int pcId)
+    {
+        if (MemberAt(pcId) is not { } memberId) return Fail("Login dulu.");
+        using var _ = await writeLock.EnterAsync();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var now = time.GetUtcNow().UtcDateTime;
+        if (!await MemberService.FeatureOnAsync(db)) return Fail("Fitur member sedang dimatikan.");
+        var member = await db.Members.SingleAsync(m => m.Id == memberId);
+        if (member.MustChangePassword) return Fail("Ganti password dulu.");
+        var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        var cls = await db.PcClasses.SingleAsync(c => c.Id == pc.PcClassId);
+        var batches = await db.HourBatches.Where(b => b.MemberId == memberId && b.PcClassId == pc.PcClassId).ToListAsync();
+        if (PcSession.MinutesLeft(batches, now) == 0) return Fail($"Saldo {cls.Name} kamu 0. Beli paket dulu.");
+        if (await db.Sessions.AnyAsync(s => s.PcId == pcId && s.State != SessionState.Ended)) return Fail("PC ini sedang dipakai.");
+        if (await PlayingOnAsync(db, memberId) is { } otherPc) return Fail($"Akun sedang dipakai di PC {otherPc:00}. Keluar dulu di sana.");
+
+        db.Sessions.Add(PcSession.StartWithMember(pcId, memberId, now));
+        db.AuditLogs.Add(new AuditLog(now, null, AuditActions.SessionStarted, $"PC {pc.Number:00}, member {member.Username}"));
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateException) { return Fail("Akun sedang dipakai di PC lain. Keluar dulu di sana."); }
+        lock (_memberAtPc) _memberAtPc.Remove(pcId);
+        return new LoginResult(true, null);
+    }
+
+    // "Keluar" on the saldo screen (not playing): back to the lock screen.
+    public async Task LeaveMemberHomeAsync(int pcId)
+    {
+        await CancelPurchaseAsync(pcId);
+        lock (_memberAtPc) _memberAtPc.Remove(pcId);
+    }
+
+    // Prices for the registration cards: 5 h (shown greyed), 10 h, 100 h.
+    public async Task<List<HourPrice>> GetRegisterPricesAsync(int pcId)
+    {
+        var prices = await sales.PricesAsync(await ClassOfAsync(pcId), forMember: true);
+        return new[] { 5, 10, PackagePricing.MemberOnlyHours }.Where(prices.ContainsKey)
+            .Select(h => new HourPrice(h, prices[h], true)).ToList();
+    }
+
+    // "Daftar member" on the PC. The account is made ONLY after payment (QRIS paid, or cashier TERIMA).
+    public async Task<PurchaseResult> RequestRegisterAsync(int pcId, RegisterRequest req)
+    {
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var now = time.GetUtcNow().UtcDateTime;
+            if (!await MemberService.FeatureOnAsync(db)) throw new InvalidOperationException("Fitur member sedang dimatikan.");
+            if (MemberRules.UsernameError(req.Username) is { } nameError) throw new InvalidOperationException(nameError);
+            if (MemberRules.PasswordError(req.Password, req.Repeat) is { } pwError) throw new InvalidOperationException(pwError);
+            if (!MemberRules.AllowedForRegistration(req.Hours))
+                throw new InvalidOperationException("Daftar member wajib beli 10 Jam atau 100 Jam.");
+            if (await db.Sessions.AnyAsync(s => s.PcId == pcId && s.State != SessionState.Ended) || MemberAt(pcId) is not null)
+                throw new InvalidOperationException("PC ini sedang dipakai.");
+
+            var state = await GetStateAsync(pcId);
+            if (state.PendingOrder is not null || state.OpenQris is not null)
+                return new PurchaseResult(true, null, state.PendingOrder, state.OpenQris); // one at a time
+            if (await SaleService.UsernameTakenAsync(db, req.Username, now))
+                throw new InvalidOperationException("Username sudah dipakai. Pilih yang lain.");
+
+            var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+            var sale = new SaleRequest(SaleKind.MemberRegister, pc.PcClassId, req.Hours, pcId, Username: req.Username, Password: req.Password);
+            if (req.Method == PayMethod.Qris)
+            {
+                var p = await sales.StartPcQrisAsync(sale);
+                return new PurchaseResult(true, null, null, new QrisDto(p.Id, p.QrString!, p.Amount, p.ExpiresAtUtc!.Value));
+            }
+
+            // Cash: the username is reserved while this order is open (15 minutes).
+            var prices = await sales.PricesAsync(pc.PcClassId, forMember: true);
+            var code = TicketCodes.NewOrderCode(c => db.PendingOrders.Any(o => o.Code == c && o.Status == OrderStatus.Pending));
+            var order = new PendingOrder(code, pcId, null, pc.PcClassId, req.Hours, prices[req.Hours], now,
+                OrderKind.MemberRegister, username: req.Username, passwordHash: SaleService.HashMemberPassword(req.Password));
+            db.PendingOrders.Add(order);
+            db.AuditLogs.Add(new AuditLog(now, null, AuditActions.OrderCreated,
+                $"PC {pc.Number:00}, pesanan {code}, daftar member {order.Username} {req.Hours} jam"));
+            await db.SaveChangesAsync();
+            return new PurchaseResult(true, null, ToDto(order), null);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            return new PurchaseResult(false, ex.Message, null, null);
+        }
+    }
+
+    private int? MemberAt(int pcId)
+    {
+        lock (_memberAtPc) return _memberAtPc.TryGetValue(pcId, out var id) ? id : null;
+    }
+
+    // PC number where this member is playing now, or null.
+    private static async Task<int?> PlayingOnAsync(WarnetDbContext db, int memberId) =>
+        await db.Sessions.Where(s => s.MemberId == memberId && s.State != SessionState.Ended)
+            .Join(db.Pcs, s => s.PcId, p => p.Id, (s, p) => (int?)p.Number).FirstOrDefaultAsync();
+
+    // The member on this PC (saldo screen or playing), for prices and purchases.
+    private async Task<int?> MemberContextAsync(int pcId)
+    {
+        if (MemberAt(pcId) is { } id) return id;
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.Sessions.Where(s => s.PcId == pcId && s.State != SessionState.Ended).Select(s => s.MemberId).FirstOrDefaultAsync();
+    }
+
+    // ================= buying time (guests and members) =================
+
+    // Prices for the quick buttons of the hour picker (class of this PC). Members also see 100 h.
     public async Task<List<HourPrice>> GetPricesAsync(int pcId)
     {
-        var prices = await sales.PricesAsync(await ClassOfAsync(pcId));
-        return HourInput.QuickHours.Select(h => new HourPrice(h, PackagePricing.PriceFor(prices, h), HourInput.IsPackage(h))).ToList();
+        var forMember = await MemberContextAsync(pcId) is not null;
+        var prices = await sales.PricesAsync(await ClassOfAsync(pcId), forMember);
+        var list = HourInput.QuickHours.Select(h => new HourPrice(h, PackagePricing.PriceFor(prices, h), HourInput.IsPackage(h))).ToList();
+        if (forMember && prices.TryGetValue(PackagePricing.MemberOnlyHours, out var big))
+            list.Add(new HourPrice(PackagePricing.MemberOnlyHours, big, true));
+        return list;
     }
 
     public async Task<QuoteDto> QuoteAsync(int pcId, int hours)
     {
-        var q = await sales.QuoteAsync(await ClassOfAsync(pcId), hours);
+        var q = await sales.QuoteAsync(await ClassOfAsync(pcId), hours, forMember: await MemberContextAsync(pcId) is not null);
         return new QuoteDto(q.Hours, q.Price, q.Breakdown, q.ExpiresAtUtc, q.EndsToday, q.CheaperHint?.Hours, q.CheaperHint?.Price);
     }
 
-    // "Tambah Waktu" on the PC: QRIS on the screen, or a cash order with a 4-digit code.
+    // "Tambah Waktu" / "Beli paket" on the PC: QRIS on the screen, or a cash order with a 4-digit code.
     public async Task<PurchaseResult> RequestPurchaseAsync(int pcId, PurchaseRequest req)
     {
         try
         {
             var now = time.GetUtcNow().UtcDateTime;
-            await sales.QuoteAsync(await ClassOfAsync(pcId), req.Hours); // checks 1..30, rejects 100h
+            var memberId = await MemberContextAsync(pcId);
+            var classId = await ClassOfAsync(pcId);
+            var quote = await sales.QuoteAsync(classId, req.Hours, memberId is not null); // checks hours (100 h members only)
 
             var state = await GetStateAsync(pcId);
             if (state.Screen == PcScreen.Locked) return new PurchaseResult(false, "Login dulu.", null, null);
@@ -126,16 +286,20 @@ public sealed class AgentService(
 
             if (req.Method == PayMethod.Qris)
             {
-                var p = await sales.StartPcQrisAsync(pcId, req.Hours);
+                var p = memberId is { } mid
+                    ? await sales.StartPcQrisAsync(new SaleRequest(SaleKind.MemberBuy, classId, req.Hours, pcId, MemberId: mid))
+                    : await sales.StartPcQrisAsync(pcId, req.Hours);
                 return new PurchaseResult(true, null, null, new QrisDto(p.Id, p.QrString!, p.Amount, p.ExpiresAtUtc!.Value));
             }
 
             await using var db = await dbFactory.CreateDbContextAsync();
-            var session = await db.Sessions.SingleAsync(s => s.PcId == pcId && s.State != SessionState.Ended);
+            var session = await db.Sessions.SingleOrDefaultAsync(s => s.PcId == pcId && s.State != SessionState.Ended);
+            if (session is null && memberId is null) return new PurchaseResult(false, "Login dulu.", null, null);
             var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
-            var quote = await sales.QuoteAsync(pc.PcClassId, req.Hours);
             var code = TicketCodes.NewOrderCode(c => db.PendingOrders.Any(o => o.Code == c && o.Status == OrderStatus.Pending));
-            var order = new PendingOrder(code, pcId, session.Id, pc.PcClassId, req.Hours, quote.Price, now);
+            var order = memberId is { } member
+                ? new PendingOrder(code, pcId, session?.Id, classId, req.Hours, quote.Price, now, OrderKind.MemberBuy, memberId: member)
+                : new PendingOrder(code, pcId, session!.Id, classId, req.Hours, quote.Price, now);
             db.PendingOrders.Add(order);
             db.AuditLogs.Add(new AuditLog(now, null, AuditActions.OrderCreated, $"PC {pc.Number:00}, pesanan {code}, {req.Hours} jam"));
             await db.SaveChangesAsync();
@@ -147,7 +311,7 @@ public sealed class AgentService(
         }
     }
 
-    // Close the QR / cancel the cash order. No income.
+    // Close the QR / cancel the cash order. No income. (A reserved username is free again.)
     public async Task CancelPurchaseAsync(int pcId)
     {
         var now = time.GetUtcNow().UtcDateTime;
@@ -183,16 +347,28 @@ public sealed class AgentService(
         var now = time.GetUtcNow().UtcDateTime;
         var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
         var cls = await db.PcClasses.SingleAsync(c => c.Id == pc.PcClassId);
+        var featureOn = await MemberService.FeatureOnAsync(db);
+        var promo = featureOn ? await PromoAsync(db, cls) : null;
         var session = await db.Sessions.SingleOrDefaultAsync(s => s.PcId == pcId && s.State != SessionState.Ended);
-        if (session is null)
-            return new PcStateDto(pc.Number, cls.Name, PcScreen.Locked, 0, 0, false, null, null, null, null);
-
-        var batches = await SaleService.BatchesOfAsync(db, session, pc.PcClassId);
-        var ticket = session.TicketId is { } tid ? await db.GuestTickets.SingleAsync(t => t.Id == tid) : null;
         var order = await db.PendingOrders.Where(o => o.PcId == pcId && o.Status == OrderStatus.Pending && o.ExpiresAtUtc > now)
             .FirstOrDefaultAsync();
         var qrisId = await OpenQrisIdAsync(db, pcId, now);
         var qris = qrisId is { } q ? await db.Payments.SingleAsync(p => p.Id == q) : null;
+        var orderDto = order is null ? null : ToDto(order);
+        var qrisDto = qris is null ? null : new QrisDto(qris.Id, qris.QrString!, qris.Amount, qris.ExpiresAtUtc!.Value);
+
+        if (session is null)
+        {
+            if (MemberAt(pcId) is { } homeId)
+                return new PcStateDto(pc.Number, cls.Name, PcScreen.MemberHome, 0, 0, false, null, null, orderDto, qrisDto,
+                    await MemberHomeAsync(db, homeId, cls, now), featureOn, promo);
+            // Lock screen (maybe a registration is waiting for payment).
+            return new PcStateDto(pc.Number, cls.Name, PcScreen.Locked, 0, 0, false, null, null, orderDto, qrisDto,
+                null, featureOn, promo);
+        }
+
+        var batches = await SaleService.BatchesOfAsync(db, session, pc.PcClassId);
+        var ticket = session.TicketId is { } tid ? await db.GuestTickets.SingleAsync(t => t.Id == tid) : null;
         var grace = session.State == SessionState.Grace;
 
         return new PcStateDto(
@@ -202,8 +378,32 @@ public sealed class AgentService(
             session.GraceSecondsLeft(now),
             grace && (order is not null || qris is not null || openPayments.IsOpen(pcId)),
             ticket?.Code, ticket?.ValidUntilUtc,
-            order is null ? null : ToDto(order),
-            qris is null ? null : new QrisDto(qris.Id, qris.QrString!, qris.Amount, qris.ExpiresAtUtc!.Value));
+            orderDto, qrisDto,
+            session.MemberId is { } mid ? await MemberHomeAsync(db, mid, cls, now) : null,
+            featureOn, promo);
+    }
+
+    // Saldo screen data: balance of this PC's class, packages (soonest expiry first = used first), other classes.
+    private static async Task<MemberHomeDto> MemberHomeAsync(WarnetDbContext db, int memberId, PcClass cls, DateTime nowUtc)
+    {
+        var member = await db.Members.SingleAsync(m => m.Id == memberId);
+        var usable = await db.HourBatches
+            .Where(b => b.MemberId == memberId && b.MinutesBalance > 0 && b.ExpiresAtUtc > nowUtc)
+            .OrderBy(b => b.ExpiresAtUtc).ThenBy(b => b.PurchasedAtUtc).ToListAsync();
+        var mine = usable.Where(b => b.PcClassId == cls.Id).ToList();
+        var names = await db.PcClasses.ToDictionaryAsync(c => c.Id, c => c.Name);
+        var others = usable.Where(b => b.PcClassId != cls.Id).GroupBy(b => b.PcClassId)
+            .Select(g => new ClassBalanceDto(names[g.Key], g.Sum(b => (long)b.MinutesBalance))).ToList();
+        return new MemberHomeDto(member.Username, member.MustChangePassword, cls.Name, mine.Sum(b => (long)b.MinutesBalance),
+            mine.Select((b, i) => new MemberBatchDto(b.PackageName, b.MinutesBalance, b.ExpiresAtUtc, i == 0)).ToList(), others);
+    }
+
+    // "PROMO · Paket 100 Jam Regular Rp600.000 · khusus member"
+    private static async Task<string?> PromoAsync(WarnetDbContext db, PcClass cls)
+    {
+        var price = await db.Packages.Where(p => p.PcClassId == cls.Id && p.Hours == PackagePricing.MemberOnlyHours && p.Active)
+            .Select(p => (long?)p.Price).FirstOrDefaultAsync();
+        return price is { } rp ? $"PROMO · Paket 100 Jam {cls.Name} {Fmt.Rp(rp)} · khusus member" : null;
     }
 
     // PCs whose grace must wait: open cash order or open QRIS on the PC.
@@ -217,8 +417,11 @@ public sealed class AgentService(
         return [.. orders, .. qris];
     }
 
+    // QRIS kinds shown on a PC screen.
+    public static readonly SaleKind[] PcQrisKinds = [SaleKind.AddToSession, SaleKind.MemberBuy, SaleKind.MemberRegister];
+
     private static Task<int?> OpenQrisIdAsync(WarnetDbContext db, int pcId, DateTime nowUtc) =>
-        db.Payments.Where(p => p.PcId == pcId && p.Kind == SaleKind.AddToSession && p.Method == PaymentMethod.Qris
+        db.Payments.Where(p => p.PcId == pcId && PcQrisKinds.Contains(p.Kind) && p.Method == PaymentMethod.Qris
                 && p.Status == PaymentStatus.Pending && p.ExpiresAtUtc > nowUtc)
             .OrderByDescending(p => p.Id).Select(p => (int?)p.Id).FirstOrDefaultAsync();
 
@@ -228,7 +431,8 @@ public sealed class AgentService(
         return await db.Pcs.Where(p => p.Id == pcId).Select(p => p.PcClassId).SingleAsync();
     }
 
-    private string CountWrongTry(int pcId, DateTimeOffset now)
+    // message = "... ({0}/{1})" -> "(2/5)". The 5th wrong try locks this PC's login for 60 s.
+    private string CountWrongTry(int pcId, DateTimeOffset now, string message)
     {
         lock (_tries)
         {
@@ -236,10 +440,10 @@ public sealed class AgentService(
             if (fails >= MaxWrongTries)
             {
                 _tries[pcId] = (0, now + Cooldown);
-                return $"Kode atau PIN salah ({MaxWrongTries}/{MaxWrongTries}). Tunggu {Cooldown.TotalSeconds:0} detik.";
+                return string.Format(message, MaxWrongTries, MaxWrongTries) + $" Tunggu {Cooldown.TotalSeconds:0} detik.";
             }
             _tries[pcId] = (fails, null);
-            return $"Kode atau PIN salah ({fails}/{MaxWrongTries}).";
+            return string.Format(message, fails, MaxWrongTries);
         }
     }
 

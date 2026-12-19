@@ -90,6 +90,9 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<DateTime>("ExpiresAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("MemberId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("MinutesBalance")
                         .HasColumnType("INTEGER");
 
@@ -117,6 +120,8 @@ namespace Warnet.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ExpiresAtUtc");
+
+                    b.HasIndex("MemberId");
 
                     b.HasIndex("SessionId");
 
@@ -165,6 +170,38 @@ namespace Warnet.Infrastructure.Migrations
                     b.HasIndex("ShiftId");
 
                     b.ToTable("LedgerEntries");
+                });
+
+            modelBuilder.Entity("Warnet.Core.Member", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Username")
+                        .IsUnique();
+
+                    b.ToTable("Members");
                 });
 
             modelBuilder.Entity("Warnet.Core.Operator", b =>
@@ -360,6 +397,9 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<int>("Kind")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("MemberId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("Method")
                         .HasColumnType("INTEGER");
 
@@ -370,6 +410,9 @@ namespace Warnet.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("PaidAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PasswordHash")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("PcClassId")
@@ -392,6 +435,9 @@ namespace Warnet.Infrastructure.Migrations
 
                     b.Property<int?>("TicketId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Username")
+                        .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
@@ -634,6 +680,9 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<int?>("LastWarningMinutes")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("MemberId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("PcId")
                         .HasColumnType("INTEGER");
 
@@ -647,6 +696,10 @@ namespace Warnet.Infrastructure.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("MemberId")
+                        .IsUnique()
+                        .HasFilter("\"MemberId\" IS NOT NULL AND \"State\" <> 2");
 
                     b.HasIndex("PcId", "State");
 
@@ -679,6 +732,15 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<int>("Hours")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("MemberId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PasswordHash")
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("PaymentId")
                         .HasColumnType("INTEGER");
 
@@ -691,17 +753,35 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<string>("RejectReason")
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("SessionId")
+                    b.Property<int?>("SessionId")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Username")
+                        .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
                     b.HasIndex("Status", "Code");
 
                     b.ToTable("PendingOrders");
+                });
+
+            modelBuilder.Entity("Warnet.Core.Setting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("Settings");
                 });
 
             modelBuilder.Entity("Warnet.Core.Shift", b =>

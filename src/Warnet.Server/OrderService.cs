@@ -1,11 +1,13 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Warnet.Core;
 using Warnet.Infrastructure;
 
 namespace Warnet.Server;
 
 // One line on the "Pesanan Tunai" page.
-public sealed record OrderLine(int Id, string Code, int PcNumber, string ClassName, int Hours, long Amount, DateTime ExpiresAtUtc);
+// Kind + member name: "member: nanda · Beli 10 Jam (member)", or tag "MEMBER BARU" for a registration.
+public sealed record OrderLine(int Id, string Code, int PcNumber, string ClassName, int Hours, long Amount, DateTime ExpiresAtUtc,
+    OrderKind Kind = OrderKind.TopUp, string? MemberName = null);
 
 // Cash orders made on a PC ("Bayar Tunai"). TERIMA is in SaleService.AcceptOrderAsync.
 public sealed class OrderService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time)
@@ -22,7 +24,9 @@ public sealed class OrderService(IDbContextFactory<WarnetDbContext> dbFactory, T
                       join pc in db.Pcs on o.PcId equals pc.Id
                       join c in db.PcClasses on o.PcClassId equals c.Id
                       orderby o.CreatedAtUtc
-                      select new OrderLine(o.Id, o.Code, pc.Number, c.Name, o.Hours, o.Amount, o.ExpiresAtUtc)).ToListAsync();
+                      select new OrderLine(o.Id, o.Code, pc.Number, c.Name, o.Hours, o.Amount, o.ExpiresAtUtc, o.Kind,
+                          o.Kind == OrderKind.MemberRegister ? o.Username
+                          : db.Members.Where(m => m.Id == o.MemberId).Select(m => m.Username).FirstOrDefault())).ToListAsync();
     }
 
     public async Task<int> CountOpenAsync()
