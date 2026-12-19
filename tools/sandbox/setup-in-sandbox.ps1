@@ -3,7 +3,7 @@
 #   2. find the laptop's address (the sandbox's gateway)
 #   3. hardening
 #   4. install + start the Windows Service "WarnetAgent" (it starts the lock screen in kiosk mode)
-param([int]$Pc = 3, [int]$Port = 5000)
+param([int]$Pc = 3, [int]$Port = 5000, [switch]$SelfTest)
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\sandbox-guard.ps1"
@@ -54,6 +54,11 @@ try {
     Start-Sleep 4
     $still = Get-Process -Name Taskmgr -ErrorAction SilentlyContinue
     Write-Host ("   Task Manager masih terbuka setelah 4 detik: {0}  ->  {1}" -f [bool]$still, $(if ($still) { 'GAGAL' } else { 'LULUS' }))
+
+    if ($SelfTest) {
+        Write-Host "6. Uji otomatis member (nanda/1234)"
+        & (Join-Path $PSScriptRoot 'selftest-member.ps1')
+    }
     Write-Host "Selesai."
 }
 catch { Write-Host "GAGAL: $_" }

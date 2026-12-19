@@ -13,6 +13,9 @@ powershell -ExecutionPolicy Bypass -File tools\sandbox\build-sandbox.ps1 -Pc 3
 
 Ulangi setelah kode agent berubah.
 
+Mau Sandbox sekalian menguji member otomatis (login nanda/1234 → MULAI MAIN → Keluar)?
+Tambahkan `-SelfTest`. Hasil LULUS / GAGAL ada di `artifacts\sandbox\warnet-logs\setup.log`.
+
 ## Setiap kali mau mencoba
 
 1. Jalankan aplikasi operator supaya bisa dihubungi dari Sandbox:
