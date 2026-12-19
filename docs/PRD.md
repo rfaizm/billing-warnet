@@ -2,8 +2,8 @@
  
 | | |
 |---|---|
-| **Document status** | Draft v1.4 — real C3NeT packages (Regular / Premium / VIP), per-purchase expiry, optional member feature, starting data (old package hours + old monthly income) |
-| **Date** | 2026-12-07 |
+| **Document status** | Draft v1.5 — F&B order from the customer PC, QRIS only (§8.9.1). v1.4: real C3NeT packages (Regular / Premium / VIP), per-purchase expiry, optional member feature, starting data (old package hours + old monthly income) |
+| **Date** | 2026-12-19 |
 | **Product stage** | Pilot prototype, demoed to a warnet owner; becomes a real project if the owner agrees |
 | **Primary language of UI** | Bahasa Indonesia (UI copy), English (code & docs) |
  
@@ -215,7 +215,7 @@ Taken from the two official C3NeT posters ("Harga Paket" and "Paket 100 Jam"). T
  
 #### 8.3.1 Dynamic QRIS
 - **FR-P1.** QRIS is generated per transaction with the exact amount.
-- **FR-P2.** Displayed on: PC lock screen (members, guest extension) and operator app (guest tickets, F&B, manual sales).
+- **FR-P2.** Displayed on: PC lock screen (members, guest extension), PC food order (§8.9.1), and operator app (guest tickets, F&B, manual sales).
 - **FR-P3.** Backend polls the gateway for payment status; on "paid" the purchase is fulfilled automatically.
 - **FR-P4.** QR expires after a configurable time (e.g., 10 min); expired/cancelled QRIS is logged, no income recorded.
 - **FR-P5.** Pilot uses **Midtrans sandbox**; real project uses a Midtrans merchant account **in the owner's name** (money goes directly to the owner).
@@ -291,13 +291,34 @@ During a session, a small overlay/tray shows remaining time and an **"Add time"*
 - *Phase 2:* customer self-registration via QR scan from phone (served by the local backend over warnet WiFi, no internet needed) or Android app.
 ### 8.9 Food & Beverage (F&B)
  
-- **FR-F1.** Orders are made **only via the operator POS** (not from customer PCs).
+- **FR-F1.** Orders can be made in two places:
+  1. **Operator POS** at the counter — paid with **QRIS or cash**.
+  2. **Customer PC** ("Pesan Makanan", §8.9.1) — paid with **QRIS only**.
 - **FR-F2.** POS shows a **photo menu** grouped by category; tap to add, quantity +/−.
-- **FR-F3.** Payment **upfront**: dynamic QRIS or cash. No open bills.
+- **FR-F3.** Payment **upfront**: dynamic QRIS or cash (cash only at the counter). No open bills.
 - **FR-F4.** Order can be tagged with a PC number for delivery to seat.
 - **FR-F5. Product management:** add, edit, deactivate products; name, photo, category, selling price, **cost price**.
 - **FR-F6. Stock:** stock decreases automatically on sale; "Stock In" form (quantity, cost, date, operator); stock adjustment with reason; low-stock alert; out-of-stock products hidden/disabled in POS.
 - **FR-F7.** Reports show F&B gross profit (selling price − cost price) per product and period.
+
+#### 8.9.1 F&B order from the customer PC (QRIS only)
+
+**Decision (2026-12-19):** customers can order food and drinks from their own PC, and **pay only with QRIS** on the PC screen. Cash for F&B is only accepted at the counter (operator POS).
+
+- **FR-F8. Entry point.** The time widget (shown while playing) has a button **"Pesan Makanan"** next to "+ Tambah Waktu" and "Keluar". It is shown only while a session is **active** (ticket, member, or operator-started guest). It is hidden on the lock screen and during grace.
+- **FR-F9. Menu on the PC.** A window with the same **photo menu** as the POS: categories as tabs, product photo, name, price. Products that are **inactive or out of stock** are shown greyed out ("Habis") and cannot be added. Cart: quantity +/−, remove item, optional note per order (e.g. "es dikit"), total price. Maximum 20 items per order.
+- **FR-F10. QRIS only.** "Bayar QRIS" is the only payment button. **No "Bayar Tunai" / 4-digit cash code for F&B.** The QRIS is created for the exact total (FR-P1), shown on the PC with a countdown (default 10 min), "Batalkan" button, and polled like other QRIS payments (TRD §11).
+- **FR-F11. Stock is held while paying.** When the QRIS is created, the ordered quantities are **reserved** (other orders see the lower stock). If the QRIS expires or is cancelled, the reservation is released. If an item became unavailable before the QRIS is created, the PC shows "Stok [produk] tinggal N" and the cart is updated.
+- **FR-F12. After payment.**
+  1. Payment status **Paid** → stock decreases (reservation becomes a sale), income recorded as **F&B – QRIS** under the **operator of the open shift** (same rule as QRIS top-ups from the PC), order tagged with the **PC number**.
+  2. The order appears on the operator app as a new **"Pesanan Makanan"** (sound + badge count in the top bar), showing PC number, items, note, time paid.
+  3. The operator moves it through **Diproses → Diantar**. The PC widget shows the status line, e.g. "Pesanan makanan: sedang disiapkan" → "diantar".
+- **FR-F13. Not served.** If a paid order cannot be served (e.g. item really out of stock), the operator taps **"Batalkan"** with a reason. The order is marked cancelled, stock is returned, and a **refund** is needed (see Open Question 16). The income entry is voided per FR-K1 (counter entry, never deleted).
+- **FR-F14. Rules.**
+  1. No open shift → "Pesan Makanan" is disabled with "Kasir belum buka".
+  2. QRIS not configured / no internet → disabled with "QRIS tidak tersedia, pesan di kasir".
+  3. Billing time keeps running while the customer orders (ordering does not pause the session, and does not pause grace).
+  4. One unpaid F&B QRIS per PC at a time.
 ### 8.10 Finance & Bookkeeping
  
 **Core rule: every income event is recorded, and records are never deleted.**
@@ -394,6 +415,12 @@ The owner currently has no member program and it is not known how buyers of pack
 1. Customer orders at counter; operator taps photo menu items.
 2. Customer pays (QRIS on operator screen / cash).
 3. Stock decreases; income recorded (F&B – QRIS / Cash); order tagged with PC number.
+### 9.5b F&B order from the customer PC (QRIS only)
+1. Customer is playing on PC 07 → taps **"Pesan Makanan"** in the time widget.
+2. Picks items from the photo menu (e.g. 1× Indomie Goreng Telur, 2× Es Teh) → total Rp21.000 → **"Bayar QRIS"**.
+3. QRIS appears on the PC; stock is held. Customer pays with the phone.
+4. Paid → stock decreases, income **F&B – QRIS** recorded, operator app rings: "Pesanan Makanan · PC 07".
+5. Operator taps **Diproses**, makes the food, brings it to PC 07, taps **Diantar**. The widget on PC 07 shows each status.
 ### 9.6 Shift close
 1. Operator taps "Close shift" → enters counted cash.
 2. System shows expected cash (including Tarik Kas / Tambah Kas lines), the difference, and a failed-PIN warning if any → operator confirms.
@@ -432,7 +459,8 @@ The owner currently has no member program and it is not known how buyers of pack
 | `CashMovement` | id, type (withdraw/top_up), amount, reason_code, note, shift_id, witness_operator_id, created_at, voided_at, void_reason, void_witness_operator_id |
 | `Product` | id, name, photo, category, price, cost_price, stock, low_stock_threshold, active |
 | `StockMovement` | id, product_id, qty, type (in/sale/adjust), cost, operator_id, reason |
-| `FnbOrder` / `FnbOrderItem` | id, pc_id, items, total, payment_id |
+| `FnbOrder` / `FnbOrderItem` | id, source (counter / pc), pc_id, session_id, note, total, status (awaiting_payment / paid / in_progress / delivered / cancelled), payment_id, operator_id, shift_id, created_at, paid_at, delivered_at, cancel_reason; items: product_id, qty, unit_price, unit_cost |
+| `StockReservation` | id, fnb_order_id, product_id, qty, expires_at, released_at (holds stock while a PC QRIS is open, FR-F11) |
 | `WaitingEntry` | id, name, phone, class_id, source, status, held_pc_id, hold_until |
 | `Operator` | id, name, username, password_hash, role |
 | `Shift` | id, operator_id, opened_at, closed_at, opening_cash, cash_withdrawn_total, cash_topup_total, counted_cash, expected_cash, difference, failed_pin_attempts |
@@ -504,7 +532,7 @@ VM spec: 4 GB RAM, 2 vCPU, dynamic disk (~18–25 GB used), **bridged** network 
 | 3 | Operator clicks a PC card → side panel: sees active app, blocks an app, sells "Tambah Paket" from the panel, remote shutdown | Control |
 | 4 | Time runs out → warning → lock → add time | Session lifecycle |
 | 5 | Waiting list: operator adds name → PC frees → hold timer | Queue |
-| 6 | F&B POS with photo menu → stock decreases | F&B |
+| 6 | F&B POS with photo menu → stock decreases; customer orders food from the PC with QRIS → operator gets "Pesanan Makanan · PC 07" | F&B |
 | 7 | Owner does Tarik Kas with PIN → shift close shows no false shortage → income report per source → offer expense feature | Finance |
 | 8 | Admin uploads Excel of old 100 h customers → one logs in on VM with remaining hours; monthly report shows old months | Starting data |
  
@@ -543,4 +571,6 @@ VM spec: 4 GB RAM, 2 vCPU, dynamic disk (~18–25 GB used), **bridged** network 
 | 13 | Member registration: buy 10 h or 100 h; after that any package. Member feature is optional (owner has no member program today). | ✅ Confirmed (2026-12-07) |
 | 14 | How the owner records 100 h buyers today, and how many still have hours. | ❓ Unknown — system supports manual entry and Excel upload (§8.12.1). Ask owner at demo |
 | 15 | Old income: monthly totals per source only; no old expenses, no old transaction details. | ✅ Confirmed (2026-12-07) |
+| 16 | Refund when a PC food order was paid by QRIS but cannot be served (FR-F13): refund through Midtrans, or give cash back at the counter? | ❓ Ask owner. Pilot assumption: operator gives **cash back** at the counter, recorded as a void of the F&B – QRIS entry + a cash movement |
+| 17 | F&B ordering from the customer PC. | ✅ Confirmed (2026-12-19): allowed, **QRIS only** (§8.9.1) |
  
