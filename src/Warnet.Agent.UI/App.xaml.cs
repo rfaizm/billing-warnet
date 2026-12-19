@@ -3,13 +3,16 @@ using Warnet.Contracts;
 
 namespace Warnet.Agent.UI;
 
-// Lock screen app of a customer PC. DEV MODE: a normal window you can close, not a real lock.
-//   dotnet run --project src/Warnet.Agent.UI -- --pc 3
-//   dotnet run --project src/Warnet.Agent.UI -- --pc 21 --server http://localhost:5000
-// The real locked-down version (Windows Service + hardening) is only for the VM (Alur 3c).
+// Lock screen app of a customer PC. Two modes:
+//   DEV (laptop): a normal window you can close, talks straight to the server.
+//     dotnet run --project src/Warnet.Agent.UI -- --pc 3
+//     dotnet run --project src/Warnet.Agent.UI -- --pc 21 --server http://localhost:5000
+//   KIOSK (customer PC / Windows Sandbox only): started by the Windows Service with --kiosk.
+//     Full screen, no close button, blocks Win / Alt+Tab while locked, talks to the service by named pipe.
 public partial class App : Application
 {
-    private AgentClient _client = null!;
+    private IAgentLink _client = null!;
+    private KioskKeyboard? _keyboard;
     private MainWindow _main = null!;
     private WidgetWindow _widget = null!;
     private TopUpWindow? _topUp;
@@ -27,8 +30,15 @@ public partial class App : Application
         var pc = int.TryParse(Arg(e.Args, "--pc"), out var n) ? n : 1;
         var server = Arg(e.Args, "--server") ?? "http://localhost:5000";
 
-        _client = new AgentClient(server, pc);
+        var kiosk = e.Args.Contains("--kiosk");
+        _client = kiosk ? new PipeLink(pc) : new AgentClient(server, pc);
         _main = new MainWindow(_client);
+        if (kiosk)
+        {
+            _main.EnterKiosk();
+            // Block leaving keys only while the big window (lock / login / grace) is showing.
+            _keyboard = new KioskKeyboard(() => _main.IsVisible);
+        }
         _widget = new WidgetWindow(_client);
         MainWindow = _main;
 
@@ -91,6 +101,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _keyboard?.Dispose();
         _client.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
         base.OnExit(e);
     }

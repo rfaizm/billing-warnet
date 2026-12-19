@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using Warnet.Contracts;
 
 namespace Warnet.Agent.UI;
@@ -6,7 +6,7 @@ namespace Warnet.Agent.UI;
 // Window for "+ Tambah Waktu" while playing.
 public partial class TopUpWindow : Window
 {
-    public TopUpWindow(AgentClient client)
+    public TopUpWindow(IAgentLink client)
     {
         InitializeComponent();
         TopUp.CloseRequested += Close;

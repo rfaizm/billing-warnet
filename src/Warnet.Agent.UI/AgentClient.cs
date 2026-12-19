@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using Microsoft.AspNetCore.SignalR.Client;
 using Warnet.Contracts;
 
@@ -7,7 +7,7 @@ namespace Warnet.Agent.UI;
 // Connection from this customer PC to the server (operator app).
 // Connects, says Hello, sends a heartbeat every 5 s, and reconnects when the server is gone.
 // All events are raised on the UI thread, so windows can use them directly.
-public sealed class AgentClient(string serverUrl, int pcNumber) : IAsyncDisposable
+public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
 {
     public const string DevToken = "dev-agent-token"; // DEV ONLY. Real pairing with a 6-digit code = Alur 11.
 

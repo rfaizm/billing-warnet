@@ -20,6 +20,7 @@ public partial class App : Application
     private bool _exiting;
     private uint _lastInputTick;
     private WebApplication? _web;
+    private string _urls = ServerUrl;
 
     public const string ServerUrl = "http://localhost:5000";
 
@@ -44,9 +45,11 @@ public partial class App : Application
             IsProduction: bool.TryParse(config["Midtrans:IsProduction"], out var prod) && prod);
 
         // 3. Web server inside this app (TD-08): customer PCs connect to http://localhost:5000/hubs/agent.
-        //    localhost only for now; the LAN address comes with the VM test (Alur 3c).
+        //    Default: this laptop only (localhost). For the Windows Sandbox test set WARNET_URLS=http://0.0.0.0:5000
+        //    so the sandbox can reach it (and add the firewall rule from tools/sandbox/README.md).
         var web = WebApplication.CreateSlimBuilder();
-        web.WebHost.UseUrls(ServerUrl);
+        _urls = Environment.GetEnvironmentVariable("WARNET_URLS") ?? ServerUrl;
+        web.WebHost.UseUrls(_urls);
         var services = web.Services;
         services.AddWpfBlazorWebView();
         services.AddMudServices();
@@ -73,7 +76,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Server tidak bisa jalan di {ServerUrl}.\n{ex.Message}", "Billing Warnet C3NeT",
+            MessageBox.Show($"Server tidak bisa jalan di {_urls}.\n{ex.Message}", "Billing Warnet C3NeT",
                 MessageBoxButton.OK, MessageBoxImage.Error);
             _singleInstance?.ReleaseMutex();
             _singleInstance = null;

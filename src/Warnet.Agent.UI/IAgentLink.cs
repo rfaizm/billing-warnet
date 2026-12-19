@@ -1,0 +1,29 @@
+using Warnet.Contracts;
+
+namespace Warnet.Agent.UI;
+
+// How the lock screen talks to the server. Two ways:
+//   AgentClient = straight to the server with SignalR (dev mode on the laptop: --pc 3)
+//   PipeLink    = through the Windows Service on this PC (kiosk mode: --kiosk)
+// Events are raised on the UI thread.
+public interface IAgentLink : IAsyncDisposable
+{
+    int PcNumber { get; }
+    bool Connected { get; }
+    PcStateDto? State { get; }
+
+    event Action<bool>? ConnectionChanged;
+    event Action<PcStateDto>? StateChanged;
+    event Action<int>? Warning;
+    event Action<PurchaseCompletedDto>? PurchaseCompleted;
+    event Action<string>? PurchaseFailed;
+
+    void Start();
+    Task<LoginResult> LoginTicketAsync(string code, string pin);
+    Task<List<HourPrice>> GetPricesAsync();
+    Task<QuoteDto> QuoteAsync(int hours);
+    Task<PurchaseResult> RequestPurchaseAsync(int hours, PayMethod method);
+    Task CancelPurchaseAsync();
+    Task LogoutAsync();
+    Task SimulateQrisPaidAsync();
+}

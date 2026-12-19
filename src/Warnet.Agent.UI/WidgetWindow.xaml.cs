@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -12,13 +12,13 @@ public partial class WidgetWindow : Window
 {
     private static readonly CultureInfo Id = new("id-ID");
 
-    private readonly AgentClient _client;
+    private readonly IAgentLink _client;
     private readonly DispatcherTimer _bannerTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private PcStateDto? _state;
 
     public event Action? TopUpRequested;
 
-    public WidgetWindow(AgentClient client)
+    public WidgetWindow(IAgentLink client)
     {
         InitializeComponent();
         _client = client;

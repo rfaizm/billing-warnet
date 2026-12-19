@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,7 +16,7 @@ public partial class TopUpControl : UserControl
 {
     private static readonly CultureInfo Id = new("id-ID");
 
-    private AgentClient _client = null!;
+    private IAgentLink _client = null!;
     private int _hours = 1;
     private QuoteDto? _quote;
     private int? _shownQrPaymentId;
@@ -33,7 +33,7 @@ public partial class TopUpControl : UserControl
     }
 
     // inGrace = shown on the "WAKTU KAMU HABIS" screen: no "Batal", no "Lanjut main dulu".
-    public async Task InitAsync(AgentClient client, bool inGrace)
+    public async Task InitAsync(IAgentLink client, bool inGrace)
     {
         _client = client;
         CancelButton.Visibility = inGrace ? Visibility.Collapsed : Visibility.Visible;

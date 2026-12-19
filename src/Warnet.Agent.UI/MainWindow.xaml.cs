@@ -12,12 +12,12 @@ public partial class MainWindow : Window
 {
     private static readonly CultureInfo Id = new("id-ID");
 
-    private readonly AgentClient _client;
+    private readonly IAgentLink _client;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private TopUpControl? _graceTopUp;
     private DateTime? _cooldownUntil; // after 5 wrong tries
 
-    public MainWindow(AgentClient client)
+    public MainWindow(IAgentLink client)
     {
         InitializeComponent();
         _client = client;
@@ -27,6 +27,22 @@ public partial class MainWindow : Window
         _clock.Tick += (_, _) => Tick();
         _clock.Start();
         Tick();
+    }
+
+    // KIOSK MODE: full screen, always on top, no close button, Alt+F4 does nothing,
+    // and the window takes the focus back when something else tries to cover it.
+    public void EnterKiosk()
+    {
+        Title = "C3NeT";
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        WindowState = WindowState.Maximized;
+        Topmost = true;
+        Closing += (_, e) => e.Cancel = true;
+        Deactivated += (_, _) =>
+        {
+            if (IsVisible) Dispatcher.BeginInvoke(() => { Topmost = true; Activate(); }, DispatcherPriority.ApplicationIdle);
+        };
     }
 
     public void SetConnected(bool connected) =>
