@@ -1,6 +1,8 @@
 ﻿using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
@@ -17,7 +19,9 @@ public partial class App : Application
     private MainWindow? _window;
     private bool _exiting;
     private uint _lastInputTick;
-    private SessionTicker? _ticker;
+    private WebApplication? _web;
+
+    public const string ServerUrl = "http://localhost:5000";
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -39,8 +43,11 @@ public partial class App : Application
             config["Midtrans:ServerKey"],
             IsProduction: bool.TryParse(config["Midtrans:IsProduction"], out var prod) && prod);
 
-        // 3. Services + database.
-        var services = new ServiceCollection();
+        // 3. Web server inside this app (TD-08): customer PCs connect to http://localhost:5000/hubs/agent.
+        //    localhost only for now; the LAN address comes with the VM test (Alur 3c).
+        var web = WebApplication.CreateSlimBuilder();
+        web.WebHost.UseUrls(ServerUrl);
+        var services = web.Services;
         services.AddWpfBlazorWebView();
         services.AddMudServices();
         // WARNET_DB (optional, for testing): use another database file instead of the real one.
@@ -50,16 +57,29 @@ public partial class App : Application
 #if DEBUG
         services.AddBlazorWebViewDeveloperTools();
 #endif
-        var sp = services.BuildServiceProvider();
+        _web = web.Build();
+        _web.MapWarnetEndpoints();
+        var sp = _web.Services;
         ServerSetup.InitializeDatabase(sp);
         Resources.Add("services", sp);
 
         var events = sp.GetRequiredService<AppEvents>();
         events.ExitConfirmed += () => Dispatcher.Invoke(ExitForReal);
 
-        // 4. Session clock: every second, take time from playing PCs.
-        _ticker = sp.GetRequiredService<SessionTicker>();
-        _ = _ticker.StartAsync(CancellationToken.None);
+        // 4. Start the server + background jobs (session clock, QRIS checks, PC notifications).
+        try
+        {
+            Task.Run(() => _web.StartAsync()).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Server tidak bisa jalan di {ServerUrl}.\n{ex.Message}", "Billing Warnet C3NeT",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            _singleInstance?.ReleaseMutex();
+            _singleInstance = null;
+            Shutdown();
+            return;
+        }
 
         // 5. Main window. The X button only hides it to the tray.
         _window = new MainWindow();
@@ -130,7 +150,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _ticker?.StopAsync(CancellationToken.None).Wait(TimeSpan.FromSeconds(2));
+        _web?.StopAsync().Wait(TimeSpan.FromSeconds(3));
         _tray?.Dispose();
         _singleInstance?.ReleaseMutex();
         base.OnExit(e);

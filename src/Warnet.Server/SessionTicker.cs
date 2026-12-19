@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Warnet.Core;
 using Warnet.Infrastructure;
@@ -47,10 +47,12 @@ public sealed class OpenPayments
 
 // Runs every second inside the operator app: takes minutes, starts grace, ends sessions.
 public sealed class SessionTicker(
-    IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, OpenPayments openPayments, WriteLock writeLock)
+    IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, OpenPayments openPayments, WriteLock writeLock,
+    OrderService? orders = null)
     : BackgroundService
 {
-    public event Action? Ticked;  // screens redraw after each tick
+    public event Action? Ticked;           // screens redraw after each tick
+    public event Action<int, int>? Warned; // pcId, minutes left (10 / 5 / 1)
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -58,7 +60,11 @@ public sealed class SessionTicker(
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), time);
         while (await timer.WaitForNextTickAsync(ct))
         {
-            try { await TickOnceAsync(); }
+            try
+            {
+                if (orders is not null) await orders.ExpireDueAsync();
+                await TickOnceAsync();
+            }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"SessionTicker: {ex}"); }
             Ticked?.Invoke();
         }
@@ -69,16 +75,22 @@ public sealed class SessionTicker(
         using var _ = await writeLock.EnterAsync();
         await using var db = await dbFactory.CreateDbContextAsync();
         var now = time.GetUtcNow().UtcDateTime;
+        // Grace waits while a payment for the PC is open (operator dialog, cash order, QRIS on the PC).
+        var waiting = await AgentService.PcsWaitingForPaymentAsync(db, now);
+        var warnings = new List<(int PcId, int Minutes)>();
 
         foreach (var s in await db.Sessions.Where(s => s.State != SessionState.Ended).ToListAsync())
         {
             var pc = await db.Pcs.SingleAsync(p => p.Id == s.PcId);
             var batches = await SaleService.BatchesOfAsync(db, s, pc.PcClassId);
-            s.Tick(batches, now, openPayments.IsOpen(s.PcId));
+            s.Tick(batches, now, openPayments.IsOpen(s.PcId) || waiting.Contains(s.PcId));
+            if (s.State == SessionState.Active && s.TakeWarning(s.SecondsLeft(batches, now)) is { } minutes)
+                warnings.Add((s.PcId, minutes));
             if (s.State == SessionState.Ended)
                 db.AuditLogs.Add(new AuditLog(now, null, AuditActions.SessionEnded, $"PC {pc.Number:00}, waktu habis"));
         }
         await db.SaveChangesAsync();
+        foreach (var (pcId, minutes) in warnings) Warned?.Invoke(pcId, minutes);
     }
 
     // The app was closed (all PCs locked): do not charge that time.

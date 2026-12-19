@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
@@ -29,6 +29,10 @@ public sealed class TestDb : IDisposable
     public DashboardService Dashboard { get; }
     public OpenPayments OpenPayments { get; } = new();
     public SessionTicker Ticker { get; }
+    public OrderService Orders { get; }
+    public AgentService Agents { get; }
+    // Own clock that never moves: all 24 PCs stay online unless a test says otherwise.
+    public HeartbeatMonitor Heartbeats { get; } = new(new FakeTimeProvider());
 
     public TestDb()
     {
@@ -40,9 +44,12 @@ public sealed class TestDb : IDisposable
         Operators = new OperatorService(Factory, Time);
         Shifts = new ShiftService(Factory, Time);
         var writeLock = new WriteLock();
-        Sales = new SaleService(Factory, Time, new MidtransClient(new HttpClient(Midtrans), new MidtransOptions(FakeServerKey)), writeLock);
-        Dashboard = new DashboardService(Factory, Time);
-        Ticker = new SessionTicker(Factory, Time, OpenPayments, writeLock);
+        for (var pcId = 1; pcId <= 24; pcId++) Heartbeats.Beat(pcId);
+        Sales = new SaleService(Factory, Time, new MidtransClient(new HttpClient(Midtrans), new MidtransOptions(FakeServerKey)), writeLock, Heartbeats);
+        Dashboard = new DashboardService(Factory, Time, Heartbeats);
+        Orders = new OrderService(Factory, Time);
+        Ticker = new SessionTicker(Factory, Time, OpenPayments, writeLock, Orders);
+        Agents = new AgentService(Factory, Time, Sales, OpenPayments, writeLock);
     }
 
     public WarnetDbContext Db() => Factory.CreateDbContext();

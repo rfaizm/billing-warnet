@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Warnet.Core;
 
@@ -22,6 +22,7 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
     public DbSet<PcSession> Sessions => Set<PcSession>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
+    public DbSet<PendingOrder> PendingOrders => Set<PendingOrder>();
 
     // Every context gets the guard that keeps AuditLog and LedgerEntry append-only.
     protected override void OnConfiguring(DbContextOptionsBuilder b) => b.AddInterceptors(AppendOnlyGuard.Instance);
@@ -72,6 +73,11 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             e.HasIndex(x => x.ShiftId);
         });
         m.Entity<LedgerEntry>(e => e.HasIndex(x => x.ShiftId));
+        m.Entity<PendingOrder>(e =>
+        {
+            e.HasIndex(x => new { x.Status, x.Code });
+            e.Property(x => x.Code).HasMaxLength(4);
+        });
 
         SeedC3NetData(m);
 

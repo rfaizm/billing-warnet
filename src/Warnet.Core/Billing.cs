@@ -97,6 +97,7 @@ public sealed class PcSession
     public DateTime? GraceEndsAtUtc { get; private set; }
     public DateTime LastTickUtc { get; private set; }
     public long ActiveMsCarry { get; private set; }      // active time not yet charged (0..59 999 ms)
+    public int? LastWarningMinutes { get; private set; } // last "time almost up" warning sent (10, 5, 1)
 
     private PcSession() { } // for EF Core
 
@@ -109,7 +110,35 @@ public sealed class PcSession
         State = SessionState.Active
     };
 
+    // Guest logged in on the PC with ticket code + PIN.
+    public static PcSession StartWithTicket(int pcId, int ticketId, DateTime nowUtc) => new()
+    {
+        PcId = pcId,
+        TicketId = ticketId,
+        StartedAtUtc = nowUtc,
+        LastTickUtc = nowUtc,
+        State = SessionState.Active
+    };
+
     public bool IsRunning => State != SessionState.Ended;
+
+    public static readonly int[] WarningMinutes = [10, 5, 1];
+
+    // "Time almost up" warnings at 10, 5 and 1 minute. Each fires ONCE.
+    // Buying more time (above 10 minutes again) makes them fire again later.
+    // Returns the minutes to warn about now, or null.
+    public int? TakeWarning(long secondsLeft)
+    {
+        if (secondsLeft > WarningMinutes[0] * 60) { LastWarningMinutes = null; return null; }
+        foreach (var m in WarningMinutes.Reverse())        // 1, 5, 10: smallest that applies
+        {
+            if (secondsLeft > m * 60 || secondsLeft <= 0) continue;
+            if (LastWarningMinutes is { } last && last <= m) return null; // already warned
+            LastWarningMinutes = m;
+            return m;
+        }
+        return null;
+    }
 
     // Usable minutes left, from the batches of this session's owner.
     public static int MinutesLeft(IEnumerable<HourBatch> batches, DateTime nowUtc) =>

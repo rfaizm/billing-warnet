@@ -37,4 +37,12 @@ public static class AuditActions
     public const string SessionStarted = "SessionStarted";
     public const string SessionEnded = "SessionEnded";
     public const string TicketReprinted = "TicketReprinted";
+    public const string TicketLoginOk = "TicketLoginOk";
+    public const string TicketLoginFailed = "TicketLoginFailed";
+    public const string PcLogout = "PcLogout";
+    public const string OrderCreated = "OrderCreated";
+    public const string OrderAccepted = "OrderAccepted";
+    public const string OrderRejected = "OrderRejected";
+    public const string OrderExpired = "OrderExpired";
+    public const string OrderCancelled = "OrderCancelled";
 }

@@ -1,15 +1,15 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Warnet.Core;
 using Warnet.Infrastructure;
 
 namespace Warnet.Server;
 
-public enum PcStatus { Kosong, Dipakai, MasaTenggang }
+public enum PcStatus { Kosong, Dipakai, MasaTenggang, Offline }
 
 // One card on the Dashboard PC.
 public sealed record PcCard(
     int PcId, int Number, int PcClassId, string ClassName, SeatClass Kind, PcStatus Status,
-    string? UserLabel, long SecondsLeft, int GraceSecondsLeft, int? SessionId);
+    string? UserLabel, long SecondsLeft, int GraceSecondsLeft, int? SessionId, bool Online = true);
 
 // Dashboard filter: does a PC card match status + class + search? (null = "Semua")
 // The counts on the filter buttons use the same rule, so they always match the grid.
@@ -26,7 +26,7 @@ public static class PcFilter
 }
 
 // Data for the Dashboard and the package picker. Read only.
-public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time)
+public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, HeartbeatMonitor heartbeats)
 {
     public async Task<IReadOnlyList<PcClass>> GetClassesAsync()
     {
@@ -40,7 +40,7 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
         return await db.Packages.Where(p => p.PcClassId == pcClassId && p.Active).OrderBy(p => p.Hours).ToListAsync();
     }
 
-    // All 24 PCs with status and time left. (No agents yet: every PC counts as online. Offline comes in Alur 3.)
+    // All 24 PCs with status and time left. A PC without heartbeat for 15 s is Offline.
     public async Task<IReadOnlyList<PcCard>> GetCardsAsync()
     {
         await using var db = await dbFactory.CreateDbContextAsync();
@@ -53,9 +53,11 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
         foreach (var pc in pcs)
         {
             var cls = classes[pc.PcClassId];
+            var online = heartbeats.IsOnline(pc.Id);
             if (!sessions.TryGetValue(pc.Id, out var s))
             {
-                cards.Add(new PcCard(pc.Id, pc.Number, cls.Id, cls.Name, cls.Kind, PcStatus.Kosong, null, 0, 0, null));
+                cards.Add(new PcCard(pc.Id, pc.Number, cls.Id, cls.Name, cls.Kind, online ? PcStatus.Kosong : PcStatus.Offline,
+                    null, 0, 0, null, online));
                 continue;
             }
 
@@ -65,7 +67,7 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
                 : "Tamu";
             var status = s.State == SessionState.Grace ? PcStatus.MasaTenggang : PcStatus.Dipakai;
             cards.Add(new PcCard(pc.Id, pc.Number, cls.Id, cls.Name, cls.Kind, status, label,
-                s.SecondsLeft(batches, now), s.GraceSecondsLeft(now), s.Id));
+                s.SecondsLeft(batches, now), s.GraceSecondsLeft(now), s.Id, online));
         }
         return cards;
     }

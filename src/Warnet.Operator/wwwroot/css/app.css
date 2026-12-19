@@ -237,3 +237,9 @@ table.sales td.num { text-align: right; color: #fff; }
 .back-btn { background: transparent; border: 1px solid var(--border); color: var(--silver); border-radius: 8px;
             padding: 6px 12px; cursor: pointer; font-family: var(--font); }
 .back-btn:hover { border-color: var(--blue); color: #fff; }
+
+/* Alur 3: offline PCs (no agent connected) */
+.pc-card.st-offline { opacity: .5; border-top-color: #4B5563; }
+.st-offline .pc-status { color: #7D8AA3; }
+.st-dot-offline { background: #4B5563; }
+.offline-tag { font-size: .68rem; color: var(--red); border: 1px solid var(--red); border-radius: 4px; padding: 0 4px; margin-left: 4px; }

@@ -631,6 +631,9 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<DateTime>("LastTickUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("LastWarningMinutes")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("PcId")
                         .HasColumnType("INTEGER");
 
@@ -648,6 +651,57 @@ namespace Warnet.Infrastructure.Migrations
                     b.HasIndex("PcId", "State");
 
                     b.ToTable("Sessions");
+                });
+
+            modelBuilder.Entity("Warnet.Core.PendingOrder", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("HandledByOperatorId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Hours")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("PaymentId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PcClassId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PcId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RejectReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status", "Code");
+
+                    b.ToTable("PendingOrders");
                 });
 
             modelBuilder.Entity("Warnet.Core.Shift", b =>

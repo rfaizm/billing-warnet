@@ -62,8 +62,13 @@
                         <span class="pc-num">PC @c.Number.ToString("00")</span>
                         <span class="cls-badge">@c.ClassName</span>
                     </div>
-                    <div class="pc-status">@StatusText(c.Status)</div>
-                    @if (c.Status == PcStatus.Kosong)
+                    <div class="pc-status">@StatusText(c.Status)
+                        @if (!c.Online && c.Status != PcStatus.Offline)
+                        {
+                            <span class="offline-tag" title="Agent PC tidak terhubung">offline</span>
+                        }
+                    </div>
+                    @if (c.Status is PcStatus.Kosong or PcStatus.Offline)
                     {
                         <div class="pc-time muted">—</div>
                     }
@@ -105,7 +110,12 @@
                 </div>
                 <div><span class="cls-badge cls-@pc.Kind.ToString().ToLower()">@pc.ClassName</span> · <b>@StatusText(pc.Status)</b></div>
 
-                @if (pc.Status == PcStatus.Kosong)
+                @if (pc.Status == PcStatus.Offline)
+                {
+                    <div class="note-orange">PC ini offline (agent tidak terhubung). Nyalakan PC dulu, lalu tunggu sampai statusnya Kosong.</div>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.GuestTicket">Jual Tiket kelas @pc.ClassName</MudButton>
+                }
+                else if (pc.Status == PcStatus.Kosong)
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.StartSession">Mulai Sesi Tamu</MudButton>
                     <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.GuestTicket">Jual Tiket untuk PC ini</MudButton>
@@ -136,7 +146,7 @@
 
 @code {
     private static readonly (string, PcStatus?)[] StatusFilters =
-        [("Semua", null), ("Kosong", PcStatus.Kosong), ("Dipakai", PcStatus.Dipakai), ("Masa tenggang", PcStatus.MasaTenggang)];
+        [("Semua", null), ("Kosong", PcStatus.Kosong), ("Dipakai", PcStatus.Dipakai), ("Masa tenggang", PcStatus.MasaTenggang), ("Offline", PcStatus.Offline)];
 
     private IReadOnlyList<PcCard> _cards = [];
     private PcStatus? _status;
@@ -185,6 +195,7 @@
     {
         PcStatus.Kosong => "Kosong",
         PcStatus.Dipakai => "Dipakai",
+        PcStatus.Offline => "Offline",
         _ => "Masa tenggang"
     };
 

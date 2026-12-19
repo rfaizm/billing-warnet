@@ -1,3 +1,5 @@
+﻿using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Warnet.Core;
@@ -27,7 +29,25 @@ public static class ServerSetup
         services.AddSingleton<SessionTicker>();
         services.AddSingleton<PreviewPrinter>();
         services.AddSingleton<ITicketPrinter>(sp => sp.GetRequiredService<PreviewPrinter>());
+
+        // Alur 3: customer PCs connect over SignalR.
+        services.AddSingleton<HeartbeatMonitor>();
+        services.AddSingleton<OrderService>();
+        services.AddSingleton<AgentService>();
+        services.AddSingleton<AgentNotifier>();
+        services.AddSignalR();
+        services.AddHostedService(sp => sp.GetRequiredService<SessionTicker>());
+        services.AddHostedService(sp => sp.GetRequiredService<AgentNotifier>());
+        services.AddHostedService<PaymentPoller>();
         return services;
+    }
+
+    // Web addresses of the server: the hub for PCs and a health check.
+    public static WebApplication MapWarnetEndpoints(this WebApplication app)
+    {
+        app.MapHub<AgentHub>("/hubs/agent");
+        app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
+        return app;
     }
 
     // Run at app start: update the database tables, then add demo data if empty.
