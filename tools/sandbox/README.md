@@ -1,4 +1,4 @@
-# Uji PC pelanggan di Windows Sandbox (Alur 3c)
+﻿# Uji PC pelanggan di Windows Sandbox (Alur 3c)
 
 Windows Sandbox = Windows kecil sekali pakai. Ditutup = semua isinya hilang. Laptop tetap aman:
 semua script yang mengubah Windows (service, hardening) **menolak jalan di luar Sandbox**.
@@ -24,8 +24,10 @@ Ulangi setelah kode agent berubah.
 3. Klik dua kali `artifacts\sandbox\warnet-pc03.wsb`. Tunggu ±1 menit: Sandbox memasang service,
    lalu layar kunci PC 03 muncul penuh satu layar.
 4. Di operator: jual tiket Regular. Di Sandbox: **PAKAI TIKET** → kode + PIN.
-5. Coba: Alt+Tab, tombol Windows, Alt+F4 saat layar kunci tampil (harus tidak bisa),
-   Ctrl+Alt+Del → Task Manager (harus mati).
+5. Jadikan Sandbox **layar penuh**: klik di dalam Sandbox lalu tekan **Ctrl+Alt+Break**. Taskbar / Start menu
+   laptop tidak dihitung (laptop memang tidak dikunci). Lalu coba: Alt+Tab, tombol Windows, Alt+F4 saat layar
+   kunci tampil (harus tidak bisa). Setelah login tiket: klik kanan taskbar Sandbox (tidak ada menu),
+   Ctrl+Shift+Esc / Ctrl+Alt+End → Task Manager (tidak terbuka, atau langsung tertutup).
 6. Selesai: tutup jendela Sandbox. Semua hilang.
 
 ## Kalau layar kunci menulis "Menghubungkan ke server…" terus
@@ -46,4 +48,5 @@ Remove-NetFirewallRule -DisplayName "Warnet dev: Sandbox ke operator (TCP 5000)"
 ## Log
 
 - `artifacts\sandbox\warnet-logs\setup.log` — langkah setup di Sandbox
-- `artifacts\sandbox\warnet-logs\agent-service.log` — Windows Service (koneksi, pipe, layar kunci)
+- `artifacts\sandbox\warnet-logs\agent-service.log` — Windows Service (koneksi, pipe, layar kunci, Task Manager ditutup)
+- `artifacts\sandbox\warnet-logs\agent-ui.log` — layar kunci (start, keluar, error)

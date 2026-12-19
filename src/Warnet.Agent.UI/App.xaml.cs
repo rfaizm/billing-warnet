@@ -31,6 +31,8 @@ public partial class App : Application
         var server = Arg(e.Args, "--server") ?? "http://localhost:5000";
 
         var kiosk = e.Args.Contains("--kiosk");
+        UiLog.WatchCrashes(this, keepRunning: kiosk);
+        UiLog.Write($"Start PC {pc} ({(kiosk ? "kiosk" : "dev")}), PID {Environment.ProcessId}");
         _client = kiosk ? new PipeLink(pc) : new AgentClient(server, pc);
         _main = new MainWindow(_client);
         if (kiosk)
@@ -101,6 +103,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        UiLog.Write($"Exit (code {e.ApplicationExitCode})");
         _keyboard?.Dispose();
         _client.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
         base.OnExit(e);

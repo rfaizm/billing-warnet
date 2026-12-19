@@ -1,4 +1,4 @@
-# Runs automatically when the Sandbox starts (LogonCommand in the .wsb file). INSIDE WINDOWS SANDBOX ONLY.
+﻿# Runs automatically when the Sandbox starts (LogonCommand in the .wsb file). INSIDE WINDOWS SANDBOX ONLY.
 #   1. copy the agent to C:\Warnet
 #   2. find the laptop's address (the sandbox's gateway)
 #   3. hardening
@@ -37,11 +37,23 @@ try {
     sc.exe failure WarnetAgent reset= 60 actions= restart/2000 | Write-Host
     sc.exe start WarnetAgent | Write-Host
 
-    # Copy the service log to the shared logs folder every few seconds (the service runs as SYSTEM).
+    # Copy the service log and the lock screen log to the shared logs folder every few seconds.
+    $uiLog = Join-Path $env:LOCALAPPDATA 'Warnet\agent-ui.log'
     Start-Job -ScriptBlock {
-        param($from, $to)
-        while ($true) { Copy-Item $from $to -Force -ErrorAction SilentlyContinue; Start-Sleep 3 }
-    } -ArgumentList 'C:\Warnet\logs\agent-service.log', (Join-Path $logs 'agent-service.log') | Out-Null
+        param($serviceLog, $uiLog, $toFolder)
+        while ($true) {
+            Copy-Item $serviceLog (Join-Path $toFolder 'agent-service.log') -Force -ErrorAction SilentlyContinue
+            Copy-Item $uiLog (Join-Path $toFolder 'agent-ui.log') -Force -ErrorAction SilentlyContinue
+            Start-Sleep 3
+        }
+    } -ArgumentList 'C:\Warnet\logs\agent-service.log', $uiLog, $logs | Out-Null
+
+    Write-Host "5. Uji otomatis: buka Task Manager, harus langsung tertutup"
+    Start-Sleep 10
+    Start-Process taskmgr.exe -ErrorAction SilentlyContinue
+    Start-Sleep 4
+    $still = Get-Process -Name Taskmgr -ErrorAction SilentlyContinue
+    Write-Host ("   Task Manager masih terbuka setelah 4 detik: {0}  ->  {1}" -f [bool]$still, $(if ($still) { 'GAGAL' } else { 'LULUS' }))
     Write-Host "Selesai."
 }
 catch { Write-Host "GAGAL: $_" }
