@@ -21,6 +21,12 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _client = client;
+        MemberPanel.Init(client);
+        RegisterPanel.BackRequested += async () =>
+        {
+            try { await _client.CancelPurchaseAsync(); } catch { /* not connected: nothing to cancel */ }
+            ShowLock();
+        };
         Title = $"PC {client.PcNumber:00} (dev)";
         ConnectingPcText.Text = $"PC {client.PcNumber:00}";
         PcInfoText.Text = $"PC {client.PcNumber:00}";
@@ -55,6 +61,12 @@ public partial class MainWindow : Window
         GraceTopUpHost.Content = null;
         GracePanel.Visibility = Visibility.Collapsed;
         LoginPanel.Visibility = Visibility.Collapsed;
+        RegisterPanel.Visibility = Visibility.Collapsed;
+        MemberPanel.Visibility = Visibility.Collapsed;
+        MemberPanel.Reset();
+        RegisterPanel.Clear();
+        MemberPassBox.Password = "";
+        ForgotText.Visibility = Visibility.Collapsed;
         LockPanel.Visibility = Visibility.Visible;
     }
 
@@ -62,7 +74,27 @@ public partial class MainWindow : Window
     {
         PcInfoText.Text = $"PC {s.PcNumber:00} · {s.ClassName}";
         LoginPcText.Text = $"PC {s.PcNumber:00} · kelas {s.ClassName}";
+        // Member feature OFF: no member box, no promo.
+        MemberBox.Visibility = s.MemberFeature ? Visibility.Visible : Visibility.Collapsed;
+        PromoText.Text = s.Promo ?? "";
+        // A registration waiting for payment (cash code / QRIS) stays on screen.
+        if (s.PendingOrder is not null || s.OpenQris is not null)
+        {
+            if (RegisterPanel.Visibility != Visibility.Visible) OpenRegister();
+            RegisterPanel.Sync(s);
+        }
+        else if (RegisterPanel.Visibility == Visibility.Visible) RegisterPanel.Sync(s);
     }
+
+    // Member on the saldo screen (or the "Ganti password" step).
+    public void ShowMemberHome(PcStateDto s)
+    {
+        LockPanel.Visibility = LoginPanel.Visibility = RegisterPanel.Visibility = GracePanel.Visibility = Visibility.Collapsed;
+        MemberPanel.Visibility = Visibility.Visible;
+        MemberPanel.Show(s);
+    }
+
+    public void ShowMemberMessage(string message) => MemberPanel.ShowSuccess(message);
 
     public void ShowGrace(PcStateDto s)
     {
@@ -71,7 +103,8 @@ public partial class MainWindow : Window
         GracePanel.Visibility = Visibility.Visible;
         GraceCountText.Text = $"00:{s.GraceSecondsLeft:00}";
         GracePausedText.Visibility = s.GracePaused ? Visibility.Visible : Visibility.Collapsed;
-        GraceInfoText.Text = s.TicketCode is { } code ? $"PC {s.PcNumber:00} · Tiket {code}" : $"PC {s.PcNumber:00} · Tamu";
+        GraceInfoText.Text = s.Member is { } m ? $"PC {s.PcNumber:00} · Member {m.Username}"
+            : s.TicketCode is { } code ? $"PC {s.PcNumber:00} · Tiket {code}" : $"PC {s.PcNumber:00} · Tamu";
 
         if (_graceTopUp is null)
         {
@@ -82,7 +115,12 @@ public partial class MainWindow : Window
         else _graceTopUp.Sync(s);
     }
 
-    public void ShowError(string message) => _graceTopUp?.ShowError(message);
+    public void ShowError(string message)
+    {
+        if (_graceTopUp is not null) _graceTopUp.ShowError(message);
+        else if (MemberPanel.Visibility == Visibility.Visible) MemberPanel.ShowError(message);
+        else if (RegisterPanel.Visibility == Visibility.Visible) RegisterPanel.ShowError(message);
+    }
 
     private void Tick()
     {
@@ -93,9 +131,65 @@ public partial class MainWindow : Window
         if (_cooldownUntil is { } until)
         {
             var left = (int)Math.Ceiling((until - DateTime.UtcNow).TotalSeconds);
-            if (left > 0) { LoginButton.IsEnabled = false; LoginError.Text = $"Terlalu banyak percobaan salah. Coba lagi dalam {left} detik."; }
-            else { _cooldownUntil = null; LoginButton.IsEnabled = true; LoginError.Visibility = Visibility.Collapsed; }
+            var text = $"Terlalu banyak percobaan salah. Coba lagi dalam {left} detik.";
+            if (left > 0)
+            {
+                LoginButton.IsEnabled = MemberLoginButton.IsEnabled = false;
+                LoginError.Text = MemberError.Text = text;
+                MemberError.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _cooldownUntil = null;
+                LoginButton.IsEnabled = MemberLoginButton.IsEnabled = true;
+                LoginError.Visibility = MemberError.Visibility = Visibility.Collapsed;
+            }
         }
+    }
+
+    // ---- member box on the lock screen ----
+
+    private async void MemberLogin_Click(object sender, RoutedEventArgs e)
+    {
+        if (MemberUserBox.Text.Trim().Length == 0 || MemberPassBox.Password.Length == 0)
+        {
+            ShowMemberError("Isi username dan password.");
+            return;
+        }
+        MemberLoginButton.IsEnabled = false;
+        try
+        {
+            var r = await _client.LoginMemberAsync(MemberUserBox.Text, MemberPassBox.Password);
+            MemberPassBox.Password = "";
+            if (r.Ok) { MemberError.Visibility = Visibility.Collapsed; MemberUserBox.Text = ""; return; } // saldo screen comes with the state
+            ShowMemberError(r.Error ?? "Gagal masuk.");
+            if (Regex.Match(r.Error ?? "", @"(\d+) detik") is { Success: true } m)
+                _cooldownUntil = DateTime.UtcNow.AddSeconds(int.Parse(m.Groups[1].Value));
+        }
+        catch (Exception ex) { ShowMemberError(ex.Message); }
+        finally { if (_cooldownUntil is null) MemberLoginButton.IsEnabled = true; }
+    }
+
+    private void MemberLogin_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) MemberLogin_Click(sender, e);
+    }
+
+    private void ShowMemberError(string message)
+    {
+        MemberError.Text = message;
+        MemberError.Visibility = Visibility.Visible;
+    }
+
+    private void Forgot_Click(object sender, RoutedEventArgs e) => ForgotText.Visibility = Visibility.Visible;
+
+    private void Register_Click(object sender, RoutedEventArgs e) => OpenRegister();
+
+    private void OpenRegister()
+    {
+        LockPanel.Visibility = LoginPanel.Visibility = Visibility.Collapsed;
+        RegisterPanel.Visibility = Visibility.Visible;
+        _ = RegisterPanel.InitAsync(_client);
     }
 
     private void UseTicket_Click(object sender, RoutedEventArgs e)

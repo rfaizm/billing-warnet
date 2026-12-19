@@ -30,9 +30,9 @@ public partial class WidgetWindow : Window
     public void Update(PcStateDto s)
     {
         _state = s;
-        WhoText.Text = s.TicketCode is { } code ? $"Tiket {code}" : "Tamu (tanpa tiket)";
+        WhoText.Text = s.Member is { } m ? m.Username : s.TicketCode is { } code ? $"Tiket {code}" : "Tamu (tanpa tiket)";
         PcText.Text = $"PC {s.PcNumber:00} · {s.ClassName}";
-        TimeText.Text = TimeSpan.FromSeconds(s.SecondsLeft).ToString(@"hh\:mm\:ss");
+        TimeText.Text = $"{s.SecondsLeft / 3600:00}:{s.SecondsLeft / 60 % 60:00}:{s.SecondsLeft % 60:00}"; // 65 h -> "65:19:58"
         // orange at 10 minutes or less, red at 1 minute or less
         TimeText.Foreground = (Brush)FindResource(s.SecondsLeft <= 60 ? "Red" : s.SecondsLeft <= 600 ? "Orange" : "Silver");
 
@@ -59,10 +59,12 @@ public partial class WidgetWindow : Window
     private async void Logout_Click(object sender, RoutedEventArgs e)
     {
         var s = _state;
-        var text = s?.TicketCode is not null
+        var text = s?.Member is not null
+            ? "Sisa waktu tetap tersimpan di akun member kamu (paket yang paling cepat hangus dipakai duluan).\n\nKeluar sekarang?"
+            : s?.TicketCode is not null
             ? $"Sisa waktu tetap tersimpan di tiket, bisa login lagi sampai {s.TicketValidUntilUtc?.ToLocalTime().ToString("ddd dd MMM HH':'mm", Id)}.\n\nKeluar sekarang?"
             : "PERHATIAN: sesi ini tanpa tiket. Sisa waktu akan HILANG.\n\nKeluar sekarang?";
-        var icon = s?.TicketCode is null ? MessageBoxImage.Warning : MessageBoxImage.Question;
+        var icon = s?.TicketCode is null && s?.Member is null ? MessageBoxImage.Warning : MessageBoxImage.Question;
         if (MessageBox.Show(this, text, "Keluar", MessageBoxButton.YesNo, icon) != MessageBoxResult.Yes) return;
         try { await _client.LogoutAsync(); }
         catch (Exception ex) { ShowBanner(ex.Message, isWarning: true); }

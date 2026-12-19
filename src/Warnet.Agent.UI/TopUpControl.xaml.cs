@@ -1,17 +1,15 @@
 ﻿using System.Globalization;
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using QRCoder;
 using Warnet.Contracts;
 
 namespace Warnet.Agent.UI;
 
-// "Tambah Waktu": choose hours (1-30), then pay with QRIS on this screen or cash at the counter.
-// The server checks everything again (price, 100h not allowed, ...). This screen only shows.
+// "Tambah Waktu" (guest / ticket / member) and "Beli paket" (member saldo screen):
+// choose hours, then pay with QRIS on this screen or cash at the counter.
+// Members also get the 100 h package. The server checks everything again.
 public partial class TopUpControl : UserControl
 {
     private static readonly CultureInfo Id = new("id-ID");
@@ -19,7 +17,6 @@ public partial class TopUpControl : UserControl
     private IAgentLink _client = null!;
     private int _hours = 1;
     private QuoteDto? _quote;
-    private int? _shownQrPaymentId;
     private bool _busy;
 
     public event Action? CloseRequested;
@@ -27,17 +24,25 @@ public partial class TopUpControl : UserControl
     public TopUpControl()
     {
         InitializeComponent();
-#if !DEBUG
-        SimulateButton.Visibility = Visibility.Collapsed;
-#endif
+        Wait.ContinueRequested += () => CloseRequested?.Invoke();
+        Wait.Error += ShowError;
     }
 
-    // inGrace = shown on the "WAKTU KAMU HABIS" screen: no "Batal", no "Lanjut main dulu".
-    public async Task InitAsync(IAgentLink client, bool inGrace)
+    // inGrace = on the "WAKTU KAMU HABIS" screen: no "Batal", no "Lanjut main dulu".
+    // cancelText = text of the left button ("Batal", or "Kembali" on the saldo screen).
+    public async Task InitAsync(IAgentLink client, bool inGrace, string cancelText = "Batal")
     {
         _client = client;
+        CancelButton.Content = cancelText;
         CancelButton.Visibility = inGrace ? Visibility.Collapsed : Visibility.Visible;
-        ContinueButton.Visibility = inGrace ? Visibility.Collapsed : Visibility.Visible;
+        Wait.Init(client, showContinue: !inGrace && client.State?.Screen != PcScreen.MemberHome);
+
+        if (client.State is { Member: { } m } s)
+        {
+            MemberChip.Visibility = Visibility.Visible;
+            MemberChipText.Text = $"Member {m.Username} · PC {s.PcNumber:00} {s.ClassName}";
+            BigPackageNote.Visibility = Visibility.Collapsed;
+        }
         try
         {
             BuildQuickButtons(await client.GetPricesAsync());
@@ -50,28 +55,16 @@ public partial class TopUpControl : UserControl
     // Called with every state from the server (each second).
     public void Sync(PcStateDto? s)
     {
-        if (s?.PendingOrder is { } o)
-        {
-            Show(OrderView);
-            OrderCodeText.Text = o.Code;
-            OrderInfoText.Text = $"{o.Hours} jam · {Rp(o.Amount)}";
-            OrderExpireText.Text = $"Berlaku {Left(o.ExpiresAtUtc)} lagi · menunggu kasir";
-        }
-        else if (s?.OpenQris is { } q)
-        {
-            Show(QrView);
-            if (_shownQrPaymentId != q.PaymentId) { QrImage.Source = MakeQr(q.QrString); _shownQrPaymentId = q.PaymentId; }
-            QrAmountText.Text = Rp(q.Amount);
-            QrExpireText.Text = $"Berlaku {Left(q.ExpiresAtUtc)} lagi · menunggu pembayaran";
-        }
-        else Show(PickerView);
+        var waiting = Wait.Show(s?.PendingOrder, s?.OpenQris);
+        PickerView.Visibility = waiting ? Visibility.Collapsed : Visibility.Visible;
     }
 
     public void ShowError(string message)
     {
         ErrorText.Text = message;
         ErrorText.Visibility = Visibility.Visible;
-        Show(PickerView);
+        Wait.Show(null, null);
+        PickerView.Visibility = Visibility.Visible;
     }
 
     private void BuildQuickButtons(List<HourPrice> prices)
@@ -88,7 +81,7 @@ public partial class TopUpControl : UserControl
                     Child = new TextBlock { Text = "PAKET", FontSize = 9, FontWeight = FontWeights.Bold, Foreground = Brushes.Black }
                 });
             content.Children.Add(new TextBlock { Text = $"{p.Hours} jam", FontSize = 17, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center });
-            content.Children.Add(new TextBlock { Text = Rp(p.Price), FontSize = 12, Opacity = .75, HorizontalAlignment = HorizontalAlignment.Center });
+            content.Children.Add(new TextBlock { Text = PayWaitControl.Rp(p.Price), FontSize = 12, Opacity = .75, HorizontalAlignment = HorizontalAlignment.Center });
 
             var button = new Wpf.Ui.Controls.Button
             {
@@ -102,11 +95,12 @@ public partial class TopUpControl : UserControl
 
     private async Task SelectAsync(int hours)
     {
-        _hours = Math.Clamp(hours, 1, 30);
-        if (HoursBox.Text != _hours.ToString()) HoursBox.Text = _hours.ToString();
+        _hours = hours == 100 ? 100 : Math.Clamp(hours, 1, 30);
+        var shown = _hours.ToString();
+        if (HoursBox.Text != shown) HoursBox.Text = shown;
         foreach (Wpf.Ui.Controls.Button b in QuickGrid.Children)
             b.Appearance = (int)b.Tag == _hours ? Wpf.Ui.Controls.ControlAppearance.Primary : Wpf.Ui.Controls.ControlAppearance.Secondary;
-        MinusButton.IsEnabled = _hours > 1;
+        MinusButton.IsEnabled = _hours is > 1 and <= 30;
         PlusButton.IsEnabled = _hours < 30;
 
         try
@@ -117,11 +111,11 @@ public partial class TopUpControl : UserControl
             BreakdownText.Text = q.Breakdown;
             ValidText.Text = q.EndsToday ? $"⚠ {Short(q.ExpiresAtUtc)} (hangus akhir hari)" : Short(q.ExpiresAtUtc);
             ValidText.Foreground = (Brush)FindResource(q.EndsToday ? "Orange" : "Silver");
-            TotalText.Text = Rp(q.Price);
+            TotalText.Text = PayWaitControl.Rp(q.Price);
             HintBox.Visibility = q.HintHours is null ? Visibility.Collapsed : Visibility.Visible;
             if (q.HintHours is { } h)
             {
-                HintText.Text = $"Paket {h} jam cuma {Rp(q.HintPrice!.Value)} — lebih murah";
+                HintText.Text = $"Paket {h} jam cuma {PayWaitControl.Rp(q.HintPrice!.Value)} — lebih murah";
                 HintButton.Content = $"Ganti ke {h} jam";
                 HintButton.Tag = h;
             }
@@ -144,50 +138,15 @@ public partial class TopUpControl : UserControl
         finally { _busy = false; }
     }
 
-    private void Show(FrameworkElement view)
-    {
-        PickerView.Visibility = view == PickerView ? Visibility.Visible : Visibility.Collapsed;
-        OrderView.Visibility = view == OrderView ? Visibility.Visible : Visibility.Collapsed;
-        QrView.Visibility = view == QrView ? Visibility.Visible : Visibility.Collapsed;
-        if (view != QrView) _shownQrPaymentId = null;
-    }
-
-    private static ImageSource MakeQr(string text)
-    {
-        using var gen = new QRCodeGenerator();
-        using var data = gen.CreateQrCode(text, QRCodeGenerator.ECCLevel.M);
-        var image = new BitmapImage();
-        image.BeginInit();
-        image.StreamSource = new MemoryStream(new PngByteQRCode(data).GetGraphic(10));
-        image.CacheOption = BitmapCacheOption.OnLoad;
-        image.EndInit();
-        return image;
-    }
-
-    private static string Rp(long amount) => "Rp" + amount.ToString("N0", Id);
     private static string Short(DateTime utc) => utc.ToLocalTime().ToString("ddd dd MMM HH':'mm", Id);
-    private static string Left(DateTime utc) => TimeSpan.FromSeconds(Math.Max(0, (utc - DateTime.UtcNow).TotalSeconds)).ToString(@"mm\:ss");
 
     // ---- buttons and keys ----
     private async void Minus_Click(object sender, RoutedEventArgs e) => await SelectAsync(_hours - 1);
-    private async void Plus_Click(object sender, RoutedEventArgs e) => await SelectAsync(_hours + 1);
+    private async void Plus_Click(object sender, RoutedEventArgs e) => await SelectAsync(_hours == 100 ? 30 : _hours + 1);
     private async void Hint_Click(object sender, RoutedEventArgs e) => await SelectAsync((int)HintButton.Tag);
     private async void Qris_Click(object sender, RoutedEventArgs e) => await BuyAsync(PayMethod.Qris);
     private async void Cash_Click(object sender, RoutedEventArgs e) => await BuyAsync(PayMethod.Cash);
     private void Cancel_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
-    private void Continue_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
-
-    private async void CancelOrder_Click(object sender, RoutedEventArgs e)
-    {
-        try { await _client.CancelPurchaseAsync(); Show(PickerView); }
-        catch (Exception ex) { ShowError(ex.Message); }
-    }
-
-    private async void Simulate_Click(object sender, RoutedEventArgs e)
-    {
-        try { await _client.SimulateQrisPaidAsync(); }
-        catch (Exception ex) { ShowError(ex.Message); }
-    }
 
     private void Digits_PreviewTextInput(object sender, TextCompositionEventArgs e) => e.Handled = !e.Text.All(char.IsDigit);
 

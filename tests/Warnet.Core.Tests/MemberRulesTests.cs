@@ -59,3 +59,12 @@ public class MemberRulesTests
         Assert.Equal(0, b.MinutesBalance);
     }
 }
+
+public class ClockFormatTests
+{
+    [Theory]
+    [InlineData(3725, "01:02:05")]
+    [InlineData(235198, "65:19:58")]   // more than 24 hours
+    [InlineData(-5, "00:00:00")]
+    public void Clock_counts_hours_past_24(long seconds, string expected) => Assert.Equal(expected, Fmt.Clock(seconds));
+}

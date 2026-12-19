@@ -2,27 +2,64 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        xmlns:local="clr-namespace:Warnet.Agent.UI"
         Width="1280" Height="720" WindowStartupLocation="CenterScreen"
         Background="{StaticResource Bg}" Foreground="{StaticResource Silver}">
     <!-- DEV MODE: a normal, closable 1280x720 window. The real full-screen lock is for the VM (Alur 3c). -->
     <Grid>
-        <!-- Lock screen -->
+        <!-- Lock screen: MASUK MEMBER (left) and MASUK TIKET TAMU (right) -->
         <Grid x:Name="LockPanel">
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="440">
-                <TextBlock HorizontalAlignment="Center" FontSize="72" FontWeight="Bold">
-                    <Run Text="C" Foreground="{StaticResource Blue}" /><Run Text="3" Foreground="{StaticResource Gold}" /><Run Text="NeT" Foreground="{StaticResource Silver}" />
-                </TextBlock>
-                <TextBlock Text="WARNET • E-SPORT • GAMING" HorizontalAlignment="Center" Foreground="{StaticResource Muted}" FontWeight="SemiBold" />
-                <TextBlock x:Name="ClockText" HorizontalAlignment="Center" FontSize="56" FontWeight="Bold" Foreground="White" Margin="0,28,0,0" />
-                <TextBlock x:Name="DateText" HorizontalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="16" />
-                <Border Style="{StaticResource CardBorder}" Padding="12" Margin="0,24,0,20" HorizontalAlignment="Center">
-                    <TextBlock x:Name="PcInfoText" FontSize="18" Foreground="White" FontWeight="SemiBold" />
-                </Border>
-                <ui:Button Content="PAKAI TIKET" Appearance="Primary" Style="{StaticResource BigButton}" Height="60" FontSize="20" Click="UseTicket_Click" />
-                <ui:Button Content="Login Member (Alur 4)" IsEnabled="False" Style="{StaticResource BigButton}" Margin="0,10,0,0" />
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <DockPanel HorizontalAlignment="Center" Margin="0,0,0,24">
+                    <StackPanel>
+                        <TextBlock HorizontalAlignment="Center" FontSize="64" FontWeight="Bold">
+                            <Run Text="C" Foreground="{StaticResource Blue}" /><Run Text="3" Foreground="{StaticResource Gold}" /><Run Text="NeT" Foreground="{StaticResource Silver}" />
+                        </TextBlock>
+                        <TextBlock Text="WARNET • E-SPORT • GAMING" HorizontalAlignment="Center" Foreground="{StaticResource Muted}" FontWeight="SemiBold" />
+                    </StackPanel>
+                    <StackPanel Margin="48,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="ClockText" FontSize="48" FontWeight="Bold" Foreground="White" />
+                        <TextBlock x:Name="DateText" Foreground="{StaticResource Muted}" FontSize="14" />
+                        <TextBlock x:Name="PcInfoText" FontSize="16" Foreground="White" FontWeight="SemiBold" Margin="0,4,0,0" />
+                    </StackPanel>
+                </DockPanel>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <!-- Member -->
+                    <Border x:Name="MemberBox" Style="{StaticResource CardBorder}" Width="400" Margin="0,0,24,0">
+                        <StackPanel>
+                            <TextBlock Text="MASUK MEMBER" Style="{StaticResource Title}" FontSize="22" />
+                            <TextBlock Text="USERNAME" Style="{StaticResource Label}" />
+                            <TextBox x:Name="MemberUserBox" FontSize="18" MaxLength="20" KeyDown="MemberLogin_KeyDown" />
+                            <TextBlock Text="PASSWORD" Style="{StaticResource Label}" />
+                            <PasswordBox x:Name="MemberPassBox" FontSize="18" KeyDown="MemberLogin_KeyDown" />
+                            <TextBlock x:Name="MemberError" Foreground="{StaticResource Red}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
+                            <ui:Button x:Name="MemberLoginButton" Content="MASUK" Appearance="Primary" Style="{StaticResource BigButton}" Margin="0,16,0,8" Click="MemberLogin_Click" />
+                            <DockPanel>
+                                <ui:Button Content="Lupa password?" Appearance="Transparent" Click="Forgot_Click" DockPanel.Dock="Right" />
+                                <ui:Button Content="Daftar member" Click="Register_Click" />
+                            </DockPanel>
+                            <TextBlock x:Name="ForgotText" Text="Lupa password member? Minta operator reset di kasir." Foreground="{StaticResource Gold}"
+                                       TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                    <!-- Guest ticket -->
+                    <Border Style="{StaticResource CardBorder}" Width="400" VerticalAlignment="Stretch">
+                        <StackPanel>
+                            <TextBlock Text="MASUK TIKET TAMU" Style="{StaticResource Title}" FontSize="22" />
+                            <TextBlock Text="Punya tiket dari kasir? Masukkan kode 6 angka dan PIN 4 angka."
+                                       Foreground="{StaticResource Silver}" TextWrapping="Wrap" Margin="0,12,0,24" />
+                            <ui:Button Content="PAKAI TIKET" Appearance="Primary" Style="{StaticResource BigButton}" Height="60" FontSize="20" Click="UseTicket_Click" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <TextBlock x:Name="PromoText" HorizontalAlignment="Center" Foreground="{StaticResource Gold}" FontWeight="SemiBold" Margin="0,20,0,0" />
             </StackPanel>
         </Grid>
 
+        <!-- Member: daftar, saldo / ganti password -->
+        <local:RegisterView x:Name="RegisterPanel" Visibility="Collapsed" />
+        <local:MemberHomeView x:Name="MemberPanel" Visibility="Collapsed" />
         <!-- Ticket login -->
         <Grid x:Name="LoginPanel" Visibility="Collapsed">
             <Border Style="{StaticResource CardBorder}" Width="440" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="32">

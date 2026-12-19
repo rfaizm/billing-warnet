@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.IO;
 using System.IO.Pipes;
 using System.Text.Json;
@@ -110,6 +110,16 @@ public sealed class PipeLink(int pcNumber) : IAgentLink
     public Task CancelPurchaseAsync() => CallAsync("CancelPurchase");
     public Task LogoutAsync() => CallAsync("Logout");
     public Task SimulateQrisPaidAsync() => CallAsync("SimulateQrisPaid");
+
+    public async Task<LoginResult> LoginMemberAsync(string username, string password) =>
+        (await CallAsync<LoginResult>("LoginMember", new MemberLogin(username, password)))!;
+    public async Task<LoginResult> ChangeMemberPasswordAsync(string password, string repeat) =>
+        (await CallAsync<LoginResult>("ChangeMemberPassword", new ChangePasswordRequest(password, repeat)))!;
+    public async Task<LoginResult> StartMemberSessionAsync() => (await CallAsync<LoginResult>("StartMemberSession"))!;
+    public Task LeaveMemberHomeAsync() => CallAsync("LeaveMemberHome");
+    public async Task<List<HourPrice>> GetRegisterPricesAsync() => (await CallAsync<List<HourPrice>>("GetRegisterPrices"))!;
+    public async Task<PurchaseResult> RequestRegisterAsync(RegisterRequest request) =>
+        (await CallAsync<PurchaseResult>("RequestRegister", request))!;
 
     private void SetConnected(bool value)
     {

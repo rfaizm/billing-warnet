@@ -1,0 +1,28 @@
+<UserControl x:Class="Warnet.Agent.UI.PayWaitControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <!-- Waiting for a payment: the cash code for the cashier, or the QRIS code. Used by top-up, member buy, register. -->
+    <Grid>
+        <StackPanel x:Name="OrderView" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock Text="BAYAR TUNAI DI KASIR" Style="{StaticResource Title}" HorizontalAlignment="Center" />
+            <TextBlock Text="Sebutkan kode ini ke kasir:" Foreground="{StaticResource Silver}" FontSize="16" HorizontalAlignment="Center" Margin="0,16,0,0" />
+            <TextBlock x:Name="OrderCodeText" FontSize="84" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" FontFamily="Consolas" />
+            <TextBlock x:Name="OrderInfoText" Foreground="{StaticResource Gold}" FontSize="18" HorizontalAlignment="Center" />
+            <TextBlock x:Name="OrderExpireText" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,6,0,20" />
+            <ui:Button x:Name="ContinueButton" Content="Lanjut main dulu" Appearance="Primary" Style="{StaticResource BigButton}" Click="Continue_Click" Margin="0,0,0,8" />
+            <ui:Button Content="Batalkan pesanan" Style="{StaticResource BigButton}" Click="Cancel_Click" />
+        </StackPanel>
+
+        <StackPanel x:Name="QrView" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock Text="SCAN QRIS" Style="{StaticResource Title}" HorizontalAlignment="Center" />
+            <TextBlock x:Name="QrAmountText" Foreground="{StaticResource Gold}" FontSize="28" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,4,0,8" />
+            <Border Background="White" CornerRadius="12" Padding="12" HorizontalAlignment="Center">
+                <Image x:Name="QrImage" Width="240" Height="240" />
+            </Border>
+            <TextBlock x:Name="QrExpireText" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,8,0,12" />
+            <ui:Button Content="Batalkan" Style="{StaticResource BigButton}" Click="Cancel_Click" Margin="0,0,0,8" />
+            <ui:Button x:Name="SimulateButton" Content="Simulasi bayar (dev)" Appearance="Caution" Style="{StaticResource BigButton}" Click="Simulate_Click" />
+        </StackPanel>
+    </Grid>
+</UserControl>

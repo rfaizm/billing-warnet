@@ -70,6 +70,16 @@ public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
     public Task LogoutAsync() => _conn.InvokeAsync("Logout");
     public Task SimulateQrisPaidAsync() => _conn.InvokeAsync("SimulateQrisPaid"); // DEV ONLY (Debug server)
 
+    public Task<LoginResult> LoginMemberAsync(string username, string password) =>
+        _conn.InvokeAsync<LoginResult>("LoginMember", new MemberLogin(username, password));
+    public Task<LoginResult> ChangeMemberPasswordAsync(string password, string repeat) =>
+        _conn.InvokeAsync<LoginResult>("ChangeMemberPassword", new ChangePasswordRequest(password, repeat));
+    public Task<LoginResult> StartMemberSessionAsync() => _conn.InvokeAsync<LoginResult>("StartMemberSession");
+    public Task LeaveMemberHomeAsync() => _conn.InvokeAsync("LeaveMemberHome");
+    public Task<List<HourPrice>> GetRegisterPricesAsync() => _conn.InvokeAsync<List<HourPrice>>("GetRegisterPrices");
+    public Task<PurchaseResult> RequestRegisterAsync(RegisterRequest request) =>
+        _conn.InvokeAsync<PurchaseResult>("RequestRegister", request);
+
     private void SetConnected(bool value)
     {
         if (Connected == value) return;

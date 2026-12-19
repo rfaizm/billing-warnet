@@ -1,0 +1,58 @@
+<UserControl x:Class="Warnet.Agent.UI.RegisterView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:local="clr-namespace:Warnet.Agent.UI">
+    <!-- Daftar member: username + password + first package (10 h or 100 h). Account is made only after payment. -->
+    <Border Style="{StaticResource CardBorder}" Width="620" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="32">
+        <Grid>
+            <StackPanel x:Name="FormView">
+                <DockPanel>
+                    <ui:Button DockPanel.Dock="Right" Content="Kembali" Click="Back_Click" />
+                    <TextBlock Text="DAFTAR MEMBER" Style="{StaticResource Title}" />
+                </DockPanel>
+                <TextBlock x:Name="PcText" Foreground="{StaticResource Muted}" Margin="0,4,0,4" />
+
+                <TextBlock Text="USERNAME (3–20: huruf kecil, angka, titik, garis bawah)" Style="{StaticResource Label}" />
+                <TextBox x:Name="UsernameBox" FontSize="20" MaxLength="20" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="PASSWORD (min 4)" Style="{StaticResource Label}" />
+                        <PasswordBox x:Name="PasswordBox1" FontSize="20" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="ULANGI PASSWORD" Style="{StaticResource Label}" />
+                        <PasswordBox x:Name="PasswordBox2" FontSize="20" />
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Text="PILIH PAKET PERTAMA" Style="{StaticResource Label}" />
+                <UniformGrid x:Name="PackageGrid" Columns="3" />
+                <TextBlock Text="Daftar member wajib beli 10 Jam atau 100 Jam sekali bayar. Akun dibuat setelah pembayaran berhasil."
+                           Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" />
+
+                <DockPanel Margin="0,14,0,0">
+                    <TextBlock Text="Total" Foreground="{StaticResource Silver}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TotalText" Foreground="{StaticResource Gold}" FontSize="28" FontWeight="Bold" HorizontalAlignment="Right" />
+                </DockPanel>
+                <TextBlock x:Name="ErrorText" Foreground="{StaticResource Red}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
+                <Grid Margin="0,14,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ui:Button Content="BAYAR QRIS" Appearance="Primary" Style="{StaticResource BigButton}" Click="Qris_Click" />
+                    <ui:Button Grid.Column="2" Content="BAYAR TUNAI" Style="{StaticResource BigButton}" Click="Cash_Click" />
+                </Grid>
+            </StackPanel>
+
+            <local:PayWaitControl x:Name="Wait" Visibility="Collapsed" />
+        </Grid>
+    </Border>
+</UserControl>

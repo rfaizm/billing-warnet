@@ -50,12 +50,14 @@ public partial class App : Application
         _client.PurchaseCompleted += p =>
         {
             _topUp?.Close();
-            _widget.ShowBanner($"Waktu ditambah {p.Hours} jam. Terima kasih!", isWarning: false);
+            var message = p.Message ?? $"Waktu ditambah {p.Hours} jam. Terima kasih!";
+            if (_screen == PcScreen.MemberHome) _main.ShowMemberMessage(message);
+            else _widget.ShowBanner(message, isWarning: false);
         };
         _client.PurchaseFailed += reason =>
         {
             if (_topUp is not null) _topUp.ShowError(reason);
-            else if (_screen == PcScreen.Grace) _main.ShowError(reason);
+            else if (_screen is PcScreen.Grace or PcScreen.MemberHome or PcScreen.Locked) _main.ShowError(reason);
             else _widget.ShowBanner(reason, isWarning: true);
         };
         _widget.TopUpRequested += OpenTopUp;
@@ -75,6 +77,10 @@ public partial class App : Application
                 _widget.Update(s);
                 _topUp?.Sync(s);
                 if (changed) { _main.Hide(); _widget.Show(); }
+                break;
+            case PcScreen.MemberHome:
+                if (changed) { _topUp?.Close(); _widget.Hide(); _main.Show(); _main.Activate(); }
+                _main.ShowMemberHome(s);
                 break;
             case PcScreen.Grace:
                 if (changed) { _topUp?.Close(); _widget.Hide(); _main.Show(); _main.Activate(); }

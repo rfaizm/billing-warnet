@@ -1,0 +1,96 @@
+﻿<UserControl x:Class="Warnet.Agent.UI.MemberHomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:local="clr-namespace:Warnet.Agent.UI">
+    <!-- Member logged in on this PC, not playing yet: saldo, packages, MULAI MAIN / BELI PAKET.
+         Also the "Ganti password" step when the operator reset the password. -->
+    <Grid Margin="48,32">
+        <!-- Saldo -->
+        <Grid x:Name="SaldoView">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <DockPanel>
+                <ui:Button DockPanel.Dock="Right" Content="Keluar" Click="Leave_Click" VerticalAlignment="Center" />
+                <TextBlock x:Name="HelloText" Style="{StaticResource Title}" FontSize="34" />
+            </DockPanel>
+
+            <Grid Grid.Row="1" Margin="0,24,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="32" />
+                    <ColumnDefinition Width="560" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock x:Name="ClassLabel" Style="{StaticResource Label}" Margin="0" />
+                    <TextBlock x:Name="BalanceText" FontSize="72" FontWeight="Bold" Foreground="White" />
+                    <Border x:Name="ZeroBox" Visibility="Collapsed" Background="#1AFF8A00" BorderBrush="#66FF8A00" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="0,8,0,0">
+                        <TextBlock x:Name="ZeroText" Foreground="{StaticResource Orange}" TextWrapping="Wrap" />
+                    </Border>
+                    <TextBlock x:Name="OthersText" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                    <TextBlock x:Name="SuccessText" Foreground="{StaticResource Green}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,16,0,0" Visibility="Collapsed" />
+                    <TextBlock x:Name="ErrorText" Foreground="{StaticResource Red}" TextWrapping="Wrap" Margin="0,16,0,0" Visibility="Collapsed" />
+                    <StackPanel Orientation="Horizontal" Margin="0,28,0,0">
+                        <ui:Button x:Name="StartButton" Content="MULAI MAIN" Appearance="Primary" Style="{StaticResource BigButton}" Width="240" Click="Start_Click" />
+                        <ui:Button Content="BELI PAKET" Style="{StaticResource BigButton}" Width="200" Margin="12,0,0,0" Click="Buy_Click" />
+                    </StackPanel>
+                </StackPanel>
+
+                <Border Grid.Column="2" Style="{StaticResource CardBorder}" VerticalAlignment="Top" Padding="0">
+                    <!-- Scrolls when the "Beli paket" picker is taller than the screen. -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24">
+                    <Grid>
+                        <StackPanel x:Name="PackagesView">
+                            <TextBlock x:Name="PackagesTitle" Style="{StaticResource Label}" Margin="0,0,0,8" />
+                            <ItemsControl x:Name="PackageList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="0,10">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right">
+                                                    <TextBlock Text="{Binding Left}" Foreground="White" FontWeight="Bold" HorizontalAlignment="Right" />
+                                                    <TextBlock Text="{Binding Expires}" Foreground="{StaticResource Muted}" FontSize="12" HorizontalAlignment="Right" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Name}" Foreground="{StaticResource Silver}" FontSize="16" VerticalAlignment="Center" />
+                                                    <Border Visibility="{Binding FirstVisibility}" Background="#2622C55E" BorderBrush="{StaticResource Green}"
+                                                            BorderThickness="1" CornerRadius="6" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="Dipakai duluan" Foreground="{StaticResource Green}" FontSize="11" />
+                                                    </Border>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="Paket yang paling cepat hangus dipakai duluan." Foreground="{StaticResource Muted}" FontSize="12" Margin="0,10,0,0" />
+                        </StackPanel>
+                        <!-- BELI PAKET -->
+                        <ContentControl x:Name="BuyHost" Visibility="Collapsed" />
+                    </Grid>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- Ganti password (after an operator reset) -->
+        <Border x:Name="ChangePasswordView" Visibility="Collapsed" Style="{StaticResource CardBorder}" Width="460"
+                HorizontalAlignment="Center" VerticalAlignment="Center" Padding="32">
+            <StackPanel>
+                <TextBlock Text="GANTI PASSWORD" Style="{StaticResource Title}" />
+                <TextBlock Text="Password kamu baru di-reset kasir. Buat password baru dulu (minimal 4 karakter)."
+                           Foreground="{StaticResource Silver}" TextWrapping="Wrap" Margin="0,6,0,8" />
+                <TextBlock Text="PASSWORD BARU" Style="{StaticResource Label}" />
+                <PasswordBox x:Name="NewPassword" FontSize="20" />
+                <TextBlock Text="ULANGI PASSWORD BARU" Style="{StaticResource Label}" />
+                <PasswordBox x:Name="RepeatPassword" FontSize="20" />
+                <TextBlock x:Name="ChangeError" Foreground="{StaticResource Red}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
+                <ui:Button Content="SIMPAN PASSWORD" Appearance="Primary" Style="{StaticResource BigButton}" Margin="0,18,0,8" Click="SavePassword_Click" />
+                <ui:Button Content="Keluar" Style="{StaticResource BigButton}" Click="Leave_Click" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

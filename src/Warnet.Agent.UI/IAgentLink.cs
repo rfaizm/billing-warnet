@@ -1,4 +1,4 @@
-using Warnet.Contracts;
+﻿using Warnet.Contracts;
 
 namespace Warnet.Agent.UI;
 
@@ -26,4 +26,12 @@ public interface IAgentLink : IAsyncDisposable
     Task CancelPurchaseAsync();
     Task LogoutAsync();
     Task SimulateQrisPaidAsync();
+
+    // Alur 4: members
+    Task<LoginResult> LoginMemberAsync(string username, string password);
+    Task<LoginResult> ChangeMemberPasswordAsync(string password, string repeat);
+    Task<LoginResult> StartMemberSessionAsync();
+    Task LeaveMemberHomeAsync();
+    Task<List<HourPrice>> GetRegisterPricesAsync();
+    Task<PurchaseResult> RequestRegisterAsync(RegisterRequest request);
 }

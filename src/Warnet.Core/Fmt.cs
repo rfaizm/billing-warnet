@@ -22,6 +22,10 @@ public static class Fmt
     // "Sen 21 Des 11:40"
     public static string Short(DateTime utc) => ToJakarta(utc).ToString("ddd dd MMM HH':'mm", Id);
 
-    // 3725 seconds -> "01:02:05"
-    public static string Clock(long seconds) => TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"hh\:mm\:ss");
+    // 3725 seconds -> "01:02:05". Over 24 hours keeps counting: 65 h -> "65:19:58" (members have big balances).
+    public static string Clock(long seconds)
+    {
+        seconds = Math.Max(0, seconds);
+        return $"{seconds / 3600:00}:{seconds / 60 % 60:00}:{seconds % 60:00}";
+    }
 }
