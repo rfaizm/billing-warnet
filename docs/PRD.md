@@ -1,3 +1,5 @@
+> Salinan lama. PRD/TRD utama ada di project knowledge (PRD v1.7, 19 Des 2026). Jangan diedit di sini.
+
 # PRD — Internet Café (Warnet) Billing System
  
 | | |
