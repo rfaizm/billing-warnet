@@ -1,0 +1,192 @@
+@inject MemberService Members
+@inject DashboardService Dashboard
+@inject SaleService Sales
+@inject ISnackbar Snackbar
+
+@* Member at the counter: search + pick a member and sell a package (incl. 100 jam),
+   or make a new member (username + password typed by the customer, + 10 / 100 jam in the same payment). *@
+<div class="member-box stack">
+    @if (_mode == Mode.Search)
+    {
+        <div class="row" style="justify-content:space-between;align-items:center">
+            <MudTextField @bind-Value="_search" Placeholder="Cari username member" Variant="Variant.Outlined" Immediate="true"
+                          Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                          TextChanged="SearchAsync" AutoFocus="true" />
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="StartNew">Member baru</MudButton>
+        </div>
+        @if (_rows.Count == 0)
+        {
+            <div class="muted">Tidak ada member dengan nama itu.</div>
+        }
+        @foreach (var r in _rows.Take(8))
+        {
+            <div class="member-row" @onclick="() => PickAsync(r)">
+                <b>@r.Username</b>
+                <span class="muted">@BalanceText(r)</span>
+                @if (r.PlayingOnPcNumber is { } pc)
+                {
+                    <span class="tag-blue">Main di PC @pc.ToString("00")</span>
+                }
+            </div>
+        }
+    }
+    else if (_mode == Mode.Buy && _picked is { } m)
+    {
+        <div class="row" style="justify-content:space-between;align-items:center">
+            <div><span class="muted">Member</span> <b>@m.Username</b></div>
+            <a class="quiet-link" @onclick="() => _mode = Mode.Search">Ganti member</a>
+        </div>
+        @if (_batches.Count > 0)
+        {
+            <div class="batch-list">
+                @foreach (var b in _batches)
+                {
+                    <div class="batch-row">
+                        <span>@b.ClassName · @b.PackageName @if (b.UsedFirst) { <span class="tag-green">Dipakai duluan</span> }</span>
+                        <span class="muted">sisa @Hm(b.MinutesLeft) · hangus @Fmt.Short(b.ExpiresAtUtc)</span>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="muted">Belum punya paket aktif@(FixedClassId is null ? "" : " di kelas ini").</div>
+        }
+        <SaleFlow @key="m.Id" Kind="SaleKind.MemberBuy" MemberId="m.Id" FixedClassId="FixedClassId" PcId="PcId"
+                  Title="@($"Jual paket · member {m.Username}")" OnDone="DoneAsync" OnCancel="() => _mode = Mode.Search" />
+        <div class="muted small-note">Setelah bayar, member login sendiri di PC dengan username + password.</div>
+    }
+    else if (_mode == Mode.New)
+    {
+        <div class="step-label">Member baru (diketik pelanggan)</div>
+        <MudTextField @bind-Value="_newUser" Label="Username (3–20: huruf kecil, angka, titik, garis bawah)" Variant="Variant.Outlined"
+                      Immediate="true" Margin="Margin.Dense" MaxLength="20" AutoFocus="true" />
+        <div class="row">
+            <MudTextField @bind-Value="_newPass" Label="Password (min 4)" InputType="InputType.Password" Variant="Variant.Outlined" Immediate="true" Margin="Margin.Dense" />
+            <MudTextField @bind-Value="_newPass2" Label="Ulangi password" InputType="InputType.Password" Variant="Variant.Outlined" Immediate="true" Margin="Margin.Dense" />
+        </div>
+        @if (FixedClassId is null)
+        {
+            <div class="chips">
+                @foreach (var c in _classes)
+                {
+                    <button class="chip cls-chip cls-@c.Kind.ToString().ToLower() @(c.Id == _classId ? "on" : "")" @onclick="() => SelectClassAsync(c.Id)">
+                        <span class="dot cls-dot"></span>@c.Name
+                    </button>
+                }
+            </div>
+        }
+        <div class="hour-grid" style="grid-template-columns:repeat(2,1fr)">
+            @foreach (var h in new[] { 10, PackagePricing.MemberOnlyHours })
+            {
+                <button class="hour-btn @(h == _newHours ? "on" : "")" @onclick="() => _newHours = h">
+                    <span class="tag">PAKET</span>
+                    <span class="hour-num">@h jam</span>
+                    <span class="hour-price">@(_prices.TryGetValue(h, out var p) ? Fmt.Rp(p) : "")</span>
+                </button>
+            }
+        </div>
+        <div class="muted small-note">Daftar member wajib beli 10 Jam atau 100 Jam sekali bayar. Akun dibuat setelah pembayaran.</div>
+        @if (_error is not null)
+        {
+            <div class="error">@_error</div>
+        }
+        <div class="picker-footer">
+            <MudButton Variant="Variant.Outlined" OnClick="() => _mode = Mode.Search">Kembali</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" Class="pay-btn" OnClick="PayNew">
+                BAYAR @(_prices.TryGetValue(_newHours, out var price) ? Fmt.Rp(price) : "")
+            </MudButton>
+        </div>
+    }
+</div>
+
+@if (_newPayment is { } np)
+{
+    <PaymentDialog Request="np.Request" Price="np.Price" PcId="PcId" Title="Daftar member baru" OnPaid="NewPaidAsync" OnClose="() => _newPayment = null" />
+}
+
+@code {
+    private enum Mode { Search, Buy, New }
+
+    [Parameter] public int? FixedClassId { get; set; }    // from a PC: only this class
+    [Parameter] public int? PcId { get; set; }
+    [Parameter] public int? PreselectMemberId { get; set; }
+    [Parameter] public bool StartAsNew { get; set; }
+    [Parameter] public EventCallback OnDone { get; set; }
+
+    private Mode _mode = Mode.Search;
+    private string _search = "";
+    private IReadOnlyList<MemberRow> _rows = [];
+    private MemberRow? _picked;
+    private IReadOnlyList<MemberBatchRow> _batches = [];
+    private IReadOnlyList<PcClass> _classes = [];
+    private int _classId;
+    private IReadOnlyDictionary<int, long> _prices = new Dictionary<int, long>();
+    private string _newUser = "", _newPass = "", _newPass2 = "";
+    private int _newHours = 10;
+    private string? _error;
+    private (SaleRequest Request, long Price)? _newPayment;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _classes = await Dashboard.GetClassesAsync();
+        await SelectClassAsync(FixedClassId ?? _classes[0].Id);
+        await SearchAsync("");
+        if (PreselectMemberId is { } id && _rows.FirstOrDefault(r => r.Id == id) is { } row) await PickAsync(row);
+        if (StartAsNew) StartNew();
+    }
+
+    private async Task SearchAsync(string text)
+    {
+        _search = text;
+        _rows = await Members.ListAsync(text);
+    }
+
+    private async Task PickAsync(MemberRow row)
+    {
+        _picked = row;
+        _batches = await Members.BatchesAsync(row.Id, FixedClassId);
+        _mode = Mode.Buy;
+    }
+
+    private void StartNew()
+    {
+        _mode = Mode.New;
+        _error = null;
+    }
+
+    private async Task SelectClassAsync(int classId)
+    {
+        _classId = classId;
+        _prices = await Sales.PricesAsync(classId, forMember: true);
+    }
+
+    private void PayNew()
+    {
+        _error = MemberRules.UsernameError(_newUser) ?? MemberRules.PasswordError(_newPass, _newPass2);
+        if (_error is not null) return;
+        _newPayment = (new SaleRequest(SaleKind.MemberRegister, _classId, _newHours, Username: _newUser, Password: _newPass), _prices[_newHours]);
+    }
+
+    private async Task NewPaidAsync(SaleResult r)
+    {
+        _newPayment = null;
+        _newPass = _newPass2 = "";
+        Snackbar.Add($"Member {r.Payment.Username} dibuat. +{r.Payment.Hours} Jam. Silakan login di PC.", Severity.Success);
+        _newUser = "";
+        await DoneAsync();
+    }
+
+    private async Task DoneAsync()
+    {
+        _mode = Mode.Search;
+        await SearchAsync(_search);
+        await OnDone.InvokeAsync();
+    }
+
+    private string BalanceText(MemberRow r) =>
+        string.Join(" · ", r.MinutesByClass.Where(kv => kv.Value > 0).Select(kv => $"{(kv.Key == SeatClass.Vip ? "VIP" : kv.Key.ToString())} {Hm(kv.Value)}"))
+        is { Length: > 0 } s ? s : "saldo 0";
+
+    public static string Hm(long minutes) => $"{minutes / 60} j {minutes % 60:00} m";
+}

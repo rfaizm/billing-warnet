@@ -1,20 +1,25 @@
-@page "/penjualan"
+﻿@page "/penjualan"
 @inject SaleService Sales
 @inject DashboardService Dashboard
 @inject OperatorSession Session
+@inject MemberService Members
 
 @* Sell tickets or start a session on a free PC. Below: what was sold this shift. *@
 <div class="sell">
     <div class="card stack sell-main">
         <div class="chips">
             <button class="chip @(_tab == 0 ? "on" : "")" @onclick="() => _tab = 0">Tiket Tamu</button>
-            <button class="chip" disabled title="Dibuat di Alur 4">Member (Alur 4)</button>
+            <button class="chip @(_tab == 1 ? "on" : "")" disabled="@(!_featureOn)" @onclick="() => _tab = 1">Member</button>
             <button class="chip @(_tab == 2 ? "on" : "")" @onclick="OpenDirectTabAsync">Mulai Sesi Langsung</button>
         </div>
 
         @if (_tab == 0)
         {
             <SaleFlow @key="_round" Kind="SaleKind.GuestTicket" Title="Jual Tiket Tamu" OnDone="DoneAsync" />
+        }
+        else if (_tab == 1)
+        {
+            <MemberBox @key="_round" OnDone="DoneAsync" />
         }
         else
         {
@@ -66,7 +71,13 @@
     private IReadOnlyList<PcCard> _freePcs = [];
     private ShiftSales? _sales;
 
-    protected override Task OnInitializedAsync() => LoadSalesAsync();
+    private bool _featureOn = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _featureOn = await Members.FeatureOnAsync();
+        await LoadSalesAsync();
+    }
 
     private async Task OpenDirectTabAsync()
     {

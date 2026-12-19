@@ -2,7 +2,7 @@
 @inject ISnackbar Snackbar
 
 @* One sale: choose package -> pay -> (ticket dialog). Used by the PC side panel and the Penjualan page. *@
-<PackagePicker FixedClassId="FixedClassId" BuyText="@BuyText" OnBuy="Buy" OnCancel="OnCancel" />
+<PackagePicker FixedClassId="FixedClassId" BuyText="@BuyText" OnBuy="Buy" OnCancel="OnCancel" ForMember="@(MemberId is not null)" />
 
 @if (_pending is { } p)
 {
@@ -23,6 +23,7 @@
     [Parameter] public string BuyText { get; set; } = "Bayar";
     [Parameter] public EventCallback OnDone { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }   // "Batal" in the picker
+    [Parameter] public int? MemberId { get; set; }            // Kind = MemberBuy: the member who buys
 
     private (SaleRequest Request, long Price)? _pending;
     private (TicketDocument Doc, int Id)? _ticket;
@@ -30,7 +31,7 @@
     private void Buy((int ClassId, int Hours, long Price) pick)
     {
         var pcId = Kind == SaleKind.StartSession ? PcId : null;
-        _pending = (new SaleRequest(Kind, pick.ClassId, pick.Hours, pcId, SessionId), pick.Price);
+        _pending = (new SaleRequest(Kind, pick.ClassId, pick.Hours, pcId, SessionId, MemberId), pick.Price);
     }
 
     private async Task PaidAsync(SaleResult result)
@@ -41,7 +42,9 @@
             _ticket = (result.Ticket, id);   // OnDone after the ticket dialog is closed
             return;
         }
-        Snackbar.Add($"Lunas {Fmt.Rp(result.Payment.Amount)}. Waktu sudah ditambahkan.", Severity.Success);
+        Snackbar.Add(result.Payment.Kind == SaleKind.MemberBuy
+            ? $"Lunas {Fmt.Rp(result.Payment.Amount)}. +{result.Payment.Hours} Jam masuk ke akun member."
+            : $"Lunas {Fmt.Rp(result.Payment.Amount)}. Waktu sudah ditambahkan.", Severity.Success);
         await OnDone.InvokeAsync();
     }
 

@@ -1,4 +1,4 @@
-@page "/pesanan"
+﻿@page "/pesanan"
 @implements IDisposable
 @inject OrderService Orders
 @inject SaleService Sales
@@ -25,7 +25,20 @@
                 <tr>
                     <td class="order-code">@o.Code</td>
                     <td>PC @o.PcNumber.ToString("00")</td>
-                    <td>@o.Hours jam @o.ClassName</td>
+                    <td>
+                        @if (o.Kind == OrderKind.MemberRegister)
+                        {
+                            <span class="tag-gold">MEMBER BARU</span> <span>@o.MemberName · daftar @o.Hours Jam @o.ClassName</span>
+                        }
+                        else if (o.Kind == OrderKind.MemberBuy)
+                        {
+                            <span class="muted">member: </span><b>@o.MemberName</b><span> · Beli @o.Hours Jam (member)</span>
+                        }
+                        else
+                        {
+                            <span>@o.Hours jam @o.ClassName</span>
+                        }
+                    </td>
                     <td class="num">@Fmt.Rp(o.Amount)</td>
                     <td class="@(SecondsLeft(o) < 120 ? "error" : "muted")">@Fmt.Clock(SecondsLeft(o))</td>
                     <td class="actions">

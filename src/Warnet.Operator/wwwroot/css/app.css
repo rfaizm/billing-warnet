@@ -252,3 +252,20 @@ table.orders td { padding: 10px 6px; }
 .order-code { font-family: Consolas, monospace; font-size: 1.4rem; font-weight: 700; color: #fff; letter-spacing: 3px; }
 td.actions { text-align: right; white-space: nowrap; }
 td.actions .mud-button-root { margin-left: 6px; }
+
+/* Alur 4: members */
+.member-row { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--border);
+              border-radius: 8px; cursor: pointer; background: var(--card); }
+.member-row:hover { border-color: var(--blue); }
+.batch-list { border: 1px solid var(--border); border-radius: 8px; padding: 4px 12px; }
+.batch-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: .9rem; }
+.batch-row:last-child { border-bottom: 0; }
+.tag-green, .tag-blue, .tag-orange, .tag-gold { font-size: .7rem; border-radius: 6px; padding: 1px 6px; margin-left: 6px; border: 1px solid; }
+.tag-green { color: var(--green); border-color: var(--green); }
+.tag-blue { color: var(--blue); border-color: var(--blue); }
+.tag-orange { color: #FF8A00; border-color: #FF8A00; }
+.tag-gold { color: #0B0F1A; background: var(--gold); border-color: var(--gold); margin-left: 0; }
+.banner-green { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px;
+                border-radius: 8px; background: rgba(34,197,94,.12); border: 1px solid var(--green); color: #fff; }
+.temp-pass { font-family: Consolas, monospace; font-size: 1.3rem; letter-spacing: 3px; color: var(--green); }
+table.members td { vertical-align: top; }

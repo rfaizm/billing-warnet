@@ -1,4 +1,4 @@
-@inject DashboardService Dashboard
+﻿@inject DashboardService Dashboard
 @inject SaleService Sales
 
 @* ONE hour selector (a 5h package and "choose 5 hours" are the same purchase),
@@ -22,27 +22,30 @@
     <div class="hours-stepper">
         <button aria-label="Kurangi 1 jam" disabled="@(_hours <= PackagePricing.MinHours)" @onclick="() => StepAsync(-1)">−</button>
         <div class="hours-value">
-            <input value="@_hours" inputmode="numeric" maxlength="2" aria-label="Jumlah jam (1 sampai 30)"
+            <input value="@_hours" inputmode="numeric" maxlength="3" aria-label="Jumlah jam (1 sampai 30)"
                    @oninput="TypedAsync" @onkeydown="StepperKeyAsync" />
             <span>jam</span>
         </div>
-        <button aria-label="Tambah 1 jam" disabled="@(_hours >= PackagePricing.MaxHours)" @onclick="() => StepAsync(1)">+</button>
+        <button aria-label="Tambah 1 jam" disabled="@(_hours == PackagePricing.MaxHours)" @onclick="() => StepAsync(1)">+</button>
     </div>
 
     <div class="hour-grid">
-        @foreach (var h in HourInput.QuickHours)
+        @foreach (var h in QuickHours)
         {
             <button class="hour-btn @(h == _hours ? "on" : "")" @onclick="() => SelectAsync(h)">
-                @if (HourInput.IsPackage(h))
+                @if (HourInput.IsPackage(h) || h == PackagePricing.MemberOnlyHours)
                 {
                     <span class="tag">PAKET</span>
                 }
                 <span class="hour-num">@h jam</span>
-                <span class="hour-price">@(_prices.Count > 0 ? Fmt.Rp(PackagePricing.PriceFor(_prices, h)) : "")</span>
+                <span class="hour-price">@(_prices.Count > 0 ? Fmt.Rp(PackagePricing.PriceForPurchase(_prices, h)) : "")</span>
             </button>
         }
     </div>
-    <div class="muted small-note">100 jam khusus member (Alur 4).</div>
+    @if (!ForMember)
+    {
+        <div class="muted small-note">100 jam khusus member.</div>
+    }
 
     @if (_quote is { } q)
     {
@@ -88,6 +91,9 @@
     [Parameter] public string BuyText { get; set; } = "Bayar";
     [Parameter] public EventCallback<(int ClassId, int Hours, long Price)> OnBuy { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }      // "Batal" / Esc. Not set -> back to 1 jam
+    [Parameter] public bool ForMember { get; set; }              // member: the 100 jam package is also offered
+
+    private IEnumerable<int> QuickHours => ForMember ? [.. HourInput.QuickHours, PackagePricing.MemberOnlyHours] : HourInput.QuickHours;
 
     private ElementReference _root;
     private IReadOnlyList<PcClass> _classes = [];
@@ -110,24 +116,25 @@
     private async Task SelectClassAsync(int classId)
     {
         _classId = classId;
-        _prices = await Sales.PricesAsync(classId);
+        _prices = await Sales.PricesAsync(classId, ForMember);
         await SelectAsync(_hours);
     }
 
     private async Task SelectAsync(int hours)
     {
         _hours = hours;
-        _quote = await Sales.QuoteAsync(_classId, hours);
+        _quote = await Sales.QuoteAsync(_classId, hours, ForMember);
     }
 
-    private Task StepAsync(int delta) => SelectAsync(HourInput.Step(_hours, delta));
+    private Task StepAsync(int delta) => SelectAsync(_hours == PackagePricing.MemberOnlyHours ? PackagePricing.MaxHours : HourInput.Step(_hours, delta));
 
     // Typing in the number box. "+" / "−" are handled by StepperKeyAsync, so ignore them here.
     private async Task TypedAsync(ChangeEventArgs e)
     {
         var text = e.Value?.ToString() ?? "";
         if (text.Contains('+') || text.Contains('-')) return;
-        if (HourInput.Parse(text) is { } h) await SelectAsync(h);
+        if (ForMember && text.Trim() == "100") await SelectAsync(PackagePricing.MemberOnlyHours);
+        else if (HourInput.Parse(text) is { } h) await SelectAsync(h);
         else _quote = null; // empty box: nothing to pay yet
     }
 

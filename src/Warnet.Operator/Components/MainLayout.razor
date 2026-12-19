@@ -6,6 +6,7 @@
 @inject NavigationManager Nav
 @inject OrderService Orders
 @inject SessionTicker Ticker
+@inject MemberService Members
 
 @* Layout after login: sidebar on the left, top bar, page in the middle. *@
 @if (Session.Operator is { } op && Session.Shift is { } shift)
@@ -19,6 +20,10 @@
                 <NavLink class="menu" ActiveClass="active" href="pesanan">
                     Pesanan Tunai @if (_openOrders > 0) { <span class="badge">@_openOrders</span> }
                 </NavLink>
+                @if (_memberFeature)
+                {
+                    <NavLink class="menu" ActiveClass="active" href="member">Member</NavLink>
+                }
                 @foreach (var item in LaterMenu)
                 {
                     <div class="menu disabled" title="Dibuat di alur berikutnya">@item <span class="soon">segera</span></div>
@@ -50,9 +55,10 @@
 
 @code {
     private static readonly string[] LaterMenu =
-        ["POS F&B", "Stok", "Antrean", "Member", "Transaksi", "Laporan", "Data Awal", "Tutup Shift", "Pengaturan"];
+        ["POS F&B", "Stok", "Antrean", "Transaksi", "Laporan", "Data Awal", "Tutup Shift", "Pengaturan"];
 
     private int _openOrders; // cash orders waiting at the counter
+    private bool _memberFeature = true;
 
     protected override async Task OnInitializedAsync()
     {
@@ -60,13 +66,16 @@
         Ticker.Ticked += CountOrders;
         GuardRoute();
         _openOrders = await Orders.CountOpenAsync();
+        _memberFeature = await Members.FeatureOnAsync();
     }
 
     private void CountOrders() => InvokeAsync(async () =>
     {
         var n = await Orders.CountOpenAsync();
-        if (n == _openOrders) return;
+        var feature = await Members.FeatureOnAsync();
+        if (n == _openOrders && feature == _memberFeature) return;
         _openOrders = n;
+        _memberFeature = feature;
         StateHasChanged();
     });
 

@@ -1,0 +1,158 @@
+@page "/member"
+@implements IDisposable
+@inject MemberService Members
+@inject OperatorSession Session
+@inject SessionTicker Ticker
+@inject ISnackbar Snackbar
+
+@* Members: balances per class, nearest expiry, who is playing. Reset password, sell a package, new member. *@
+<div class="card stack">
+    <div class="row" style="justify-content:space-between;align-items:center">
+        <div>
+            <div class="title" style="font-size:1.4rem;margin:0">MEMBER</div>
+            <div class="muted">@_rows.Count member</div>
+        </div>
+        <div class="row" style="align-items:center">
+            <MudSwitch T="bool" Value="_featureOn" ValueChanged="SetFeatureAsync" Color="Color.Primary" Label="@(_featureOn ? "Fitur member ON" : "Fitur member OFF")" />
+            <MudTextField @bind-Value="_search" Placeholder="Cari username" Variant="Variant.Outlined" Immediate="true" Margin="Margin.Dense"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" TextChanged="LoadAsync" Style="width:220px" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd"
+                       Disabled="!_featureOn" OnClick="() => _boxFor = (null, true)">Member baru</MudButton>
+        </div>
+    </div>
+
+    @if (_reset is { } r)
+    {
+        <div class="banner-green">
+            <span>Password sementara <b>@r.Name</b>: <b class="temp-pass">@r.Temp</b> · berikan ke pelanggan sekali saja. Saat login dia wajib ganti password.</span>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => _reset = null">Tutup</MudButton>
+        </div>
+    }
+
+    <table class="sales members">
+        <tr class="muted">
+            <td>USERNAME</td><td class="num">REGULAR</td><td class="num">PREMIUM</td><td class="num">VIP</td>
+            <td>HANGUS TERDEKAT</td><td>STATUS</td><td></td>
+        </tr>
+        @foreach (var m in _rows)
+        {
+            <tr>
+                <td>
+                    <b>@m.Username</b>
+                    <div class="muted small-note">sejak @Fmt.ToJakarta(m.CreatedAtUtc).ToString("dd MMM yyyy", Fmt.Id)</div>
+                    @if (m.MustChangePassword)
+                    {
+                        <span class="tag-orange">wajib ganti password</span>
+                    }
+                </td>
+                @foreach (var k in Enum.GetValues<SeatClass>())
+                {
+                    <td class="num">@(m.MinutesByClass[k] > 0 ? MemberBox.Hm(m.MinutesByClass[k]) : "—")</td>
+                }
+                <td>@(m.NearestExpiryUtc is { } e ? Fmt.Short(e) : "—")</td>
+                <td>@(m.PlayingOnPcNumber is { } pc ? $"Main di PC {pc:00}" : "—")</td>
+                <td class="actions">
+                    <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => ToggleDetailAsync(m.Id)">Detail</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => ResetAsync(m)">Reset password</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="!_featureOn"
+                               OnClick="() => _boxFor = (m.Id, false)">Jual paket</MudButton>
+                </td>
+            </tr>
+            @if (_detailId == m.Id)
+            {
+                <tr>
+                    <td colspan="7">
+                        @if (_detail.Count == 0)
+                        {
+                            <div class="muted">Tidak ada paket aktif.</div>
+                        }
+                        @foreach (var b in _detail)
+                        {
+                            <div class="batch-row">
+                                <span>@b.ClassName · @b.PackageName @if (b.UsedFirst) { <span class="tag-green">Dipakai duluan</span> }</span>
+                                <span class="muted">sisa @MemberBox.Hm(b.MinutesLeft) · hangus @Fmt.Short(b.ExpiresAtUtc)</span>
+                            </div>
+                        }
+                    </td>
+                </tr>
+            }
+        }
+    </table>
+</div>
+
+@if (_boxFor is { } box)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card" style="width:560px">
+            <div class="row" style="justify-content:space-between;align-items:center">
+                <div class="title" style="font-size:1.3rem;margin:0">@(box.New ? "MEMBER BARU" : "JUAL PAKET MEMBER")</div>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="() => _boxFor = null" />
+            </div>
+            <MemberBox PreselectMemberId="box.MemberId" StartAsNew="box.New" OnDone="BoxDoneAsync" />
+        </div>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<MemberRow> _rows = [];
+    private string _search = "";
+    private bool _featureOn = true;
+    private int? _detailId;
+    private IReadOnlyList<MemberBatchRow> _detail = [];
+    private (string Name, string Temp)? _reset;
+    private (int? MemberId, bool New)? _boxFor;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _featureOn = await Members.FeatureOnAsync();
+        await LoadAsync(_search);
+        Ticker.Ticked += Refresh; // "Main di PC 01" stays up to date
+    }
+
+    private async Task LoadAsync(string text)
+    {
+        _search = text;
+        _rows = await Members.ListAsync(text);
+    }
+
+    private int _tick;
+    private void Refresh()
+    {
+        if (++_tick % 5 != 0) return; // every 5 seconds is enough
+        InvokeAsync(async () => { _rows = await Members.ListAsync(_search); StateHasChanged(); });
+    }
+
+    private async Task ToggleDetailAsync(int id)
+    {
+        if (_detailId == id) { _detailId = null; return; }
+        _detailId = id;
+        _detail = await Members.BatchesAsync(id);
+    }
+
+    // The temporary password is shown ONCE in the green banner; it is never stored or logged.
+    private async Task ResetAsync(MemberRow m)
+    {
+        var temp = await Members.ResetPasswordAsync(Session, m.Id);
+        _reset = (m.Username, temp);
+        await LoadAsync(_search);
+    }
+
+    private async Task SetFeatureAsync(bool on)
+    {
+        try
+        {
+            await Members.SetFeatureAsync(Session, on);
+            _featureOn = on;
+            Snackbar.Add(on ? "Fitur member dinyalakan." : "Fitur member dimatikan. Akun dan jam tetap disimpan.", Severity.Info);
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Warning); }
+    }
+
+    private async Task BoxDoneAsync()
+    {
+        _boxFor = null;
+        await LoadAsync(_search);
+    }
+
+    public void Dispose() => Ticker.Ticked -= Refresh;
+}

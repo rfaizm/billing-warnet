@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject DashboardService Pcs
 @inject SessionTicker Ticker
+@inject MemberService Members
 
 @* All PCs, live. Click a card to open the side panel. *@
 <div class="dash">
@@ -85,7 +86,16 @@
     @if (Selected is { } pc)
     {
         <aside class="side-panel stack">
-            @if (_action is { } kind)
+            @if (_memberBox)
+            {
+                <div class="panel-head">
+                    <button class="back-btn" @onclick="() => _memberBox = false">← Kembali</button>
+                    <div class="title" style="font-size:1.3rem;margin:0">Member</div>
+                </div>
+                <div class="muted">PC @pc.Number.ToString("00") · <span class="cls-badge cls-@pc.Kind.ToString().ToLower()">@pc.ClassName</span></div>
+                <MemberBox @key="pc.PcId" FixedClassId="pc.PcClassId" PcId="pc.PcId" OnDone="DoneAsync" />
+            }
+            else if (_action is { } kind)
             {
                 @* Selling: back button + what we are doing. Esc also goes back. *@
                 <div class="panel-head">
@@ -119,7 +129,11 @@
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.StartSession">Mulai Sesi Tamu</MudButton>
                     <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.GuestTicket">Jual Tiket untuk PC ini</MudButton>
-                    <MudButton Variant="Variant.Outlined" FullWidth="true" Disabled="true">Member (Alur 4)</MudButton>
+                    @if (_featureOn)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true" StartIcon="@Icons.Material.Filled.Person"
+                                   OnClick="() => _memberBox = true">Member</MudButton>
+                    }
                 }
                 else
                 {
@@ -154,12 +168,14 @@
     private string _search = "";
     private int? _selectedIdValue;
     private SaleKind? _action;
+    private bool _memberBox;   // "Member" box in the side panel
+    private bool _featureOn = true;
 
     // Changing the selected PC closes any half-done sale.
     private int? _selectedId
     {
         get => _selectedIdValue;
-        set { if (_selectedIdValue != value) _action = null; _selectedIdValue = value; }
+        set { if (_selectedIdValue != value) { _action = null; _memberBox = false; } _selectedIdValue = value; }
     }
 
     private PcCard? Selected => _cards.FirstOrDefault(c => c.PcId == _selectedId);
@@ -175,6 +191,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _featureOn = await Members.FeatureOnAsync();
         _cards = await Pcs.GetCardsAsync();
         Ticker.Ticked += Refresh;
     }
@@ -188,6 +205,7 @@
     private async Task DoneAsync()
     {
         _action = null;
+        _memberBox = false;
         _cards = await Pcs.GetCardsAsync();
     }
 
