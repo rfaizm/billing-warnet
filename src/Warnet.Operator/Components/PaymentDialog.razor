@@ -24,26 +24,7 @@
 
         @if (_tab == Tab.Cash)
         {
-            <MudNumericField T="long" @bind-Value="_received" Label="Uang diterima" Variant="Variant.Outlined"
-                             Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true"
-                             Immediate="true" Format="N0" Culture="Fmt.Id" Class="big-money" AutoFocus="true" />
-            <div class="chips small">
-                <button class="chip" @onclick="() => _received = Price">Uang pas</button>
-                @foreach (var note in Notes.Where(n => n > Price))
-                {
-                    <button class="chip" @onclick="() => _received = note">@Fmt.Rp(note)</button>
-                }
-            </div>
-            @if (_received >= Price)
-            {
-                <div class="change">Kembalian: <b>@Fmt.Rp(_received - Price)</b></div>
-            }
-            else if (_received > 0)
-            {
-                <div class="error">Uang kurang @Fmt.Rp(Price - _received).</div>
-            }
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Size="Size.Large"
-                       Disabled="@(_received < Price || _busy)" OnClick="PayCashAsync">KONFIRMASI TUNAI</MudButton>
+            <CashInput Price="Price" Busy="_busy" OnConfirm="PayCashAsync" />
         }
         else if (_payment is null)
         {
@@ -77,7 +58,6 @@
 
 @code {
     private enum Tab { Cash, Qris }
-    private static readonly long[] Notes = [20_000, 50_000, 100_000, 150_000, 200_000];
 
 #if DEBUG
     private const bool IsDev = true;
@@ -93,7 +73,6 @@
     [Parameter] public EventCallback OnClose { get; set; }
 
     private Tab _tab = Tab.Cash;
-    private long _received;
     private bool _busy;
     private string? _error;
     private Payment? _payment;     // pending QRIS
@@ -113,11 +92,11 @@
         Ticker.Ticked += Redraw;  // redraw every second for the QRIS countdown
     }
 
-    private async Task PayCashAsync()
+    private async Task PayCashAsync(long received)
     {
         await RunAsync(async () =>
         {
-            var result = await Sales.PayCashAsync(Session, Request, _received);
+            var result = await Sales.PayCashAsync(Session, Request, received);
             await OnPaid.InvokeAsync(result);
         });
     }

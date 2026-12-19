@@ -1,0 +1,87 @@
+using System.Windows;
+using Microsoft.AspNetCore.SignalR.Client;
+using Warnet.Contracts;
+
+namespace Warnet.Agent.UI;
+
+// Connection from this customer PC to the server (operator app).
+// Connects, says Hello, sends a heartbeat every 5 s, and reconnects when the server is gone.
+// All events are raised on the UI thread, so windows can use them directly.
+public sealed class AgentClient(string serverUrl, int pcNumber) : IAsyncDisposable
+{
+    public const string DevToken = "dev-agent-token"; // DEV ONLY. Real pairing with a 6-digit code = Alur 11.
+
+    private readonly HubConnection _conn = new HubConnectionBuilder().WithUrl($"{serverUrl}/hubs/agent").Build();
+    private readonly CancellationTokenSource _stop = new();
+
+    public int PcNumber => pcNumber;
+    public bool Connected { get; private set; }
+    public PcStateDto? State { get; private set; }
+
+    public event Action<bool>? ConnectionChanged;
+    public event Action<PcStateDto>? StateChanged;
+    public event Action<int>? Warning;
+    public event Action<PurchaseCompletedDto>? PurchaseCompleted;
+    public event Action<string>? PurchaseFailed;
+
+    public void Start()
+    {
+        _conn.On<PcStateDto>(nameof(IAgentClient.PcState), s => Ui(() => { State = s; StateChanged?.Invoke(s); }));
+        _conn.On<int>(nameof(IAgentClient.ShowWarning), m => Ui(() => Warning?.Invoke(m)));
+        _conn.On<PurchaseCompletedDto>(nameof(IAgentClient.PurchaseCompleted), p => Ui(() => PurchaseCompleted?.Invoke(p)));
+        _conn.On<string>(nameof(IAgentClient.PurchaseFailed), r => Ui(() => PurchaseFailed?.Invoke(r)));
+        _ = KeepConnectedAsync(_stop.Token);
+    }
+
+    // Every 5 s: connect if needed, then heartbeat.
+    private async Task KeepConnectedAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (_conn.State == HubConnectionState.Disconnected)
+                {
+                    await _conn.StartAsync(ct);
+                    var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(pcNumber, DevToken), ct);
+                    if (!hello.Ok) throw new InvalidOperationException(hello.Error);
+                    Ui(() => { State = hello.State; if (hello.State is { } s) StateChanged?.Invoke(s); });
+                }
+                await _conn.InvokeAsync("Heartbeat", ct);
+                SetConnected(true);
+            }
+            catch (OperationCanceledException) { break; }
+            catch
+            {
+                SetConnected(false);
+                if (_conn.State != HubConnectionState.Disconnected) await _conn.StopAsync();
+            }
+            try { await Task.Delay(Connected ? 5000 : 3000, ct); } catch (OperationCanceledException) { break; }
+        }
+    }
+
+    public Task<LoginResult> LoginTicketAsync(string code, string pin) =>
+        _conn.InvokeAsync<LoginResult>("LoginTicket", new TicketLogin(code, pin));
+    public Task<List<HourPrice>> GetPricesAsync() => _conn.InvokeAsync<List<HourPrice>>("GetPrices");
+    public Task<QuoteDto> QuoteAsync(int hours) => _conn.InvokeAsync<QuoteDto>("Quote", hours);
+    public Task<PurchaseResult> RequestPurchaseAsync(int hours, PayMethod method) =>
+        _conn.InvokeAsync<PurchaseResult>("RequestPurchase", new PurchaseRequest(hours, method));
+    public Task CancelPurchaseAsync() => _conn.InvokeAsync("CancelPurchase");
+    public Task LogoutAsync() => _conn.InvokeAsync("Logout");
+    public Task SimulateQrisPaidAsync() => _conn.InvokeAsync("SimulateQrisPaid"); // DEV ONLY (Debug server)
+
+    private void SetConnected(bool value)
+    {
+        if (Connected == value) return;
+        Connected = value;
+        Ui(() => ConnectionChanged?.Invoke(value));
+    }
+
+    private static void Ui(Action action) => Application.Current?.Dispatcher.BeginInvoke(action);
+
+    public async ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        await _conn.DisposeAsync();
+    }
+}

@@ -23,6 +23,30 @@ Untuk mencoba tanpa mengubah database asli, pakai file lain:
 $env:WARNET_DB = "E:\coba\test.db"; dotnet run --project src/Warnet.Operator
 ```
 
+## Mencoba PC pelanggan (Alur 3, mode dev)
+
+Semua jalan sebagai jendela biasa (bisa ditutup). Tidak ada Windows Service, hook, atau pengaturan
+yang mengunci laptop. Versi terkunci sungguhan hanya untuk VM (Alur 3c).
+
+Buka 3 terminal di folder repo:
+
+1. Aplikasi operator (sekaligus server di http://localhost:5000):
+   ```
+   dotnet run --project src/Warnet.Operator
+   ```
+2. PC palsu supaya dashboard tidak Offline semua (kecuali PC 03):
+   ```
+   dotnet run --project src/Warnet.FakeAgent -- --pcs 1-2,4-24
+   ```
+3. Layar kunci PC 03 (jendela 1280×720):
+   ```
+   dotnet run --project src/Warnet.Agent.UI -- --pc 3
+   ```
+
+Lalu: jual tiket Regular di operator → di jendela PC 03 klik **PAKAI TIKET** → masukkan kode + PIN →
+widget waktu muncul di pojok kanan bawah → **+ Tambah Waktu** → **Bayar Tunai** → di operator buka
+**Pesanan Tunai** → **TERIMA** → waktu PC 03 bertambah.
+
 ## Kunci Midtrans (QRIS sandbox)
 
 Kunci **tidak boleh** ditulis di file mana pun di repo ini. Simpan dengan `dotnet user-secrets`

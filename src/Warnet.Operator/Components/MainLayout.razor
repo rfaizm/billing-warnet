@@ -1,9 +1,11 @@
-@inherits LayoutComponentBase
+﻿@inherits LayoutComponentBase
 @implements IDisposable
 @inject OperatorSession Session
 @inject OperatorService Ops
 @inject AppEvents Events
 @inject NavigationManager Nav
+@inject OrderService Orders
+@inject SessionTicker Ticker
 
 @* Layout after login: sidebar on the left, top bar, page in the middle. *@
 @if (Session.Operator is { } op && Session.Shift is { } shift)
@@ -14,6 +16,9 @@
             <nav>
                 <NavLink class="menu" ActiveClass="active" href="dashboard">Dashboard PC</NavLink>
                 <NavLink class="menu" ActiveClass="active" href="penjualan">Penjualan</NavLink>
+                <NavLink class="menu" ActiveClass="active" href="pesanan">
+                    Pesanan Tunai @if (_openOrders > 0) { <span class="badge">@_openOrders</span> }
+                </NavLink>
                 @foreach (var item in LaterMenu)
                 {
                     <div class="menu disabled" title="Dibuat di alur berikutnya">@item <span class="soon">segera</span></div>
@@ -33,7 +38,10 @@
         <div class="main">
             <header class="topbar">
                 <div class="page-title">Billing Warnet C3NeT</div>
-                <div class="muted">Operator: <b>@op.DisplayName</b> · Shift sejak @Fmt.DateAndTime(shift.OpenedAtUtc)</div>
+                <div class="row" style="align-items:center">
+                    <div class="muted">Operator: <b>@op.DisplayName</b> · Shift sejak @Fmt.DateAndTime(shift.OpenedAtUtc)</div>
+                    <a class="bell @(_openOrders > 0 ? "on" : "")" href="pesanan" title="Pesanan tunai dari PC">🔔 <b>@_openOrders</b></a>
+                </div>
             </header>
             <section class="content">@Body</section>
         </div>
@@ -42,13 +50,25 @@
 
 @code {
     private static readonly string[] LaterMenu =
-        ["Pesanan Tunai", "POS F&B", "Stok", "Antrean", "Member", "Transaksi", "Laporan", "Data Awal", "Tutup Shift", "Pengaturan"];
+        ["POS F&B", "Stok", "Antrean", "Member", "Transaksi", "Laporan", "Data Awal", "Tutup Shift", "Pengaturan"];
 
-    protected override void OnInitialized()
+    private int _openOrders; // cash orders waiting at the counter
+
+    protected override async Task OnInitializedAsync()
     {
         Session.Changed += Redraw;
+        Ticker.Ticked += CountOrders;
         GuardRoute();
+        _openOrders = await Orders.CountOpenAsync();
     }
+
+    private void CountOrders() => InvokeAsync(async () =>
+    {
+        var n = await Orders.CountOpenAsync();
+        if (n == _openOrders) return;
+        _openOrders = n;
+        StateHasChanged();
+    });
 
     // Not logged in -> login page. Logged in without shift -> buka shift.
     private void GuardRoute()
@@ -61,5 +81,9 @@
 
     private void Redraw() => InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Session.Changed -= Redraw;
+    public void Dispose()
+    {
+        Session.Changed -= Redraw;
+        Ticker.Ticked -= CountOrders;
+    }
 }

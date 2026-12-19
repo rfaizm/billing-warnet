@@ -243,3 +243,12 @@ table.sales td.num { text-align: right; color: #fff; }
 .st-offline .pc-status { color: #7D8AA3; }
 .st-dot-offline { background: #4B5563; }
 .offline-tag { font-size: .68rem; color: var(--red); border: 1px solid var(--red); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+
+/* Alur 3: cash orders */
+.badge { background: var(--gold); color: #0B0F1A; border-radius: 999px; padding: 0 8px; font-size: .75rem; font-weight: 700; }
+.bell { color: var(--muted); text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
+.bell.on { color: #0B0F1A; background: var(--gold); border-color: var(--gold); animation: blink 1s infinite alternate; }
+table.orders td { padding: 10px 6px; }
+.order-code { font-family: Consolas, monospace; font-size: 1.4rem; font-weight: 700; color: #fff; letter-spacing: 3px; }
+td.actions { text-align: right; white-space: nowrap; }
+td.actions .mud-button-root { margin-left: 6px; }

@@ -1,12 +1,71 @@
 ﻿<Window x:Class="Warnet.Agent.UI.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:Warnet.Agent.UI"
-        mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Width="1280" Height="720" WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Silver}">
+    <!-- DEV MODE: a normal, closable 1280x720 window. The real full-screen lock is for the VM (Alur 3c). -->
     <Grid>
+        <!-- Lock screen -->
+        <Grid x:Name="LockPanel">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="440">
+                <TextBlock HorizontalAlignment="Center" FontSize="72" FontWeight="Bold">
+                    <Run Text="C" Foreground="{StaticResource Blue}" /><Run Text="3" Foreground="{StaticResource Gold}" /><Run Text="NeT" Foreground="{StaticResource Silver}" />
+                </TextBlock>
+                <TextBlock Text="WARNET • E-SPORT • GAMING" HorizontalAlignment="Center" Foreground="{StaticResource Muted}" FontWeight="SemiBold" />
+                <TextBlock x:Name="ClockText" HorizontalAlignment="Center" FontSize="56" FontWeight="Bold" Foreground="White" Margin="0,28,0,0" />
+                <TextBlock x:Name="DateText" HorizontalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="16" />
+                <Border Style="{StaticResource CardBorder}" Padding="12" Margin="0,24,0,20" HorizontalAlignment="Center">
+                    <TextBlock x:Name="PcInfoText" FontSize="18" Foreground="White" FontWeight="SemiBold" />
+                </Border>
+                <ui:Button Content="PAKAI TIKET" Appearance="Primary" Style="{StaticResource BigButton}" Height="60" FontSize="20" Click="UseTicket_Click" />
+                <ui:Button Content="Login Member (Alur 4)" IsEnabled="False" Style="{StaticResource BigButton}" Margin="0,10,0,0" />
+            </StackPanel>
+        </Grid>
 
+        <!-- Ticket login -->
+        <Grid x:Name="LoginPanel" Visibility="Collapsed">
+            <Border Style="{StaticResource CardBorder}" Width="440" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="32">
+                <StackPanel>
+                    <TextBlock Text="MASUK DENGAN TIKET" Style="{StaticResource Title}" />
+                    <TextBlock x:Name="LoginPcText" Foreground="{StaticResource Muted}" Margin="0,4,0,8" />
+                    <TextBlock Text="KODE TIKET (6 ANGKA)" Style="{StaticResource Label}" />
+                    <TextBox x:Name="CodeBox" FontSize="28" MaxLength="6" PreviewTextInput="Digits_PreviewTextInput" KeyDown="Login_KeyDown" />
+                    <TextBlock Text="PIN (4 ANGKA)" Style="{StaticResource Label}" />
+                    <PasswordBox x:Name="PinBox" FontSize="28" MaxLength="4" PreviewTextInput="Digits_PreviewTextInput" KeyDown="Login_KeyDown" />
+                    <TextBlock x:Name="LoginError" Foreground="{StaticResource Red}" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed" />
+                    <ui:Button x:Name="LoginButton" Content="MASUK" Appearance="Primary" Style="{StaticResource BigButton}" Margin="0,20,0,8" Click="Login_Click" />
+                    <ui:Button Content="Kembali" Style="{StaticResource BigButton}" Click="Back_Click" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Time is up: 30 s to buy more -->
+        <Grid x:Name="GracePanel" Visibility="Collapsed" Margin="40">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="560" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,40,0">
+                <TextBlock Text="WAKTU KAMU HABIS" FontSize="48" FontWeight="Bold" Foreground="{StaticResource Red}" />
+                <TextBlock Text="Tambah waktu sekarang supaya game dan aplikasi tidak ditutup." Foreground="{StaticResource Silver}" FontSize="18" TextWrapping="Wrap" Margin="0,8,0,24" />
+                <TextBlock Text="SISA WAKTU TENGGANG" Style="{StaticResource Label}" />
+                <TextBlock x:Name="GraceCountText" FontSize="96" FontWeight="Bold" Foreground="{StaticResource Gold}" />
+                <TextBlock x:Name="GracePausedText" Text="Menunggu pembayaran, waktu tenggang dijeda." Foreground="{StaticResource Green}" FontSize="16" Visibility="Collapsed" />
+                <TextBlock x:Name="GraceInfoText" Foreground="{StaticResource Muted}" Margin="0,16,0,0" FontSize="14" />
+            </StackPanel>
+            <Border Grid.Column="1" Style="{StaticResource CardBorder}" VerticalAlignment="Center">
+                <ContentControl x:Name="GraceTopUpHost" />
+            </Border>
+        </Grid>
+
+        <!-- Not connected to the server -->
+        <Grid x:Name="ConnectingPanel" Background="#E60B0F1A">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <ui:ProgressRing IsIndeterminate="True" Width="56" Height="56" />
+                <TextBlock Text="Menghubungkan ke server…" FontSize="20" Foreground="White" Margin="0,16,0,0" HorizontalAlignment="Center" />
+                <TextBlock x:Name="ConnectingPcText" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,4,0,0" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

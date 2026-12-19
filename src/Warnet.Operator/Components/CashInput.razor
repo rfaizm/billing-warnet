@@ -1,0 +1,32 @@
+@* Cash: money received, quick buttons, change (kembalian). Confirm is off while the money is too little. *@
+<MudNumericField T="long" @bind-Value="_received" Label="Uang diterima" Variant="Variant.Outlined"
+                 Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true"
+                 Immediate="true" Format="N0" Culture="Fmt.Id" Class="big-money" AutoFocus="true" />
+<div class="chips small">
+    <button class="chip" @onclick="() => _received = Price">Uang pas</button>
+    @foreach (var note in Notes.Where(n => n > Price))
+    {
+        <button class="chip" @onclick="() => _received = note">@Fmt.Rp(note)</button>
+    }
+</div>
+@if (_received >= Price)
+{
+    <div class="change">Kembalian: <b>@Fmt.Rp(_received - Price)</b></div>
+}
+else if (_received > 0)
+{
+    <div class="error">Uang kurang @Fmt.Rp(Price - _received).</div>
+}
+<MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Size="Size.Large"
+           Disabled="@(_received < Price || Busy)" OnClick="() => OnConfirm.InvokeAsync(_received)">@ConfirmText</MudButton>
+
+@code {
+    private static readonly long[] Notes = [20_000, 50_000, 100_000, 150_000, 200_000];
+
+    [Parameter, EditorRequired] public long Price { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string ConfirmText { get; set; } = "KONFIRMASI TUNAI";
+    [Parameter] public EventCallback<long> OnConfirm { get; set; }
+
+    private long _received;
+}

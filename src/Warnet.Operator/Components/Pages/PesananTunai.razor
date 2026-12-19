@@ -1,0 +1,125 @@
+@page "/pesanan"
+@implements IDisposable
+@inject OrderService Orders
+@inject SaleService Sales
+@inject OperatorSession Session
+@inject SessionTicker Ticker
+@inject TimeProvider Time
+@inject ISnackbar Snackbar
+
+@* Cash orders from customer PCs ("Bayar Tunai"). The guest says the 4-digit code; TERIMA after the money is received. *@
+<div class="card stack">
+    <div class="title" style="font-size:1.4rem">PESANAN TUNAI DARI PC</div>
+    <div class="muted">Tamu menyebut kode 4 angka dari layar PC. Terima uangnya, lalu tekan TERIMA. Pesanan hangus setelah 15 menit.</div>
+
+    @if (_orders.Count == 0)
+    {
+        <div class="muted" style="padding:24px 0">Belum ada pesanan.</div>
+    }
+    else
+    {
+        <table class="sales orders">
+            <tr class="muted"><td>Kode</td><td>PC</td><td>Pesanan</td><td class="num">Harga</td><td>Sisa waktu</td><td></td></tr>
+            @foreach (var o in _orders)
+            {
+                <tr>
+                    <td class="order-code">@o.Code</td>
+                    <td>PC @o.PcNumber.ToString("00")</td>
+                    <td>@o.Hours jam @o.ClassName</td>
+                    <td class="num">@Fmt.Rp(o.Amount)</td>
+                    <td class="@(SecondsLeft(o) < 120 ? "error" : "muted")">@Fmt.Clock(SecondsLeft(o))</td>
+                    <td class="actions">
+                        <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small" OnClick="() => _accepting = o">TERIMA</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="() => StartReject(o)">Tolak</MudButton>
+                    </td>
+                </tr>
+                @if (_rejecting?.Id == o.Id)
+                {
+                    <tr>
+                        <td colspan="6">
+                            <div class="row" style="justify-content:flex-start;align-items:center">
+                                <MudTextField @bind-Value="_reason" Label="Alasan tolak (wajib)" Variant="Variant.Outlined" Immediate="true" Margin="Margin.Dense" AutoFocus="true" />
+                                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@string.IsNullOrWhiteSpace(_reason)" OnClick="RejectAsync">Tolak pesanan</MudButton>
+                                <MudButton Variant="Variant.Text" OnClick="() => _rejecting = null">Batal</MudButton>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            }
+        </table>
+    }
+</div>
+
+@if (_accepting is { } a)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack">
+            <div class="title" style="font-size:1.4rem">TERIMA PESANAN @a.Code</div>
+            <div class="muted">PC @a.PcNumber.ToString("00") · @a.Hours jam @a.ClassName</div>
+            <div class="big-price">@Fmt.Rp(a.Amount)</div>
+            <CashInput Price="a.Amount" Busy="_busy" ConfirmText="TERIMA &amp; TAMBAH WAKTU" OnConfirm="AcceptAsync" />
+            @if (_error is not null)
+            {
+                <div class="error">@_error</div>
+            }
+            <a class="quiet-link" @onclick="() => { _accepting = null; _error = null; }">Tutup</a>
+        </div>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<OrderLine> _orders = [];
+    private OrderLine? _accepting;
+    private OrderLine? _rejecting;
+    private string _reason = "";
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _orders = await Orders.ListOpenAsync();
+        Ticker.Ticked += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(async () =>
+    {
+        _orders = await Orders.ListOpenAsync();
+        if (_accepting is { } a && _orders.All(o => o.Id != a.Id)) { _accepting = null; Snackbar.Add($"Pesanan {a.Code} sudah tidak berlaku.", Severity.Warning); }
+        StateHasChanged();
+    });
+
+    private long SecondsLeft(OrderLine o) => (long)Math.Max(0, (o.ExpiresAtUtc - Time.GetUtcNow().UtcDateTime).TotalSeconds);
+
+    private async Task AcceptAsync(long received)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var a = _accepting!;
+            await Sales.AcceptOrderAsync(Session, a.Id, received);
+            Snackbar.Add($"Pesanan {a.Code} diterima. Kembalian {Fmt.Rp(received - a.Amount)}. Waktu PC {a.PcNumber:00} ditambah {a.Hours} jam.", Severity.Success);
+            _accepting = null;
+            _orders = await Orders.ListOpenAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private void StartReject(OrderLine o)
+    {
+        _rejecting = o;
+        _reason = "";
+    }
+
+    private async Task RejectAsync()
+    {
+        var o = _rejecting!;
+        await Orders.RejectAsync(Session, o.Id, _reason);
+        Snackbar.Add($"Pesanan {o.Code} ditolak. Tidak ada pemasukan.", Severity.Info);
+        _rejecting = null;
+        _orders = await Orders.ListOpenAsync();
+    }
+
+    public void Dispose() => Ticker.Ticked -= Refresh;
+}

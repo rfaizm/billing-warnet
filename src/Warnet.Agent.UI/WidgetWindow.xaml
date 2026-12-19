@@ -1,0 +1,33 @@
+<Window x:Class="Warnet.Agent.UI.WidgetWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Width="300" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize" Topmost="True"
+        ShowInTaskbar="False" Background="Transparent" AllowsTransparency="True">
+    <!-- Small "time left" box in the corner while playing (dev: a normal topmost window, no hooks). -->
+    <Border Background="#F0151C2E" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="16" MouseLeftButtonDown="Border_MouseLeftButtonDown">
+        <StackPanel>
+            <DockPanel>
+                <TextBlock x:Name="WhoText" Foreground="{StaticResource Muted}" FontSize="12" />
+                <TextBlock x:Name="PcText" Foreground="{StaticResource Muted}" FontSize="12" HorizontalAlignment="Right" />
+            </DockPanel>
+            <TextBlock Text="SISA WAKTU" Foreground="{StaticResource Muted}" FontSize="11" FontWeight="Bold" Margin="0,8,0,0" />
+            <TextBlock x:Name="TimeText" FontSize="40" FontWeight="Bold" Foreground="White" FontFamily="Consolas" />
+            <Border x:Name="OrderBox" Visibility="Collapsed" Background="#1AFFA515" BorderBrush="#66FFA515" BorderThickness="1"
+                    CornerRadius="8" Padding="8,4" Margin="0,4,0,0">
+                <TextBlock x:Name="OrderText" Foreground="{StaticResource Gold}" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+            <Border x:Name="Banner" Visibility="Collapsed" CornerRadius="8" Padding="10,8" Margin="0,8,0,0">
+                <TextBlock x:Name="BannerText" Foreground="White" FontWeight="SemiBold" TextWrapping="Wrap" />
+            </Border>
+            <Grid Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ui:Button Content="+ Tambah Waktu" Appearance="Primary" HorizontalAlignment="Stretch" Height="40" Margin="0,0,8,0" Click="TopUp_Click" />
+                <ui:Button Grid.Column="1" Content="Keluar" Height="40" Click="Logout_Click" />
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>
