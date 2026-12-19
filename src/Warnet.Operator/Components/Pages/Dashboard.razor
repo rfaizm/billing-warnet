@@ -7,23 +7,50 @@
 <div class="dash">
     <div class="dash-main">
         <div class="filters">
-            <div class="chips">
-                @foreach (var (label, status) in StatusFilters)
-                {
-                    <button class="chip @(_status == status ? "on" : "")" @onclick="() => _status = status">
-                        @label <span class="count">@_cards.Count(c => status is null || c.Status == status)</span>
+            @* Two separate groups: STATUS (what the PC is doing) and KELAS (Regular / Premium / VIP). *@
+            <div class="filter-group">
+                <span class="filter-label">Status</span>
+                <div class="seg">
+                    @foreach (var (label, status) in StatusFilters)
+                    {
+                        <button class="@(_status == status ? "on" : "")" @onclick="() => _status = status">
+                            @if (status is { } s)
+                            {
+                                <span class="dot st-dot-@s.ToString().ToLower()"></span>
+                            }
+                            @label <span class="count">@_cards.Count(c => PcFilter.Matches(c, status, _kind, _search))</span>
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div class="filter-divider"></div>
+
+            <div class="filter-group">
+                <span class="filter-label">Kelas</span>
+                <div class="chips">
+                    <button class="chip @(_kind is null ? "on" : "")" @onclick="() => _kind = null">
+                        Semua kelas <span class="count">@_cards.Count(c => PcFilter.Matches(c, _status, null, _search))</span>
                     </button>
-                }
+                    @foreach (var k in Enum.GetValues<SeatClass>())
+                    {
+                        <button class="chip cls-chip cls-@k.ToString().ToLower() @(_kind == k ? "on" : "")" @onclick="() => _kind = k">
+                            <span class="dot cls-dot"></span>@ClassName(k)
+                            <span class="count">@_cards.Count(c => PcFilter.Matches(c, _status, k, _search))</span>
+                        </button>
+                    }
+                </div>
             </div>
-            <div class="chips">
-                <button class="chip @(_kind is null ? "on" : "")" @onclick="() => _kind = null">Semua kelas</button>
-                @foreach (var k in Enum.GetValues<SeatClass>())
-                {
-                    <button class="chip cls-@k.ToString().ToLower() @(_kind == k ? "on" : "")" @onclick="() => _kind = k">@ClassName(k)</button>
-                }
-            </div>
+
             <MudTextField @bind-Value="_search" Placeholder="Cari nomor PC" Variant="Variant.Outlined" Immediate="true"
                           Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Style="max-width:220px" />
+        </div>
+        <div class="filter-info muted">
+            Menampilkan @Visible.Count() dari @_cards.Count PC
+            @if (_status is not null || _kind is not null || !string.IsNullOrWhiteSpace(_search))
+            {
+                <text> · </text><a class="quiet-link" @onclick="ResetFilters">Reset filter</a>
+            }
         </div>
 
         <div class="pc-grid">
@@ -123,10 +150,14 @@
 
     private PcCard? Selected => _cards.FirstOrDefault(c => c.PcId == _selectedId);
 
-    private IEnumerable<PcCard> Visible => _cards
-        .Where(c => _status is null || c.Status == _status)
-        .Where(c => _kind is null || c.Kind == _kind)
-        .Where(c => string.IsNullOrWhiteSpace(_search) || c.Number.ToString().Contains(_search.Trim().TrimStart('0')) || c.Number.ToString("00") == _search.Trim());
+    private IEnumerable<PcCard> Visible => _cards.Where(c => PcFilter.Matches(c, _status, _kind, _search));
+
+    private void ResetFilters()
+    {
+        _status = null;
+        _kind = null;
+        _search = "";
+    }
 
     protected override async Task OnInitializedAsync()
     {

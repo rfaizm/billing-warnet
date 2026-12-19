@@ -11,6 +11,20 @@ public sealed record PcCard(
     int PcId, int Number, int PcClassId, string ClassName, SeatClass Kind, PcStatus Status,
     string? UserLabel, long SecondsLeft, int GraceSecondsLeft, int? SessionId);
 
+// Dashboard filter: does a PC card match status + class + search? (null = "Semua")
+// The counts on the filter buttons use the same rule, so they always match the grid.
+public static class PcFilter
+{
+    public static bool Matches(PcCard c, PcStatus? status, SeatClass? kind, string? search)
+    {
+        if (status is not null && c.Status != status) return false;
+        if (kind is not null && c.Kind != kind) return false;
+        // "7", "07" -> PC 07. "2" -> PC 02, 12, 20, 21...
+        var q = search?.Trim() ?? "";
+        return q.Length == 0 || c.Number.ToString("00").Contains(q);
+    }
+}
+
 // Data for the Dashboard and the package picker. Read only.
 public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time)
 {

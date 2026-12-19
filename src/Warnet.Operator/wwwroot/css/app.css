@@ -165,3 +165,28 @@ html, body {
 table.sales { width: 100%; border-collapse: collapse; font-size: .9rem; }
 table.sales td { padding: 6px 4px; border-bottom: 1px solid var(--border); }
 table.sales td.num { text-align: right; color: #fff; }
+
+/* Dashboard filters: labeled groups, each a joined button bar */
+.filters { gap: 20px; }
+.filter-group { display: flex; align-items: center; gap: 10px; }
+.filter-label { color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--card); }
+.seg button { background: transparent; color: var(--silver); border: 0; border-right: 1px solid var(--border);
+              padding: 7px 14px; cursor: pointer; font-family: var(--font); font-size: .88rem;
+              display: inline-flex; align-items: center; gap: 6px; }
+.seg button:last-child { border-right: 0; }
+.seg button:hover { background: rgba(255,255,255,.04); }
+.seg button.on { background: rgba(30,144,255,.2); color: #fff; box-shadow: inset 0 -2px 0 var(--blue); }
+.seg .count { color: var(--muted); font-size: .8rem; }
+.seg button.on .count { color: var(--silver); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.st-dot-kosong { background: var(--green); }
+.st-dot-dipakai { background: var(--blue); }
+.st-dot-masatenggang { background: var(--gold); }
+.cls-dot { background: var(--cls); }
+.seg button.cls-regular.on, .seg button.cls-premium.on, .seg button.cls-vip.on { box-shadow: inset 0 -2px 0 var(--cls); }
+.filters { margin-bottom: 6px; }
+.filter-divider { width: 1px; align-self: stretch; min-height: 32px; background: var(--border); margin: 0 4px; }
+.cls-chip { display: inline-flex; align-items: center; gap: 6px; }
+.chip.cls-chip.on { border-color: var(--cls); color: #fff; background: color-mix(in srgb, var(--cls) 18%, transparent); }
+.filter-info { font-size: .82rem; margin-bottom: 14px; }

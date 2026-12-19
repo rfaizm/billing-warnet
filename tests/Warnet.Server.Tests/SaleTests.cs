@@ -217,3 +217,39 @@ public class SaleTests
         Assert.Contains(lines, l => l.Contains("23-12-2026 10:00"));
     }
 }
+
+public class PcFilterTests
+{
+    private static PcCard Card(int n, SeatClass k, PcStatus s) => new(n, n, 1, k.ToString(), k, s, null, 0, 0, null);
+
+    private static readonly PcCard[] Cards =
+    [
+        Card(1, SeatClass.Regular, PcStatus.Kosong), Card(2, SeatClass.Regular, PcStatus.Dipakai),
+        Card(21, SeatClass.Vip, PcStatus.Kosong), Card(22, SeatClass.Vip, PcStatus.Kosong),
+    ];
+
+    [Fact]
+    public void Status_counts_respect_class_filter()
+    {
+        // KELAS = VIP: "Kosong" counts only VIP PCs.
+        Assert.Equal(2, Cards.Count(c => PcFilter.Matches(c, PcStatus.Kosong, SeatClass.Vip, "")));
+        Assert.Equal(3, Cards.Count(c => PcFilter.Matches(c, PcStatus.Kosong, null, "")));
+    }
+
+    [Fact]
+    public void Class_counts_respect_status_filter()
+    {
+        Assert.Equal(1, Cards.Count(c => PcFilter.Matches(c, PcStatus.Dipakai, SeatClass.Regular, null)));
+        Assert.Equal(0, Cards.Count(c => PcFilter.Matches(c, PcStatus.Dipakai, SeatClass.Vip, null)));
+    }
+
+    [Theory]
+    [InlineData("21", 1)]
+    [InlineData("02", 1)]
+    [InlineData("2", 3)]   // 2, 21, 22
+    [InlineData(" ", 4)]
+    public void Search_by_pc_number(string search, int expected)
+    {
+        Assert.Equal(expected, Cards.Count(c => PcFilter.Matches(c, null, null, search)));
+    }
+}
