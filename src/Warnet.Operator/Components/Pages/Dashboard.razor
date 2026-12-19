@@ -80,51 +80,55 @@
     @if (Selected is { } pc)
     {
         <aside class="side-panel stack">
-            <div class="row" style="justify-content:space-between">
-                <div class="title" style="font-size:1.5rem">PC @pc.Number.ToString("00")</div>
-                <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="() => _selectedId = null" />
-            </div>
-            <div><span class="cls-badge cls-@pc.Kind.ToString().ToLower()">@pc.ClassName</span> · <b>@StatusText(pc.Status)</b></div>
-
-            @if (pc.Status == PcStatus.Kosong)
+            @if (_action is { } kind)
             {
-                @if (_action is null)
+                @* Selling: back button + what we are doing. Esc also goes back. *@
+                <div class="panel-head">
+                    <button class="back-btn" @onclick="() => _action = null">← Kembali</button>
+                    <div class="title" style="font-size:1.3rem;margin:0">@ActionTitle(kind)</div>
+                </div>
+                <div class="muted">
+                    PC @pc.Number.ToString("00") · <span class="cls-badge cls-@pc.Kind.ToString().ToLower()">@pc.ClassName</span> · @StatusText(pc.Status)
+                    @if (pc.Status != PcStatus.Kosong)
+                    {
+                        <text> · sisa <b>@Fmt.Clock(pc.SecondsLeft)</b></text>
+                    }
+                </div>
+                <SaleFlow @key="(pc.PcId, kind)" Kind="kind" FixedClassId="pc.PcClassId" PcId="pc.PcId" SessionId="pc.SessionId"
+                          Title="@($"{ActionTitle(kind)} · PC {pc.Number:00}")" OnDone="DoneAsync" OnCancel="() => _action = null" />
+            }
+            else
+            {
+                <div class="row" style="justify-content:space-between">
+                    <div class="title" style="font-size:1.5rem">PC @pc.Number.ToString("00")</div>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="() => _selectedId = null" />
+                </div>
+                <div><span class="cls-badge cls-@pc.Kind.ToString().ToLower()">@pc.ClassName</span> · <b>@StatusText(pc.Status)</b></div>
+
+                @if (pc.Status == PcStatus.Kosong)
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.StartSession">Mulai Sesi Tamu</MudButton>
                     <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.GuestTicket">Jual Tiket untuk PC ini</MudButton>
                     <MudButton Variant="Variant.Outlined" FullWidth="true" Disabled="true">Member (Alur 4)</MudButton>
                 }
-            }
-            else
-            {
-                <div class="stack">
-                    <div class="muted">Pemakai: <b>@pc.UserLabel</b></div>
-                    <div class="pc-time big">@Fmt.Clock(pc.SecondsLeft)</div>
-                    @if (pc.Status == PcStatus.MasaTenggang)
-                    {
-                        <div class="note-orange">Waktu habis. PC terkunci, tunggu @pc.GraceSecondsLeft detik untuk tambah paket.</div>
-                    }
-                </div>
-                @if (_action is null)
+                else
                 {
+                    <div class="stack">
+                        <div class="muted">Pemakai: <b>@pc.UserLabel</b></div>
+                        <div class="pc-time big">@Fmt.Clock(pc.SecondsLeft)</div>
+                        @if (pc.Status == PcStatus.MasaTenggang)
+                        {
+                            <div class="note-orange">Waktu habis. PC terkunci, tunggu @pc.GraceSecondsLeft detik untuk tambah paket.</div>
+                        }
+                    </div>
                     <MudButton Variant="Variant.Filled" Color="@(pc.Status == PcStatus.MasaTenggang ? Color.Warning : Color.Primary)"
                                FullWidth="true" Class="@(pc.Status == PcStatus.MasaTenggang ? "pulse" : "")"
                                OnClick="() => _action = SaleKind.AddToSession">Tambah Paket</MudButton>
+                    <div class="card disabled-box">
+                        <div><b>Atur Waktu &amp; Kendali</b> <span class="muted">(gratis, wajib alasan)</span></div>
+                        <div class="muted">Dibuat di Alur 6.</div>
+                    </div>
                 }
-                <div class="card disabled-box">
-                    <div><b>Atur Waktu &amp; Kendali</b> <span class="muted">(gratis, wajib alasan)</span></div>
-                    <div class="muted">Dibuat di Alur 6.</div>
-                </div>
-            }
-
-            @if (_action is { } kind)
-            {
-                <div class="row" style="justify-content:space-between">
-                    <b>@ActionTitle(kind)</b>
-                    <a class="quiet-link" @onclick="() => _action = null">Batal</a>
-                </div>
-                <SaleFlow @key="(pc.PcId, kind)" Kind="kind" FixedClassId="pc.PcClassId" PcId="pc.PcId" SessionId="pc.SessionId"
-                          Title="@($"{ActionTitle(kind)} · PC {pc.Number:00}")" OnDone="DoneAsync" />
             }
         </aside>
     }

@@ -1,93 +1,99 @@
 @inject DashboardService Dashboard
 @inject SaleService Sales
 
-@* Choose class + hours. Shows price, split, validity, and the cheaper-package hint. *@
-<div class="stack">
+@* ONE hour selector (a 5h package and "choose 5 hours" are the same purchase),
+   then one summary, then a footer that always stays visible.
+   Keys: Enter = Bayar, Esc = Kembali, + / − in the number box = change hours. *@
+<div class="picker" tabindex="-1" @onkeydown="OnKeyAsync" @ref="_root">
     @if (FixedClassId is null)
     {
+        <div class="step-label">Kelas PC</div>
         <div class="chips">
             @foreach (var c in _classes)
             {
-                <button class="chip @(c.Id == _classId ? "on" : "") cls-@c.Kind.ToString().ToLower()" @onclick="() => SelectClassAsync(c.Id)">@c.Name</button>
+                <button class="chip cls-chip cls-@c.Kind.ToString().ToLower() @(c.Id == _classId ? "on" : "")" @onclick="() => SelectClassAsync(c.Id)">
+                    <span class="dot cls-dot"></span>@c.Name
+                </button>
             }
         </div>
     }
 
-    <div class="pkg-grid">
-        @foreach (var p in _packages)
-        {
-            if (p.MemberOnly)
-            {
-                <div class="pkg disabled" title="Paket 100 jam khusus member">
-                    <div class="pkg-hours">@p.Hours Jam</div>
-                    <div class="pkg-price">@Fmt.Rp(p.Price)</div>
-                    <div class="pkg-note">khusus member, Alur 4</div>
-                </div>
-            }
-            else
-            {
-                <div class="pkg @(_hours == p.Hours && !_custom ? "on" : "")" @onclick="() => SelectAsync(p.Hours, false)">
-                    <div class="pkg-hours">@p.Hours Jam</div>
-                    <div class="pkg-price">@Fmt.Rp(p.Price)</div>
-                    <div class="pkg-note">@ValidityText(p.Hours)</div>
-                </div>
-            }
-        }
-        <div class="pkg @(_custom ? "on" : "")" @onclick="() => SelectAsync(_customHours, true)">
-            <div class="pkg-hours">Pilih jam</div>
-            <div class="stepper" @onclick:stopPropagation="true">
-                <button @onclick="() => StepAsync(-1)">−</button>
-                <span>@_customHours</span>
-                <button @onclick="() => StepAsync(1)">+</button>
-            </div>
-            <div class="chips small" @onclick:stopPropagation="true">
-                @foreach (var h in QuickHours)
-                {
-                    <button class="chip" @onclick="() => SelectAsync(h, true)">@h</button>
-                }
-            </div>
+    <div class="step-label">1. Berapa jam?</div>
+    <div class="hours-stepper">
+        <button aria-label="Kurangi 1 jam" disabled="@(_hours <= PackagePricing.MinHours)" @onclick="() => StepAsync(-1)">−</button>
+        <div class="hours-value">
+            <input value="@_hours" inputmode="numeric" maxlength="2" aria-label="Jumlah jam (1 sampai 30)"
+                   @oninput="TypedAsync" @onkeydown="StepperKeyAsync" />
+            <span>jam</span>
         </div>
+        <button aria-label="Tambah 1 jam" disabled="@(_hours >= PackagePricing.MaxHours)" @onclick="() => StepAsync(1)">+</button>
     </div>
+
+    <div class="hour-grid">
+        @foreach (var h in HourInput.QuickHours)
+        {
+            <button class="hour-btn @(h == _hours ? "on" : "")" @onclick="() => SelectAsync(h)">
+                @if (HourInput.IsPackage(h))
+                {
+                    <span class="tag">PAKET</span>
+                }
+                <span class="hour-num">@h jam</span>
+                <span class="hour-price">@(_prices.Count > 0 ? Fmt.Rp(PackagePricing.PriceFor(_prices, h)) : "")</span>
+            </button>
+        }
+    </div>
+    <div class="muted small-note">100 jam khusus member (Alur 4).</div>
 
     @if (_quote is { } q)
     {
-        <div class="quote">
-            <div>Dihitung: <b>@q.Breakdown = @Fmt.Rp(q.Price)</b></div>
-            <div class="muted">
-                @(q.Hours == 1 ? "1 jam" : $"Semua {q.Hours} jam") berlaku sampai <b>@Fmt.Short(q.ExpiresAtUtc)</b>
-                @(PackagePricing.SplitHours(q.Hours).Count > 1 ? "(ikut paket terbesar)" : "")
+        <div class="step-label">2. Ringkasan</div>
+        <div class="summary">
+            <div class="sum-row"><span class="muted">Dihitung</span><b>@q.Breakdown</b></div>
+            <div class="sum-row @(q.EndsToday ? "warn" : "")">
+                <span class="muted">Berlaku sampai</span>
+                <b>
+                    @if (q.EndsToday)
+                    {
+                        <span>⚠ </span>
+                    }
+                    @Fmt.Short(q.ExpiresAtUtc)
+                    @if (q.EndsToday)
+                    {
+                        <small> (hangus akhir hari)</small>
+                    }
+                </b>
             </div>
+            @if (q.CheaperHint is { } hint)
+            {
+                <div class="hint-row">
+                    <span>Paket <b>@hint.Hours jam</b> cuma <b>@Fmt.Rp(hint.Price)</b> — lebih murah</span>
+                    <button class="chip" @onclick="() => SelectAsync(hint.Hours)">Ganti ke @hint.Hours jam</button>
+                </div>
+            }
+            <div class="sum-total"><span>Total</span><b>@Fmt.Rp(q.Price)</b></div>
         </div>
-        @if (q.EndsToday)
-        {
-            <div class="note-orange">Berlaku sampai 23:59 hari ini.</div>
-        }
-        @if (q.CheaperHint is { } hint)
-        {
-            <div class="note-yellow">
-                Paket @hint.Hours jam cuma @Fmt.Rp(hint.Price).
-                <a class="quiet-link" @onclick="() => SelectAsync(hint.Hours, false)">Pakai paket @hint.Hours jam</a>
-            </div>
-        }
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Size="Size.Large" OnClick="BuyAsync">
-            @BuyText @Fmt.Rp(q.Price)
-        </MudButton>
     }
+
+    <div class="picker-footer">
+        <MudButton Variant="Variant.Outlined" OnClick="CancelAsync">Batal</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" Class="pay-btn"
+                   Disabled="@(_quote is null)" OnClick="BuyAsync">
+            @BuyText @(_quote is { } qq ? Fmt.Rp(qq.Price) : "")
+        </MudButton>
+    </div>
 </div>
 
 @code {
-    private static readonly int[] QuickHours = [2, 3, 6, 8, 12, 15];
-
     [Parameter] public int? FixedClassId { get; set; }          // from a PC: class cannot change
     [Parameter] public string BuyText { get; set; } = "Bayar";
     [Parameter] public EventCallback<(int ClassId, int Hours, long Price)> OnBuy { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }      // "Batal" / Esc. Not set -> back to 1 jam
 
+    private ElementReference _root;
     private IReadOnlyList<PcClass> _classes = [];
-    private IReadOnlyList<Package> _packages = [];
+    private IReadOnlyDictionary<int, long> _prices = new Dictionary<int, long>();
     private int _classId;
-    private int? _hours;
-    private bool _custom;
-    private int _customHours = 2;
+    private int _hours = 1;     // default: 1 jam
     private SaleQuote? _quote;
 
     protected override async Task OnInitializedAsync()
@@ -96,31 +102,50 @@
         await SelectClassAsync(FixedClassId ?? _classes[0].Id);
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await _root.FocusAsync(); // so Enter / Esc work right away
+    }
+
     private async Task SelectClassAsync(int classId)
     {
         _classId = classId;
-        _packages = await Dashboard.GetPackagesAsync(classId);
-        if (_hours is { } h) _quote = await Sales.QuoteAsync(_classId, h);
+        _prices = await Sales.PricesAsync(classId);
+        await SelectAsync(_hours);
     }
 
-    private async Task SelectAsync(int hours, bool custom)
+    private async Task SelectAsync(int hours)
     {
-        _custom = custom;
-        if (custom) _customHours = hours;
         _hours = hours;
         _quote = await Sales.QuoteAsync(_classId, hours);
     }
 
-    private Task StepAsync(int delta) =>
-        SelectAsync(Math.Clamp(_customHours + delta, PackagePricing.MinHours, PackagePricing.MaxHours), true);
+    private Task StepAsync(int delta) => SelectAsync(HourInput.Step(_hours, delta));
+
+    // Typing in the number box. "+" / "−" are handled by StepperKeyAsync, so ignore them here.
+    private async Task TypedAsync(ChangeEventArgs e)
+    {
+        var text = e.Value?.ToString() ?? "";
+        if (text.Contains('+') || text.Contains('-')) return;
+        if (HourInput.Parse(text) is { } h) await SelectAsync(h);
+        else _quote = null; // empty box: nothing to pay yet
+    }
+
+    private Task StepperKeyAsync(KeyboardEventArgs e) => e.Key switch
+    {
+        "+" or "ArrowUp" => StepAsync(1),
+        "-" or "ArrowDown" => StepAsync(-1),
+        _ => Task.CompletedTask
+    };
+
+    private Task OnKeyAsync(KeyboardEventArgs e) => e.Key switch
+    {
+        "Enter" when _quote is not null => BuyAsync(),
+        "Escape" => CancelAsync(),
+        _ => Task.CompletedTask
+    };
 
     private Task BuyAsync() => OnBuy.InvokeAsync((_classId, _quote!.Hours, _quote.Price));
 
-    private static string ValidityText(int hours) => hours switch
-    {
-        1 => "berlaku s.d. 23:59 hari ini",
-        5 => "berlaku 24 jam",
-        10 => "berlaku 48 jam",
-        _ => ""
-    };
+    private Task CancelAsync() => OnCancel.HasDelegate ? OnCancel.InvokeAsync() : SelectAsync(1);
 }

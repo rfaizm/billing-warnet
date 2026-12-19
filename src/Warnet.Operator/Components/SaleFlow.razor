@@ -1,8 +1,8 @@
-@using Warnet.Infrastructure
+﻿@using Warnet.Infrastructure
 @inject ISnackbar Snackbar
 
 @* One sale: choose package -> pay -> (ticket dialog). Used by the PC side panel and the Penjualan page. *@
-<PackagePicker FixedClassId="FixedClassId" BuyText="@BuyText" OnBuy="Buy" />
+<PackagePicker FixedClassId="FixedClassId" BuyText="@BuyText" OnBuy="Buy" OnCancel="OnCancel" />
 
 @if (_pending is { } p)
 {
@@ -22,6 +22,7 @@
     [Parameter] public string Title { get; set; } = "Pembayaran";
     [Parameter] public string BuyText { get; set; } = "Bayar";
     [Parameter] public EventCallback OnDone { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }   // "Batal" in the picker
 
     private (SaleRequest Request, long Price)? _pending;
     private (TicketDocument Doc, int Id)? _ticket;

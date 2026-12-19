@@ -190,3 +190,50 @@ table.sales td.num { text-align: right; color: #fff; }
 .cls-chip { display: inline-flex; align-items: center; gap: 6px; }
 .chip.cls-chip.on { border-color: var(--cls); color: #fff; background: color-mix(in srgb, var(--cls) 18%, transparent); }
 .filter-info { font-size: .82rem; margin-bottom: 14px; }
+
+/* ---------- Hour picker (one selector + summary + sticky footer) ---------- */
+.picker { display: flex; flex-direction: column; gap: 12px; outline: none; }
+.step-label { color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; margin-top: 4px; }
+.hours-stepper { display: flex; align-items: stretch; gap: 10px; }
+.hours-stepper > button { width: 56px; border-radius: 10px; border: 1px solid var(--border); background: var(--card);
+                          color: #fff; font-size: 1.6rem; cursor: pointer; }
+.hours-stepper > button:hover:not([disabled]) { border-color: var(--blue); }
+.hours-stepper > button[disabled] { opacity: .35; cursor: default; }
+.hours-value { flex: 1; display: flex; align-items: baseline; justify-content: center; gap: 8px; background: var(--card);
+               border: 1px solid var(--border); border-radius: 10px; padding: 8px 0; }
+.hours-value:focus-within { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.hours-value input { width: 64px; background: transparent; border: 0; outline: none; color: #fff; text-align: right;
+                     font-family: "Rajdhani","Segoe UI",sans-serif; font-size: 2.4rem; font-weight: 700; }
+.hours-value span { color: var(--silver); font-size: 1.1rem; }
+.hour-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.hour-btn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 4px 10px;
+            background: var(--card); border: 1px solid var(--border); border-radius: 10px; cursor: pointer;
+            color: var(--silver); font-family: var(--font); min-width: 0; }
+.hour-btn:hover { border-color: var(--blue); }
+.hour-btn .hour-num { color: #fff; font-weight: 700; font-size: 1.05rem; }
+.hour-btn .hour-price { color: var(--muted); font-size: .76rem; }
+.hour-btn .tag { position: absolute; top: 3px; right: 4px; font-size: .56rem; font-weight: 700; letter-spacing: .5px;
+                 color: #0B0F1A; background: var(--gold); border-radius: 4px; padding: 0 4px; }
+.hour-btn.on { background: var(--blue); border-color: var(--blue); }
+.hour-btn.on .hour-num, .hour-btn.on .hour-price { color: #fff; }
+.small-note { font-size: .8rem; }
+.summary { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+           display: flex; flex-direction: column; gap: 8px; }
+.sum-row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.sum-row b { color: #fff; text-align: right; }
+.sum-row.warn b { color: #FF8A00; }
+.sum-row.warn small { color: #FF8A00; font-weight: 400; }
+.hint-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+            color: var(--gold); background: rgba(255,165,21,.1); border: 1px solid rgba(255,165,21,.4);
+            border-radius: 8px; padding: 8px 10px; font-size: .86rem; }
+.hint-row .chip { border-color: var(--gold); color: var(--gold); padding: 3px 10px; font-size: .8rem; }
+.sum-total { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--border); padding-top: 8px; }
+.sum-total b { font-family: "Rajdhani","Segoe UI",sans-serif; font-size: 1.9rem; color: var(--gold); }
+.picker-footer { position: sticky; bottom: -20px; display: flex; gap: 10px; padding: 12px 0 20px; margin-top: 4px;
+                 background: linear-gradient(to bottom, transparent, var(--sidebar) 18%); z-index: 2; }
+.sell-main .picker-footer { background: linear-gradient(to bottom, transparent, var(--card) 18%); bottom: -28px; }
+.picker-footer .pay-btn { flex: 1; }
+.panel-head { display: flex; align-items: center; gap: 12px; }
+.back-btn { background: transparent; border: 1px solid var(--border); color: var(--silver); border-radius: 8px;
+            padding: 6px 12px; cursor: pointer; font-family: var(--font); }
+.back-btn:hover { border-color: var(--blue); color: #fff; }
