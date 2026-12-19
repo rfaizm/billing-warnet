@@ -1,13 +1,140 @@
-﻿using System.Configuration;
-using System.Data;
+﻿using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor.Services;
+using Warnet.Infrastructure;
+using Warnet.Server;
 
 namespace Warnet.Operator;
 
-/// <summary>
-/// Interaction logic for App.xaml
-/// </summary>
+// Start of the operator app: one instance only, database, tray icon, idle lock timer.
 public partial class App : Application
 {
-}
+    private Mutex? _singleInstance;
+    private System.Windows.Forms.NotifyIcon? _tray;
+    private MainWindow? _window;
+    private bool _exiting;
+    private uint _lastInputTick;
 
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        // 1. Only one copy of the app may run (it is also the server).
+        _singleInstance = new Mutex(true, @"Local\Warnet.Operator", out var isFirst);
+        if (!isFirst)
+        {
+            MessageBox.Show("Aplikasi Billing Warnet sudah berjalan.\nCek ikon di pojok kanan bawah (tray).",
+                "Billing Warnet C3NeT", MessageBoxButton.OK, MessageBoxImage.Information);
+            _singleInstance = null;
+            Shutdown();
+            return;
+        }
+        base.OnStartup(e);
+
+        // 2. Services + database.
+        var services = new ServiceCollection();
+        services.AddWpfBlazorWebView();
+        services.AddMudServices();
+        services.AddWarnetServer(WarnetDbContext.DefaultDbPath);
+        services.AddSingleton<AppEvents>();
+#if DEBUG
+        services.AddBlazorWebViewDeveloperTools();
+#endif
+        var sp = services.BuildServiceProvider();
+        ServerSetup.InitializeDatabase(sp);
+        Resources.Add("services", sp);
+
+        var events = sp.GetRequiredService<AppEvents>();
+        events.ExitConfirmed += () => Dispatcher.Invoke(ExitForReal);
+
+        // 3. Main window. The X button only hides it to the tray.
+        _window = new MainWindow();
+        _window.Closing += (_, args) =>
+        {
+            if (_exiting) return;
+            args.Cancel = true;
+            _window.Hide();
+            _tray?.ShowBalloonTip(3000, "Billing Warnet masih berjalan",
+                "Aplikasi ada di tray. Klik kanan ikon untuk membuka atau keluar.", System.Windows.Forms.ToolTipIcon.Info);
+        };
+        _window.Show();
+
+        CreateTray(events);
+        StartIdleWatch(sp.GetRequiredService<OperatorSession>(), sp.GetRequiredService<OperatorService>());
+    }
+
+    private void CreateTray(AppEvents events)
+    {
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("Buka", null, (_, _) => ShowWindow());
+        menu.Items.Add("Keluar…", null, (_, _) => { ShowWindow(); events.RequestExit(); });
+
+        _tray = new System.Windows.Forms.NotifyIcon
+        {
+            Icon = System.Drawing.SystemIcons.Application,
+            Text = "Billing Warnet C3NeT",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        _tray.DoubleClick += (_, _) => ShowWindow();
+    }
+
+    private void ShowWindow()
+    {
+        if (_window is null) return;
+        _window.Show();
+        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        _window.Activate();
+    }
+
+    // Every 5 seconds: did Windows see mouse/keyboard input? If not for 10 minutes -> lock.
+    private void StartIdleWatch(OperatorSession session, OperatorService ops)
+    {
+        _lastInputTick = LastInputTick();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        timer.Tick += async (_, _) =>
+        {
+            var tick = LastInputTick();
+            if (tick != _lastInputTick)
+            {
+                _lastInputTick = tick;
+                session.RecordActivity();
+            }
+            if (session.ShouldAutoLock) await ops.LockAsync(session, "tidak ada aktivitas 10 menit");
+        };
+        timer.Start();
+    }
+
+    // Password was checked and the audit log was written: now really exit.
+    private void ExitForReal()
+    {
+        _exiting = true;
+        _tray?.Dispose();
+        _tray = null;
+        Shutdown();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _tray?.Dispose();
+        _singleInstance?.ReleaseMutex();
+        base.OnExit(e);
+    }
+
+    // Windows API: time (ms tick) of the last mouse or keyboard input on this PC.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInputInfo
+    {
+        public uint Size;
+        public uint Time;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LastInputInfo info);
+
+    private static uint LastInputTick()
+    {
+        var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+        return GetLastInputInfo(ref info) ? info.Time : 0;
+    }
+}

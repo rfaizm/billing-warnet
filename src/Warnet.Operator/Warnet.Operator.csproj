@@ -1,15 +1,30 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Windows 10 1809+ version is needed by the WebView2 control inside BlazorWebView. -->
+    <TargetFramework>net10.0-windows10.0.17763.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon (NotifyIcon). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>Warnet.Operator</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Windows Forms names clash with WPF names, so we do not import them everywhere. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Warnet.Server\Warnet.Server.csproj" />
   </ItemGroup>
 
-  <PropertyGroup>
-    <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <UseWPF>true</UseWPF>
-  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="10.0.130" />
+    <!-- Pinned: the older version that MudBlazor pulls in has a known security problem (NU1903). -->
+    <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
+    <PackageReference Include="MudBlazor" Version="9.16.0" />
+  </ItemGroup>
 
 </Project>

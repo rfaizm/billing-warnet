@@ -1,0 +1,64 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject OperatorSession Session
+@inject OperatorService Ops
+@inject AppEvents Events
+@inject NavigationManager Nav
+
+@* Layout after login: sidebar on the left, top bar, page in the middle. *@
+@if (Session.Operator is { } op && Session.Shift is { } shift)
+{
+    <div class="shell">
+        <aside class="sidebar">
+            <div class="logo small"><span class="c">C</span><span class="three">3</span><span class="net">NeT</span></div>
+            <nav>
+                <NavLink class="menu" ActiveClass="active" href="dashboard">Dashboard PC</NavLink>
+                @foreach (var item in LaterMenu)
+                {
+                    <div class="menu disabled" title="Dibuat di alur berikutnya">@item <span class="soon">segera</span></div>
+                }
+            </nav>
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                       StartIcon="@Icons.Material.Filled.Lock" OnClick="LockAsync">Kunci layar</MudButton>
+
+            <div class="who">
+                <div class="name">@op.DisplayName</div>
+                <div class="muted">Shift dibuka @Fmt.Time(shift.OpenedAtUtc)</div>
+            </div>
+            <a class="quiet-link" @onclick="Events.RequestExit">Tutup aplikasi…</a>
+        </aside>
+
+        <div class="main">
+            <header class="topbar">
+                <div class="page-title">Billing Warnet C3NeT</div>
+                <div class="muted">Operator: <b>@op.DisplayName</b> · Shift sejak @Fmt.DateAndTime(shift.OpenedAtUtc)</div>
+            </header>
+            <section class="content">@Body</section>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly string[] LaterMenu =
+        ["Penjualan", "Pesanan Tunai", "POS F&B", "Stok", "Antrean", "Member", "Transaksi", "Laporan", "Data Awal", "Tutup Shift", "Pengaturan"];
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += Redraw;
+        GuardRoute();
+    }
+
+    // Not logged in -> login page. Logged in without shift -> buka shift.
+    private void GuardRoute()
+    {
+        if (Session.Operator is null) Nav.NavigateTo("/");
+        else if (Session.Shift is null) Nav.NavigateTo("/buka-shift");
+    }
+
+    private Task LockAsync() => Ops.LockAsync(Session, "tombol kunci layar");
+
+    private void Redraw() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Session.Changed -= Redraw;
+}

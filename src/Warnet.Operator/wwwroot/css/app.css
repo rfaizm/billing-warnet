@@ -1,0 +1,85 @@
+/* C3NeT dark theme. Colors from docs/DESIGN_PROMPTS.md */
+:root {
+    --bg: #0B0F1A;
+    --sidebar: #0F1526;
+    --card: #151C2E;
+    --border: #24304A;
+    --blue: #1E90FF;
+    --gold: #FFA515;
+    --silver: #C9D1DC;
+    --muted: #7D8AA3;
+    --green: #22C55E;
+    --red: #EF4444;
+    --font: "Inter", "Segoe UI", sans-serif;
+}
+
+html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--silver);
+    font-family: var(--font);
+    user-select: none;
+}
+
+.loading { padding: 40px; color: var(--muted); }
+.muted { color: var(--muted); font-size: 0.9rem; }
+.error { color: var(--red); margin: 4px 0 12px; }
+.note-yellow { color: var(--gold); background: rgba(255,165,21,.1); border: 1px solid rgba(255,165,21,.4);
+               border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: .9rem; }
+
+.title { font-family: "Rajdhani", "Segoe UI", sans-serif; font-weight: 700; letter-spacing: 2px;
+         color: #fff; margin: 12px 0 4px; font-size: 1.8rem; }
+.title::after { content: ""; display: block; width: 56px; height: 4px; margin-top: 6px;
+                background: linear-gradient(90deg, #FFC93C, #FF8A00); transform: skewX(-10deg); }
+
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 28px; }
+.stack > * + * { margin-top: 14px; }
+
+/* Text logo "C3NeT" */
+.logo { font-family: "Rajdhani", "Segoe UI", sans-serif; font-weight: 700; font-size: 2.6rem; letter-spacing: 1px; }
+.logo.small { font-size: 1.8rem; padding: 0 8px; }
+.logo .c { color: var(--blue); }
+.logo .three { color: var(--gold); }
+.logo .net { color: var(--silver); }
+
+/* Centered pages: login, buka shift */
+.center-page { min-height: 100vh; display: flex; align-items: center; justify-content: center;
+               background: radial-gradient(circle at 35% 40%, rgba(30,144,255,.15), transparent 40%),
+                           radial-gradient(circle at 65% 60%, rgba(255,165,21,.10), transparent 40%), var(--bg); }
+.login-card { width: 440px; }
+.shift-card { width: 480px; }
+.footer { position: fixed; bottom: 16px; width: 100%; text-align: center; }
+.big-money input { font-size: 1.8rem !important; font-weight: 700; }
+
+/* Main layout: sidebar + top bar */
+.shell { display: flex; height: 100vh; }
+.sidebar { width: 240px; background: var(--sidebar); border-right: 1px solid var(--border);
+           display: flex; flex-direction: column; padding: 16px 12px; box-sizing: border-box; }
+.sidebar nav { flex: 1; margin-top: 16px; overflow-y: auto; }
+.menu { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px;
+        border-radius: 8px; color: var(--silver); text-decoration: none; margin-bottom: 2px; font-size: .95rem; }
+.menu.active { background: rgba(30,144,255,.15); border-left: 3px solid var(--blue); color: #fff; }
+.menu.disabled { color: #4B5563; cursor: default; }
+.soon { font-size: .7rem; border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
+.who { margin: 16px 4px 8px; }
+.who .name { color: #fff; font-weight: 600; }
+.quiet-link { color: var(--muted); font-size: .85rem; cursor: pointer; text-decoration: none; padding: 4px; }
+.quiet-link:hover { color: var(--silver); text-decoration: underline; }
+
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.topbar { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px;
+          border-bottom: 1px solid var(--border); }
+.page-title { color: #fff; font-size: 1.3rem; font-weight: 600; }
+.content { padding: 24px; overflow: auto; flex: 1; }
+
+/* Lock screen and exit dialog cover the whole window */
+.overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+           background: rgba(11,15,26,.92); backdrop-filter: blur(6px); }
+.lock-overlay { z-index: 1200; }
+.exit-overlay { z-index: 1300; background: rgba(11,15,26,.75); }
+.lock-card { width: 420px; text-align: center; }
+.lock-icon { font-size: 3rem !important; color: var(--blue); filter: drop-shadow(0 0 12px #4FC3FF); }
+.exit-card { width: 420px; border-top: 4px solid var(--red); }
+.danger { color: var(--red); font-weight: 600; }
+.row { display: flex; gap: 12px; justify-content: flex-end; }

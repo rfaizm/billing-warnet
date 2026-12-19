@@ -1,0 +1,45 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Warnet.Core;
+using Warnet.Infrastructure;
+
+namespace Warnet.Server;
+
+public static class ServerSetup
+{
+    // Register the database and all server services.
+    public static IServiceCollection AddWarnetServer(this IServiceCollection services, string dbPath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
+        services.AddDbContextFactory<WarnetDbContext>(o => o.UseSqlite($"Data Source={dbPath}"));
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<OperatorSession>();
+        services.AddSingleton<OperatorService>();
+        services.AddSingleton<ShiftService>();
+        return services;
+    }
+
+    // Run at app start: update the database tables, then add demo data if empty.
+    public static void InitializeDatabase(IServiceProvider sp)
+    {
+        var factory = sp.GetRequiredService<IDbContextFactory<WarnetDbContext>>();
+        using (var db = factory.CreateDbContext()) db.Database.Migrate();
+        DevSeed.AddDemoOperators(factory);
+    }
+}
+
+// DEV / DEMO ONLY: two test operators with password "1234".
+// The real first-run setup (create your own operator) comes in Alur 11.
+public static class DevSeed
+{
+    public const string DemoPassword = "1234";
+
+    public static void AddDemoOperators(IDbContextFactory<WarnetDbContext> factory)
+    {
+        using var db = factory.CreateDbContext();
+        if (db.Operators.Any()) return;
+        db.Operators.Add(new Operator("budi", "Budi", OperatorService.HashPassword(DemoPassword)));
+        db.Operators.Add(new Operator("andi", "Andi", OperatorService.HashPassword(DemoPassword)));
+        db.SaveChanges();
+    }
+}

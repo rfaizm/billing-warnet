@@ -1,0 +1,87 @@
+@page "/buka-shift"
+@layout CenterLayout
+@inject ShiftService Shifts
+@inject OperatorSession Session
+@inject IDialogService Dialogs
+@inject NavigationManager Nav
+@inject TimeProvider Time
+
+@if (Session.Operator is { } op && _suggestion is not null)
+{
+    <div class="card shift-card stack">
+        <div class="title">BUKA SHIFT</div>
+        <div>Halo, <b>@op.DisplayName</b>! Masukkan uang kas awal di laci sebelum mulai.</div>
+        <div class="muted">Operator: @op.DisplayName<br />Waktu buka: @Fmt.DateAndTime(Time.GetUtcNow().UtcDateTime)</div>
+
+        <MudNumericField T="long" @bind-Value="_amount" Label="Kas awal" Variant="Variant.Outlined"
+                         Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true"
+                         Immediate="true" Format="N0" Culture="Fmt.Id" Class="big-money" />
+
+        @if (_suggestion.LastClosedBy is not null)
+        {
+            <div class="muted">
+                Shift terakhir ditutup oleh @_suggestion.LastClosedBy, @Fmt.DateAndTime(_suggestion.LastClosedAtUtc!.Value),
+                uang dihitung @Fmt.Rp(_suggestion.Amount).
+            </div>
+            @if (_amount != _suggestion.Amount)
+            {
+                <div class="note-yellow">Berbeda dari hitungan shift terakhir (@Fmt.Rp(_suggestion.Amount)).</div>
+            }
+        }
+        else
+        {
+            <div class="muted">Belum ada shift sebelumnya.</div>
+        }
+
+        @if (_error is not null)
+        {
+            <div class="error">@_error</div>
+        }
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Size="Size.Large"
+                   OnClick="StartAsync" Disabled="_busy">MULAI SHIFT</MudButton>
+    </div>
+}
+
+@code {
+    private OpeningCashSuggestion? _suggestion;
+    private long _amount;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Operator is null) { Nav.NavigateTo("/"); return; }
+        if (Session.Shift is not null) { Nav.NavigateTo("/dashboard"); return; }
+
+        // Prefill with the money counted at the last shift close (or Rp0).
+        _suggestion = await Shifts.GetOpeningSuggestionAsync();
+        _amount = _suggestion.Amount;
+    }
+
+    private async Task StartAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await Shifts.OpenAsync(Session.Operator!.Id, _amount, zeroConfirmed: false);
+            if (result.NeedsZeroConfirmation)
+            {
+                var yes = await Dialogs.ShowMessageBoxAsync("Kas awal Rp0", "Yakin kas awal Rp0?", yesText: "Ya, mulai", cancelText: "Batal");
+                if (yes != true) return;
+                result = await Shifts.OpenAsync(Session.Operator!.Id, 0, zeroConfirmed: true);
+            }
+            Session.SetShift(result.Shift!);
+            Nav.NavigateTo("/dashboard");
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

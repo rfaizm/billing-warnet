@@ -1,0 +1,83 @@
+@implements IDisposable
+@inject OperatorSession Session
+@inject OperatorService Ops
+@inject NavigationManager Nav
+
+@* "Kunci layar": covers the whole window. Only the same operator's password opens it. *@
+@if (Session.IsLocked && Session.Operator is { } op)
+{
+    <div class="overlay lock-overlay">
+        <div class="card lock-card stack">
+            <MudIcon Icon="@Icons.Material.Filled.Lock" Class="lock-icon" />
+            <div class="title" style="display:inline-block">LAYAR TERKUNCI</div>
+            @if (_switchMode)
+            {
+                <div>Ganti operator: masukkan password <b>@op.DisplayName</b> untuk menutup shift.</div>
+            }
+            else
+            {
+                <div>Masukkan password untuk lanjut.</div>
+            }
+            <div class="muted">Operator: <b>@op.DisplayName</b></div>
+
+            <EditForm Model="this" OnSubmit="SubmitAsync">
+                <MudTextField @bind-Value="_password" Label="Password" InputType="InputType.Password"
+                              Variant="Variant.Outlined" Immediate="true" AutoFocus="true" />
+                @if (_error)
+                {
+                    <div class="error">Password salah.</div>
+                }
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary"
+                           FullWidth="true" Size="Size.Large" Class="mt-3" Disabled="_busy">
+                    @(_switchMode ? "LANJUT TUTUP SHIFT" : "BUKA")
+                </MudButton>
+            </EditForm>
+
+            @if (_switchMode)
+            {
+                <a class="quiet-link" @onclick="() => SetSwitchMode(false)">Batal</a>
+            }
+            else
+            {
+                <a class="quiet-link" @onclick="() => SetSwitchMode(true)">Ganti operator (tutup shift)</a>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private string _password = "";
+    private bool _error;
+    private bool _busy;
+    private bool _switchMode;  // true = "Ganti operator": after the password, go to Tutup Shift
+
+    protected override void OnInitialized() => Session.Changed += Redraw;
+
+    private void SetSwitchMode(bool on)
+    {
+        _switchMode = on;
+        _error = false;
+        _password = "";
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        var ok = await Ops.TryUnlockAsync(Session, _password);
+        _password = "";
+        _busy = false;
+        _error = !ok;
+        if (!ok) return;
+
+        if (_switchMode)
+        {
+            _switchMode = false;
+            Nav.NavigateTo("/tutup-shift");
+        }
+        // Otherwise the overlay goes away and the same page is shown again.
+    }
+
+    private void Redraw() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Session.Changed -= Redraw;
+}

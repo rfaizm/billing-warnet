@@ -1,0 +1,74 @@
+@implements IDisposable
+@inject OperatorSession Session
+@inject OperatorService Ops
+@inject AppEvents Events
+
+@* "Tutup aplikasi": closing the app stops the server, so it needs a password. *@
+@if (Events.ExitDialogOpen)
+{
+    <div class="overlay exit-overlay">
+        <div class="card exit-card stack">
+            <h2 class="title" style="font-size:1.4rem">Keluar dari aplikasi?</h2>
+            <div class="danger"><MudIcon Icon="@Icons.Material.Filled.Warning" Size="Size.Small" /> Semua PC akan terkunci. Shift tetap terbuka.</div>
+
+            <EditForm Model="this" OnSubmit="SubmitAsync">
+                @if (Session.Operator is { } op)
+                {
+                    <div class="muted mb-2">Operator: <b>@op.DisplayName</b></div>
+                }
+                else
+                {
+                    <MudTextField @bind-Value="_username" Label="Username" Variant="Variant.Outlined" Immediate="true" AutoFocus="true" />
+                }
+                <MudTextField @bind-Value="_password" Label="Password" InputType="InputType.Password"
+                              Variant="Variant.Outlined" Immediate="true" AutoFocus="@(Session.Operator is not null)" />
+                @if (_error)
+                {
+                    <div class="error">Password salah.</div>
+                }
+                <div class="row mt-4">
+                    <MudButton Variant="Variant.Outlined" OnClick="Cancel">Batal</MudButton>
+                    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Error" Disabled="_busy">Keluar</MudButton>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    private string _username = "";
+    private string _password = "";
+    private bool _error;
+    private bool _busy;
+
+    protected override void OnInitialized()
+    {
+        Events.Changed += Redraw;
+        Session.Changed += Redraw;
+    }
+
+    private void Cancel()
+    {
+        _password = "";
+        _error = false;
+        Events.CancelExit();
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        var ok = await Ops.TryCloseAppAsync(Session, _username, _password);
+        _password = "";
+        _busy = false;
+        _error = !ok;
+        if (ok) Events.ConfirmExit();
+    }
+
+    private void Redraw() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Events.Changed -= Redraw;
+        Session.Changed -= Redraw;
+    }
+}

@@ -1,0 +1,98 @@
+@page "/"
+@layout CenterLayout
+@inject OperatorService Ops
+@inject ShiftService Shifts
+@inject OperatorSession Session
+@inject AppEvents Events
+@inject NavigationManager Nav
+
+<div class="card login-card stack">
+    <div style="text-align:center">
+        <div class="logo"><span class="c">C</span><span class="three">3</span><span class="net">NeT</span></div>
+        <div class="title" style="display:inline-block">MASUK OPERATOR</div>
+        <div class="muted">Billing Warnet C3NeT</div>
+    </div>
+
+    @if (_blockedBy is null)
+    {
+        <EditForm Model="this" OnSubmit="LoginAsync">
+            <MudTextField @bind-Value="_username" Label="Username" Placeholder="contoh: budi"
+                          Variant="Variant.Outlined" Immediate="true" AutoFocus="true" />
+            <MudTextField @bind-Value="_password" Label="Password" Variant="Variant.Outlined" Immediate="true"
+                          InputType="@(_showPassword ? InputType.Text : InputType.Password)"
+                          Adornment="Adornment.End"
+                          AdornmentIcon="@(_showPassword ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                          OnAdornmentClick="() => _showPassword = !_showPassword" />
+            @if (_error)
+            {
+                <div class="error">Username atau password salah.</div>
+            }
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary"
+                       FullWidth="true" Size="Size.Large" Class="mt-3" Disabled="_busy">MASUK</MudButton>
+        </EditForm>
+    }
+    else
+    {
+        @* Another operator's shift is still open: not allowed in (FR-O4). *@
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+            Shift @_blockedBy masih terbuka. Shift harus ditutup oleh @_blockedBy dulu.
+        </MudAlert>
+        <MudButton Variant="Variant.Outlined" FullWidth="true" OnClick="BackToLogin">Kembali ke login</MudButton>
+    }
+</div>
+
+<div class="footer muted">
+    Versi 1.0 (Alur 1) · <a class="quiet-link" @onclick="Events.RequestExit">Tutup aplikasi…</a>
+</div>
+
+@code {
+    private string _username = "";
+    private string _password = "";
+    private bool _showPassword;
+    private bool _error;
+    private bool _busy;
+    private string? _blockedBy;
+
+    protected override void OnInitialized()
+    {
+        // Already logged in? Go to the right page.
+        if (Session.Operator is not null) Nav.NavigateTo(Session.Shift is null ? "/buka-shift" : "/dashboard");
+    }
+
+    private async Task LoginAsync()
+    {
+        _busy = true;
+        _error = false;
+        var op = await Ops.LoginAsync(_username, _password);
+        _password = "";
+        _busy = false;
+
+        if (op is null)
+        {
+            _error = true;
+            return;
+        }
+
+        var route = await Shifts.GetLoginRouteAsync(op.Id);
+        switch (route.Next)
+        {
+            case AfterLogin.BlockedByOtherShift:
+                _blockedBy = route.OpenShiftOwnerName;
+                break;
+            case AfterLogin.ContinueShift:   // own shift is still open (FR-O5)
+                Session.SignIn(op, route.OpenShift);
+                Nav.NavigateTo("/dashboard");
+                break;
+            default:                         // no open shift
+                Session.SignIn(op, null);
+                Nav.NavigateTo("/buka-shift");
+                break;
+        }
+    }
+
+    private void BackToLogin()
+    {
+        _blockedBy = null;
+        _username = "";
+    }
+}

@@ -1,0 +1,43 @@
+@* The top of all screens. Lock screen and exit dialog sit above every page. *@
+<MudThemeProvider Theme="_theme" IsDarkMode="true" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<Router AppAssembly="typeof(Root).Assembly">
+    <Found Context="route">
+        <RouteView RouteData="route" DefaultLayout="typeof(MainLayout)" />
+    </Found>
+    <NotFound>
+        <div class="center-page"><div class="card">Halaman tidak ditemukan.</div></div>
+    </NotFound>
+</Router>
+
+<LockScreen />
+<ExitDialog />
+
+@code {
+    private readonly MudTheme _theme = new()
+    {
+        PaletteDark = new PaletteDark
+        {
+            Primary = "#1E90FF",
+            Secondary = "#FFA515",
+            Warning = "#FFA515",
+            Success = "#22C55E",
+            Error = "#EF4444",
+            Background = "#0B0F1A",
+            Surface = "#151C2E",
+            DrawerBackground = "#0F1526",
+            AppbarBackground = "#0F1526",
+            LinesDefault = "#24304A",
+            LinesInputs = "#24304A",
+            TextPrimary = "#C9D1DC",
+            TextSecondary = "#7D8AA3",
+        },
+        Typography = new Typography
+        {
+            Default = new DefaultTypography { FontFamily = ["Inter", "Segoe UI", "sans-serif"] }
+        }
+    };
+}

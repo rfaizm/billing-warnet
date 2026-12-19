@@ -1,0 +1,35 @@
+namespace Warnet.Core;
+
+// One line in the audit log: who did what, and when.
+// Append-only: a line is never changed or deleted (Infrastructure blocks it).
+public sealed class AuditLog
+{
+    public long Id { get; private set; }
+    public DateTime AtUtc { get; private set; }
+    public int? OperatorId { get; private set; }  // null = nobody logged in (e.g. unknown username)
+    public string Action { get; private set; } = "";
+    public string? Detail { get; private set; }
+
+    private AuditLog() { } // for EF Core
+
+    public AuditLog(DateTime atUtc, int? operatorId, string action, string? detail = null)
+    {
+        AtUtc = atUtc;
+        OperatorId = operatorId;
+        Action = action;
+        Detail = detail;
+    }
+}
+
+// Names of audit actions, so we do not mistype them.
+public static class AuditActions
+{
+    public const string LoginOk = "LoginOk";
+    public const string LoginFailed = "LoginFailed";
+    public const string ShiftOpened = "ShiftOpened";
+    public const string OpeningCashDiffers = "OpeningCashDiffers";
+    public const string Locked = "Locked";
+    public const string Unlocked = "Unlocked";
+    public const string UnlockFailed = "UnlockFailed";
+    public const string AppClosed = "AppClosed";
+}
