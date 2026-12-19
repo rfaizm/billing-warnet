@@ -1,0 +1,58 @@
+using Microsoft.EntityFrameworkCore;
+using Warnet.Core;
+using Warnet.Infrastructure;
+
+namespace Warnet.Server;
+
+public enum PcStatus { Kosong, Dipakai, MasaTenggang }
+
+// One card on the Dashboard PC.
+public sealed record PcCard(
+    int PcId, int Number, int PcClassId, string ClassName, SeatClass Kind, PcStatus Status,
+    string? UserLabel, long SecondsLeft, int GraceSecondsLeft, int? SessionId);
+
+// Data for the Dashboard and the package picker. Read only.
+public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time)
+{
+    public async Task<IReadOnlyList<PcClass>> GetClassesAsync()
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.PcClasses.OrderBy(c => c.Id).ToListAsync();
+    }
+
+    public async Task<IReadOnlyList<Package>> GetPackagesAsync(int pcClassId)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.Packages.Where(p => p.PcClassId == pcClassId && p.Active).OrderBy(p => p.Hours).ToListAsync();
+    }
+
+    // All 24 PCs with status and time left. (No agents yet: every PC counts as online. Offline comes in Alur 3.)
+    public async Task<IReadOnlyList<PcCard>> GetCardsAsync()
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var now = time.GetUtcNow().UtcDateTime;
+        var classes = await db.PcClasses.ToDictionaryAsync(c => c.Id);
+        var pcs = await db.Pcs.OrderBy(p => p.Number).ToListAsync();
+        var sessions = await db.Sessions.Where(s => s.State != SessionState.Ended).ToDictionaryAsync(s => s.PcId);
+
+        var cards = new List<PcCard>();
+        foreach (var pc in pcs)
+        {
+            var cls = classes[pc.PcClassId];
+            if (!sessions.TryGetValue(pc.Id, out var s))
+            {
+                cards.Add(new PcCard(pc.Id, pc.Number, cls.Id, cls.Name, cls.Kind, PcStatus.Kosong, null, 0, 0, null));
+                continue;
+            }
+
+            var batches = await SaleService.BatchesOfAsync(db, s, pc.PcClassId);
+            var label = s.TicketId is { } tid
+                ? "Tiket " + await db.GuestTickets.Where(t => t.Id == tid).Select(t => t.Code).SingleAsync()
+                : "Tamu";
+            var status = s.State == SessionState.Grace ? PcStatus.MasaTenggang : PcStatus.Dipakai;
+            cards.Add(new PcCard(pc.Id, pc.Number, cls.Id, cls.Name, cls.Kind, status, label,
+                s.SecondsLeft(batches, now), s.GraceSecondsLeft(now), s.Id));
+        }
+        return cards;
+    }
+}

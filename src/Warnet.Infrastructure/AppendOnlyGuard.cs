@@ -4,8 +4,8 @@ using Warnet.Core;
 
 namespace Warnet.Infrastructure;
 
-// Stops any change or delete of AuditLog rows before they reach the database.
-// Adding new rows is fine. (Later also LedgerEntry, CashMovement.)
+// Stops any change or delete of AuditLog and LedgerEntry rows before they reach the database.
+// Adding new rows is fine. (A mistake in the cash book is fixed later with a "void" entry, Alur 5.)
 public sealed class AppendOnlyGuard : SaveChangesInterceptor
 {
     public static readonly AppendOnlyGuard Instance = new();
@@ -26,8 +26,8 @@ public sealed class AppendOnlyGuard : SaveChangesInterceptor
     private static void Check(DbContext? db)
     {
         if (db is null) return;
-        var bad = db.ChangeTracker.Entries<AuditLog>()
-            .Any(x => x.State is EntityState.Modified or EntityState.Deleted);
-        if (bad) throw new InvalidOperationException("AuditLog is append-only: rows cannot be changed or deleted.");
+        var bad = db.ChangeTracker.Entries()
+            .Any(x => x.Entity is AuditLog or LedgerEntry && x.State is EntityState.Modified or EntityState.Deleted);
+        if (bad) throw new InvalidOperationException("AuditLog and LedgerEntry are append-only: rows cannot be changed or deleted.");
     }
 }

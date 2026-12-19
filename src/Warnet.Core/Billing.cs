@@ -1,0 +1,196 @@
+namespace Warnet.Core;
+
+// A printed guest ticket: login with code + PIN on a PC of this class.
+public sealed class GuestTicket
+{
+    public int Id { get; private set; }
+    public string Code { get; private set; } = "";      // 6 digits
+    public string PinHash { get; private set; } = "";   // the PIN itself is never stored
+    public int PcClassId { get; private set; }
+    public DateTime CreatedAtUtc { get; private set; }
+    public DateTime ValidUntilUtc { get; private set; } // = latest expiry of its hour batches
+    public int OperatorId { get; private set; }
+    public int ReprintCount { get; private set; }
+
+    private GuestTicket() { } // for EF Core
+
+    public GuestTicket(string code, string pinHash, int pcClassId, DateTime nowUtc, int operatorId)
+    {
+        Code = code;
+        PinHash = pinHash;
+        PcClassId = pcClassId;
+        CreatedAtUtc = nowUtc;
+        ValidUntilUtc = nowUtc;
+        OperatorId = operatorId;
+    }
+
+    // A new batch was added: the ticket is valid until its LAST batch expires.
+    public void IncludeBatch(HourBatch batch)
+    {
+        if (batch.ExpiresAtUtc > ValidUntilUtc) ValidUntilUtc = batch.ExpiresAtUtc;
+    }
+
+    public void CountReprint() => ReprintCount++;
+}
+
+public enum BatchSource { Purchase }
+
+// Hours from ONE purchase. Each batch has its own expiry (buying more never extends older ones).
+// The owner is a guest ticket OR an operator-started session.
+public sealed class HourBatch
+{
+    public int Id { get; private set; }
+    public int? TicketId { get; private set; }
+    public int? SessionId { get; private set; }
+    public int PcClassId { get; private set; }
+    public int MinutesInitial { get; private set; }
+    public int MinutesBalance { get; private set; }
+    public DateTime PurchasedAtUtc { get; private set; }
+    public DateTime ExpiresAtUtc { get; private set; }
+    public BatchSource Source { get; private set; }
+    public int? PaymentId { get; private set; }
+
+    private HourBatch() { } // for EF Core
+
+    // Hours bought now. Validity follows the biggest package in the split.
+    public static HourBatch Bought(int pcClassId, int hours, DateTime nowUtc, int paymentId) => new()
+    {
+        PcClassId = pcClassId,
+        MinutesInitial = hours * 60,
+        MinutesBalance = hours * 60,
+        PurchasedAtUtc = nowUtc,
+        ExpiresAtUtc = PackageValidity.ForChosenHoursUtc(hours, nowUtc),
+        Source = BatchSource.Purchase,
+        PaymentId = paymentId
+    };
+
+    public void AssignToTicket(int ticketId) => TicketId = ticketId;
+    public void AssignToSession(int sessionId) => SessionId = sessionId;
+
+    // Can still be used: has minutes and not expired.
+    public bool IsUsable(DateTime nowUtc) => MinutesBalance > 0 && ExpiresAtUtc > nowUtc;
+
+    public void TakeOneMinute()
+    {
+        if (MinutesBalance <= 0) throw new InvalidOperationException("Batch is empty.");
+        MinutesBalance--;
+    }
+
+    // Leftover minutes are gone (e.g. operator-started session ended).
+    public void Clear() => MinutesBalance = 0;
+}
+
+public enum SessionState { Active, Grace, Ended }
+
+// Someone playing on a PC. Server-side clock: every 60 s of active time = 1 minute taken.
+public sealed class PcSession
+{
+    public const int GraceSeconds = 30;   // after time runs out, 30 s to buy more
+
+    public int Id { get; private set; }
+    public int PcId { get; private set; }
+    public int? TicketId { get; private set; }
+    public bool IsOperatorStarted { get; private set; }  // started by operator, no ticket
+    public DateTime StartedAtUtc { get; private set; }
+    public DateTime? EndedAtUtc { get; private set; }
+    public SessionState State { get; private set; }
+    public DateTime? GraceEndsAtUtc { get; private set; }
+    public DateTime LastTickUtc { get; private set; }
+    public long ActiveMsCarry { get; private set; }      // active time not yet charged (0..59 999 ms)
+
+    private PcSession() { } // for EF Core
+
+    public static PcSession StartByOperator(int pcId, DateTime nowUtc) => new()
+    {
+        PcId = pcId,
+        IsOperatorStarted = true,
+        StartedAtUtc = nowUtc,
+        LastTickUtc = nowUtc,
+        State = SessionState.Active
+    };
+
+    public bool IsRunning => State != SessionState.Ended;
+
+    // Usable minutes left, from the batches of this session's owner.
+    public static int MinutesLeft(IEnumerable<HourBatch> batches, DateTime nowUtc) =>
+        batches.Where(b => b.IsUsable(nowUtc)).Sum(b => b.MinutesBalance);
+
+    // Seconds left to show on screen (HH:MM:SS).
+    public long SecondsLeft(IEnumerable<HourBatch> batches, DateTime nowUtc) =>
+        Math.Max(0, MinutesLeft(batches, nowUtc) * 60L - ActiveMsCarry / 1000);
+
+    public int GraceSecondsLeft(DateTime nowUtc) =>
+        GraceEndsAtUtc is { } end ? Math.Max(0, (int)Math.Ceiling((end - nowUtc).TotalSeconds)) : 0;
+
+    // Called every second by the ticker.
+    // paymentOpen = a payment dialog for this PC is open: grace countdown waits.
+    public void Tick(IReadOnlyList<HourBatch> batches, DateTime nowUtc, bool paymentOpen)
+    {
+        if (State == SessionState.Ended) return;
+        var elapsed = nowUtc - LastTickUtc;
+        if (elapsed <= TimeSpan.Zero) return;
+        LastTickUtc = nowUtc;
+
+        if (State == SessionState.Active)
+        {
+            ActiveMsCarry += (long)elapsed.TotalMilliseconds;
+            while (ActiveMsCarry >= 60_000 && TakeMinute(batches, nowUtc)) ActiveMsCarry -= 60_000;
+
+            if (MinutesLeft(batches, nowUtc) == 0) StartGrace(nowUtc);
+            return;
+        }
+
+        // Grace: more hours bought -> play again.
+        if (MinutesLeft(batches, nowUtc) > 0) { Resume(); return; }
+        if (paymentOpen) { GraceEndsAtUtc += elapsed; return; }  // pause the countdown
+        if (nowUtc >= GraceEndsAtUtc) End(batches, nowUtc);
+    }
+
+    // Hours were added (e.g. "Tambah Paket"): leave grace right away.
+    public void HoursAdded(IReadOnlyList<HourBatch> batches, DateTime nowUtc)
+    {
+        if (State == SessionState.Grace && MinutesLeft(batches, nowUtc) > 0) Resume();
+    }
+
+    // The app was closed for a while: do not charge that time.
+    public void ContinueAfterPause(DateTime nowUtc)
+    {
+        if (State == SessionState.Ended) return;
+        var pause = nowUtc - LastTickUtc;
+        if (pause > TimeSpan.Zero && GraceEndsAtUtc is not null) GraceEndsAtUtc += pause;
+        LastTickUtc = nowUtc;
+    }
+
+    public void End(IReadOnlyList<HourBatch> batches, DateTime nowUtc)
+    {
+        State = SessionState.Ended;
+        EndedAtUtc = nowUtc;
+        GraceEndsAtUtc = null;
+        // Operator-started guest: leftover hours are not kept.
+        if (IsOperatorStarted) foreach (var b in batches) b.Clear();
+    }
+
+    // Take 1 minute from the batch that expires first.
+    private static bool TakeMinute(IReadOnlyList<HourBatch> batches, DateTime nowUtc)
+    {
+        var batch = batches.Where(b => b.IsUsable(nowUtc))
+            .OrderBy(b => b.ExpiresAtUtc).ThenBy(b => b.PurchasedAtUtc)
+            .FirstOrDefault();
+        batch?.TakeOneMinute();
+        return batch is not null;
+    }
+
+    private void StartGrace(DateTime nowUtc)
+    {
+        State = SessionState.Grace;
+        GraceEndsAtUtc = nowUtc.AddSeconds(GraceSeconds);
+        ActiveMsCarry = 0;
+    }
+
+    private void Resume()
+    {
+        State = SessionState.Active;
+        GraceEndsAtUtc = null;
+        ActiveMsCarry = 0;
+    }
+}

@@ -8,7 +8,7 @@ namespace Warnet.Server;
 public static class ServerSetup
 {
     // Register the database and all server services.
-    public static IServiceCollection AddWarnetServer(this IServiceCollection services, string dbPath)
+    public static IServiceCollection AddWarnetServer(this IServiceCollection services, string dbPath, MidtransOptions midtrans)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
         services.AddDbContextFactory<WarnetDbContext>(o => o.UseSqlite($"Data Source={dbPath}"));
@@ -16,6 +16,17 @@ public static class ServerSetup
         services.AddSingleton<OperatorSession>();
         services.AddSingleton<OperatorService>();
         services.AddSingleton<ShiftService>();
+
+        // Alur 2: selling, payments, printing, session clock.
+        services.AddSingleton(midtrans);
+        services.AddSingleton(new MidtransClient(new HttpClient { Timeout = TimeSpan.FromSeconds(15) }, midtrans));
+        services.AddSingleton<WriteLock>();
+        services.AddSingleton<OpenPayments>();
+        services.AddSingleton<SaleService>();
+        services.AddSingleton<DashboardService>();
+        services.AddSingleton<SessionTicker>();
+        services.AddSingleton<PreviewPrinter>();
+        services.AddSingleton<ITicketPrinter>(sp => sp.GetRequiredService<PreviewPrinter>());
         return services;
     }
 

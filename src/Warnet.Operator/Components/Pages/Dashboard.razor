@@ -1,7 +1,166 @@
-@page "/dashboard"
+﻿@page "/dashboard"
+@implements IDisposable
+@inject DashboardService Pcs
+@inject SessionTicker Ticker
 
-@* Placeholder. The real PC dashboard comes in Alur 2. *@
-<div class="card">
-    <div class="title">DASHBOARD PC</div>
-    <p class="muted">Dashboard PC dibuat di Alur 2.</p>
+@* All PCs, live. Click a card to open the side panel. *@
+<div class="dash">
+    <div class="dash-main">
+        <div class="filters">
+            <div class="chips">
+                @foreach (var (label, status) in StatusFilters)
+                {
+                    <button class="chip @(_status == status ? "on" : "")" @onclick="() => _status = status">
+                        @label <span class="count">@_cards.Count(c => status is null || c.Status == status)</span>
+                    </button>
+                }
+            </div>
+            <div class="chips">
+                <button class="chip @(_kind is null ? "on" : "")" @onclick="() => _kind = null">Semua kelas</button>
+                @foreach (var k in Enum.GetValues<SeatClass>())
+                {
+                    <button class="chip cls-@k.ToString().ToLower() @(_kind == k ? "on" : "")" @onclick="() => _kind = k">@ClassName(k)</button>
+                }
+            </div>
+            <MudTextField @bind-Value="_search" Placeholder="Cari nomor PC" Variant="Variant.Outlined" Immediate="true"
+                          Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Style="max-width:220px" />
+        </div>
+
+        <div class="pc-grid">
+            @foreach (var c in Visible)
+            {
+                <div class="pc-card cls-@c.Kind.ToString().ToLower() st-@c.Status.ToString().ToLower() @(c.PcId == _selectedId ? "selected" : "")"
+                     @onclick="() => _selectedId = c.PcId">
+                    <div class="pc-top">
+                        <span class="pc-num">PC @c.Number.ToString("00")</span>
+                        <span class="cls-badge">@c.ClassName</span>
+                    </div>
+                    <div class="pc-status">@StatusText(c.Status)</div>
+                    @if (c.Status == PcStatus.Kosong)
+                    {
+                        <div class="pc-time muted">—</div>
+                    }
+                    else
+                    {
+                        <div class="muted">@c.UserLabel</div>
+                        <div class="pc-time">@(c.Status == PcStatus.MasaTenggang ? $"Tenggang {c.GraceSecondsLeft} dtk" : Fmt.Clock(c.SecondsLeft))</div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    @if (Selected is { } pc)
+    {
+        <aside class="side-panel stack">
+            <div class="row" style="justify-content:space-between">
+                <div class="title" style="font-size:1.5rem">PC @pc.Number.ToString("00")</div>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="() => _selectedId = null" />
+            </div>
+            <div><span class="cls-badge cls-@pc.Kind.ToString().ToLower()">@pc.ClassName</span> · <b>@StatusText(pc.Status)</b></div>
+
+            @if (pc.Status == PcStatus.Kosong)
+            {
+                @if (_action is null)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.StartSession">Mulai Sesi Tamu</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.GuestTicket">Jual Tiket untuk PC ini</MudButton>
+                    <MudButton Variant="Variant.Outlined" FullWidth="true" Disabled="true">Member (Alur 4)</MudButton>
+                }
+            }
+            else
+            {
+                <div class="stack">
+                    <div class="muted">Pemakai: <b>@pc.UserLabel</b></div>
+                    <div class="pc-time big">@Fmt.Clock(pc.SecondsLeft)</div>
+                    @if (pc.Status == PcStatus.MasaTenggang)
+                    {
+                        <div class="note-orange">Waktu habis. PC terkunci, tunggu @pc.GraceSecondsLeft detik untuk tambah paket.</div>
+                    }
+                </div>
+                @if (_action is null)
+                {
+                    <MudButton Variant="Variant.Filled" Color="@(pc.Status == PcStatus.MasaTenggang ? Color.Warning : Color.Primary)"
+                               FullWidth="true" Class="@(pc.Status == PcStatus.MasaTenggang ? "pulse" : "")"
+                               OnClick="() => _action = SaleKind.AddToSession">Tambah Paket</MudButton>
+                }
+                <div class="card disabled-box">
+                    <div><b>Atur Waktu &amp; Kendali</b> <span class="muted">(gratis, wajib alasan)</span></div>
+                    <div class="muted">Dibuat di Alur 6.</div>
+                </div>
+            }
+
+            @if (_action is { } kind)
+            {
+                <div class="row" style="justify-content:space-between">
+                    <b>@ActionTitle(kind)</b>
+                    <a class="quiet-link" @onclick="() => _action = null">Batal</a>
+                </div>
+                <SaleFlow @key="(pc.PcId, kind)" Kind="kind" FixedClassId="pc.PcClassId" PcId="pc.PcId" SessionId="pc.SessionId"
+                          Title="@($"{ActionTitle(kind)} · PC {pc.Number:00}")" OnDone="DoneAsync" />
+            }
+        </aside>
+    }
 </div>
+
+@code {
+    private static readonly (string, PcStatus?)[] StatusFilters =
+        [("Semua", null), ("Kosong", PcStatus.Kosong), ("Dipakai", PcStatus.Dipakai), ("Masa tenggang", PcStatus.MasaTenggang)];
+
+    private IReadOnlyList<PcCard> _cards = [];
+    private PcStatus? _status;
+    private SeatClass? _kind;
+    private string _search = "";
+    private int? _selectedIdValue;
+    private SaleKind? _action;
+
+    // Changing the selected PC closes any half-done sale.
+    private int? _selectedId
+    {
+        get => _selectedIdValue;
+        set { if (_selectedIdValue != value) _action = null; _selectedIdValue = value; }
+    }
+
+    private PcCard? Selected => _cards.FirstOrDefault(c => c.PcId == _selectedId);
+
+    private IEnumerable<PcCard> Visible => _cards
+        .Where(c => _status is null || c.Status == _status)
+        .Where(c => _kind is null || c.Kind == _kind)
+        .Where(c => string.IsNullOrWhiteSpace(_search) || c.Number.ToString().Contains(_search.Trim().TrimStart('0')) || c.Number.ToString("00") == _search.Trim());
+
+    protected override async Task OnInitializedAsync()
+    {
+        _cards = await Pcs.GetCardsAsync();
+        Ticker.Ticked += Refresh;
+    }
+
+    private void Refresh() => InvokeAsync(async () =>
+    {
+        _cards = await Pcs.GetCardsAsync();
+        StateHasChanged();
+    });
+
+    private async Task DoneAsync()
+    {
+        _action = null;
+        _cards = await Pcs.GetCardsAsync();
+    }
+
+    private static string StatusText(PcStatus s) => s switch
+    {
+        PcStatus.Kosong => "Kosong",
+        PcStatus.Dipakai => "Dipakai",
+        _ => "Masa tenggang"
+    };
+
+    private static string ClassName(SeatClass k) => k == SeatClass.Vip ? "VIP" : k.ToString();
+
+    private static string ActionTitle(SaleKind k) => k switch
+    {
+        SaleKind.StartSession => "Mulai Sesi Tamu",
+        SaleKind.GuestTicket => "Jual Tiket",
+        _ => "Tambah Paket"
+    };
+
+    public void Dispose() => Ticker.Ticked -= Refresh;
+}

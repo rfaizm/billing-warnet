@@ -32,4 +32,9 @@ public static class AuditActions
     public const string Unlocked = "Unlocked";
     public const string UnlockFailed = "UnlockFailed";
     public const string AppClosed = "AppClosed";
+    public const string Sale = "Sale";
+    public const string PaymentNotPaid = "PaymentNotPaid";
+    public const string SessionStarted = "SessionStarted";
+    public const string SessionEnded = "SessionEnded";
+    public const string TicketReprinted = "TicketReprinted";
 }

@@ -1,6 +1,7 @@
 ﻿using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using Warnet.Infrastructure;
@@ -16,6 +17,7 @@ public partial class App : Application
     private MainWindow? _window;
     private bool _exiting;
     private uint _lastInputTick;
+    private SessionTicker? _ticker;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -31,11 +33,19 @@ public partial class App : Application
         }
         base.OnStartup(e);
 
-        // 2. Services + database.
+        // 2. Settings. Midtrans keys come from "dotnet user-secrets" (never from a file in git).
+        var config = new ConfigurationBuilder().AddUserSecrets<App>(optional: true).Build();
+        var midtrans = new MidtransOptions(
+            config["Midtrans:ServerKey"],
+            IsProduction: bool.TryParse(config["Midtrans:IsProduction"], out var prod) && prod);
+
+        // 3. Services + database.
         var services = new ServiceCollection();
         services.AddWpfBlazorWebView();
         services.AddMudServices();
-        services.AddWarnetServer(WarnetDbContext.DefaultDbPath);
+        // WARNET_DB (optional, for testing): use another database file instead of the real one.
+        var dbPath = Environment.GetEnvironmentVariable("WARNET_DB") ?? WarnetDbContext.DefaultDbPath;
+        services.AddWarnetServer(dbPath, midtrans);
         services.AddSingleton<AppEvents>();
 #if DEBUG
         services.AddBlazorWebViewDeveloperTools();
@@ -47,7 +57,11 @@ public partial class App : Application
         var events = sp.GetRequiredService<AppEvents>();
         events.ExitConfirmed += () => Dispatcher.Invoke(ExitForReal);
 
-        // 3. Main window. The X button only hides it to the tray.
+        // 4. Session clock: every second, take time from playing PCs.
+        _ticker = sp.GetRequiredService<SessionTicker>();
+        _ = _ticker.StartAsync(CancellationToken.None);
+
+        // 5. Main window. The X button only hides it to the tray.
         _window = new MainWindow();
         _window.Closing += (_, args) =>
         {
@@ -116,6 +130,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _ticker?.StopAsync(CancellationToken.None).Wait(TimeSpan.FromSeconds(2));
         _tray?.Dispose();
         _singleInstance?.ReleaseMutex();
         base.OnExit(e);

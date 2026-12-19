@@ -1,0 +1,89 @@
+@page "/penjualan"
+@inject SaleService Sales
+@inject DashboardService Dashboard
+@inject OperatorSession Session
+
+@* Sell tickets or start a session on a free PC. Below: what was sold this shift. *@
+<div class="sell">
+    <div class="card stack sell-main">
+        <div class="chips">
+            <button class="chip @(_tab == 0 ? "on" : "")" @onclick="() => _tab = 0">Tiket Tamu</button>
+            <button class="chip" disabled title="Dibuat di Alur 4">Member (Alur 4)</button>
+            <button class="chip @(_tab == 2 ? "on" : "")" @onclick="OpenDirectTabAsync">Mulai Sesi Langsung</button>
+        </div>
+
+        @if (_tab == 0)
+        {
+            <SaleFlow @key="_round" Kind="SaleKind.GuestTicket" Title="Jual Tiket Tamu" OnDone="DoneAsync" />
+        }
+        else
+        {
+            <MudSelect T="int?" @bind-Value="_pcId" Label="PC kosong" Variant="Variant.Outlined" Dense="true">
+                @foreach (var pc in _freePcs)
+                {
+                    <MudSelectItem T="int?" Value="@pc.PcId">PC @pc.Number.ToString("00") · @pc.ClassName</MudSelectItem>
+                }
+            </MudSelect>
+            @if (_freePcs.FirstOrDefault(p => p.PcId == _pcId) is { } chosen)
+            {
+                <SaleFlow @key="(_round, chosen.PcId)" Kind="SaleKind.StartSession" FixedClassId="chosen.PcClassId" PcId="chosen.PcId"
+                          Title="@($"Mulai Sesi · PC {chosen.Number:00}")" OnDone="DoneAsync" />
+            }
+        }
+    </div>
+
+    <div class="card stack sell-list">
+        <div class="title" style="font-size:1.2rem">Penjualan shift ini</div>
+        @if (_sales is { } s)
+        {
+            <div class="totals">
+                <div>Tunai <b>@Fmt.Rp(s.CashTotal)</b></div>
+                <div>QRIS <b>@Fmt.Rp(s.QrisTotal)</b></div>
+            </div>
+            @if (s.Lines.Count == 0)
+            {
+                <div class="muted">Belum ada penjualan.</div>
+            }
+            <table class="sales">
+                @foreach (var l in s.Lines)
+                {
+                    <tr>
+                        <td class="muted">@Fmt.Time(l.AtUtc)</td>
+                        <td>@l.Description</td>
+                        <td>@(l.Source == LedgerSource.BillingCash ? "Tunai" : "QRIS")</td>
+                        <td class="num">@Fmt.Rp(l.Amount)</td>
+                    </tr>
+                }
+            </table>
+        }
+    </div>
+</div>
+
+@code {
+    private int _tab;
+    private int _round;          // new key = fresh picker after each sale
+    private int? _pcId;
+    private IReadOnlyList<PcCard> _freePcs = [];
+    private ShiftSales? _sales;
+
+    protected override Task OnInitializedAsync() => LoadSalesAsync();
+
+    private async Task OpenDirectTabAsync()
+    {
+        _tab = 2;
+        _freePcs = (await Dashboard.GetCardsAsync()).Where(c => c.Status == PcStatus.Kosong).ToList();
+    }
+
+    private async Task DoneAsync()
+    {
+        _round++;
+        _pcId = null;
+        if (_tab == 2) await OpenDirectTabAsync();
+        await LoadSalesAsync();
+    }
+
+    private async Task LoadSalesAsync()
+    {
+        if (Session.Shift is { } shift) _sales = await Sales.GetShiftSalesAsync(shift.Id);
+    }
+}

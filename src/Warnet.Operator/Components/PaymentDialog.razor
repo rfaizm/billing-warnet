@@ -1,0 +1,238 @@
+﻿@using QRCoder
+@using Warnet.Infrastructure
+@implements IAsyncDisposable
+@inject SaleService Sales
+@inject OperatorSession Session
+@inject OpenPayments OpenPayments
+@inject SessionTicker Ticker
+@inject TimeProvider Time
+
+@* Pay with cash or QRIS. While open, the grace countdown of this PC waits. *@
+<div class="overlay pay-overlay">
+    <div class="card pay-card stack">
+        <div class="title" style="font-size:1.4rem">@Title</div>
+        <div class="big-price">@Fmt.Rp(Price)</div>
+
+        <div class="chips">
+            <button class="chip @(_tab == Tab.Cash ? "on" : "")" disabled="@(_payment is not null)" @onclick="() => _tab = Tab.Cash">Tunai</button>
+            <button class="chip @(_tab == Tab.Qris ? "on" : "")" disabled="@(!QrisAllowed)" @onclick="() => _tab = Tab.Qris">QRIS</button>
+        </div>
+        @if (!QrisAllowed)
+        {
+            <div class="muted">QRIS belum diatur.</div>
+        }
+
+        @if (_tab == Tab.Cash)
+        {
+            <MudNumericField T="long" @bind-Value="_received" Label="Uang diterima" Variant="Variant.Outlined"
+                             Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true"
+                             Immediate="true" Format="N0" Culture="Fmt.Id" Class="big-money" AutoFocus="true" />
+            <div class="chips small">
+                <button class="chip" @onclick="() => _received = Price">Uang pas</button>
+                @foreach (var note in Notes.Where(n => n > Price))
+                {
+                    <button class="chip" @onclick="() => _received = note">@Fmt.Rp(note)</button>
+                }
+            </div>
+            @if (_received >= Price)
+            {
+                <div class="change">Kembalian: <b>@Fmt.Rp(_received - Price)</b></div>
+            }
+            else if (_received > 0)
+            {
+                <div class="error">Uang kurang @Fmt.Rp(Price - _received).</div>
+            }
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Size="Size.Large"
+                       Disabled="@(_received < Price || _busy)" OnClick="PayCashAsync">KONFIRMASI TUNAI</MudButton>
+        }
+        else if (_payment is null)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Size="Size.Large"
+                       Disabled="_busy" OnClick="StartQrisAsync">BUAT QRIS</MudButton>
+        }
+        else
+        {
+            <div class="qr-box">
+                <img src="@_qrImage" alt="QRIS" />
+            </div>
+            <div class="muted">Berlaku @Fmt.Clock(SecondsLeft) · menunggu pembayaran…</div>
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" OnClick="CancelQrisAsync">Batalkan</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="SwitchToCashAsync">Ganti ke Tunai</MudButton>
+                @if (IsDev)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Warning" OnClick="SimulatePaidAsync">Simulasi bayar (dev)</MudButton>
+                }
+            </div>
+        }
+
+        @if (_error is not null)
+        {
+            <div class="error">@_error</div>
+        }
+
+        <a class="quiet-link" @onclick="CloseAsync">Tutup</a>
+    </div>
+</div>
+
+@code {
+    private enum Tab { Cash, Qris }
+    private static readonly long[] Notes = [20_000, 50_000, 100_000, 150_000, 200_000];
+
+#if DEBUG
+    private const bool IsDev = true;
+#else
+    private const bool IsDev = false;
+#endif
+
+    [Parameter, EditorRequired] public SaleRequest Request { get; set; } = null!;
+    [Parameter, EditorRequired] public long Price { get; set; }
+    [Parameter] public int? PcId { get; set; }  // the PC this payment is for (grace waits)
+    [Parameter] public string Title { get; set; } = "Pembayaran";
+    [Parameter] public EventCallback<SaleResult> OnPaid { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private Tab _tab = Tab.Cash;
+    private long _received;
+    private bool _busy;
+    private string? _error;
+    private Payment? _payment;     // pending QRIS
+    private string? _qrImage;
+    private CancellationTokenSource? _poll;
+    private IDisposable? _openMark;
+
+    // In a Debug build QRIS can be demoed without keys (fake QR + "Simulasi bayar").
+    private bool QrisAllowed => Sales.QrisReady || IsDev;
+
+    private long SecondsLeft => _payment?.ExpiresAtUtc is { } end
+        ? (long)Math.Max(0, (end - Time.GetUtcNow().UtcDateTime).TotalSeconds) : 0;
+
+    protected override void OnInitialized()
+    {
+        if (PcId is { } pc) _openMark = OpenPayments.Open(pc);
+        Ticker.Ticked += Redraw;  // redraw every second for the QRIS countdown
+    }
+
+    private async Task PayCashAsync()
+    {
+        await RunAsync(async () =>
+        {
+            var result = await Sales.PayCashAsync(Session, Request, _received);
+            await OnPaid.InvokeAsync(result);
+        });
+    }
+
+    private async Task StartQrisAsync()
+    {
+        await RunAsync(async () =>
+        {
+#if DEBUG
+            _payment = Sales.QrisReady ? await Sales.StartQrisAsync(Session, Request) : await Sales.StartFakeQrisAsync(Session, Request);
+#else
+            _payment = await Sales.StartQrisAsync(Session, Request);
+#endif
+            using var gen = new QRCodeGenerator();
+            using var data = gen.CreateQrCode(_payment.QrString!, QRCodeGenerator.ECCLevel.M);
+            _qrImage = "data:image/png;base64," + Convert.ToBase64String(new PngByteQRCode(data).GetGraphic(8));
+
+            if (Sales.QrisReady)
+            {
+                _poll = new CancellationTokenSource();
+                _ = PollAsync(_payment.Id, _poll.Token);
+            }
+        });
+    }
+
+    // Ask Midtrans every 3 seconds.
+    private async Task PollAsync(int paymentId, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(3000, ct);
+                var (status, result) = await Sales.CheckQrisAsync(paymentId, Session.Operator!.DisplayName);
+                if (status == PaymentStatus.Paid)
+                {
+                    await InvokeAsync(() => OnPaid.InvokeAsync(result!));
+                    return;
+                }
+                if (status != PaymentStatus.Pending)
+                {
+                    _error = status == PaymentStatus.Expired ? "QRIS kedaluwarsa. Tidak ada pemasukan." : "QRIS gagal / dibatalkan.";
+                    _payment = null;
+                    await InvokeAsync(StateHasChanged);
+                    return;
+                }
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception)
+            {
+                _error = "Gagal cek status QRIS (internet?). Mencoba lagi…";
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private async Task SimulatePaidAsync()
+    {
+#if DEBUG
+        await RunAsync(async () =>
+        {
+            _poll?.Cancel();
+            var result = await Sales.SimulateQrisPaidAsync(_payment!.Id, Session.Operator!.DisplayName);
+            await OnPaid.InvokeAsync(result);
+        });
+#else
+        await Task.CompletedTask;
+#endif
+    }
+
+    private async Task CancelQrisAsync()
+    {
+        await StopQrisAsync();
+        _error = "QRIS dibatalkan.";
+    }
+
+    private async Task SwitchToCashAsync()
+    {
+        await StopQrisAsync();
+        _tab = Tab.Cash;
+    }
+
+    private async Task StopQrisAsync()
+    {
+        _poll?.Cancel();
+        if (_payment is { Status: PaymentStatus.Pending } p) await Sales.CancelQrisAsync(p.Id);
+        _payment = null;
+        _qrImage = null;
+    }
+
+    private async Task CloseAsync()
+    {
+        await StopQrisAsync();
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task RunAsync(Func<Task> work)
+    {
+        _busy = true;
+        _error = null;
+        try { await work(); }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or System.Net.Http.HttpRequestException)
+        {
+            _error = ex.Message;
+        }
+        finally { _busy = false; }
+    }
+
+    private void Redraw() => InvokeAsync(StateHasChanged);
+
+    public async ValueTask DisposeAsync()
+    {
+        Ticker.Ticked -= Redraw;
+        _poll?.Cancel();
+        _openMark?.Dispose();
+        await Task.CompletedTask;
+    }
+}

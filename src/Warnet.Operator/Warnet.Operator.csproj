@@ -8,6 +8,8 @@
     <!-- Only for the tray icon (NotifyIcon). -->
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>Warnet.Operator</RootNamespace>
+    <!-- Midtrans keys are kept OUTSIDE the project with "dotnet user-secrets" (see README). -->
+    <UserSecretsId>warnet-billing-operator</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,9 +24,11 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="10.0.130" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.16" />
     <!-- Pinned: the older version that MudBlazor pulls in has a known security problem (NU1903). -->
     <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
     <PackageReference Include="MudBlazor" Version="9.16.0" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
 
 </Project>

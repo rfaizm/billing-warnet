@@ -1,0 +1,52 @@
+@using Warnet.Infrastructure
+@inject ISnackbar Snackbar
+
+@* One sale: choose package -> pay -> (ticket dialog). Used by the PC side panel and the Penjualan page. *@
+<PackagePicker FixedClassId="FixedClassId" BuyText="@BuyText" OnBuy="Buy" />
+
+@if (_pending is { } p)
+{
+    <PaymentDialog Request="p.Request" Price="p.Price" PcId="PcId" Title="@Title" OnPaid="PaidAsync" OnClose="() => _pending = null" />
+}
+
+@if (_ticket is { } t)
+{
+    <TicketDialog Doc="t.Doc" TicketId="t.Id" OnClose="TicketClosedAsync" />
+}
+
+@code {
+    [Parameter, EditorRequired] public SaleKind Kind { get; set; }
+    [Parameter] public int? FixedClassId { get; set; }
+    [Parameter] public int? PcId { get; set; }
+    [Parameter] public int? SessionId { get; set; }
+    [Parameter] public string Title { get; set; } = "Pembayaran";
+    [Parameter] public string BuyText { get; set; } = "Bayar";
+    [Parameter] public EventCallback OnDone { get; set; }
+
+    private (SaleRequest Request, long Price)? _pending;
+    private (TicketDocument Doc, int Id)? _ticket;
+
+    private void Buy((int ClassId, int Hours, long Price) pick)
+    {
+        var pcId = Kind == SaleKind.StartSession ? PcId : null;
+        _pending = (new SaleRequest(Kind, pick.ClassId, pick.Hours, pcId, SessionId), pick.Price);
+    }
+
+    private async Task PaidAsync(SaleResult result)
+    {
+        _pending = null;
+        if (result.Ticket is not null && result.Payment.TicketId is { } id)
+        {
+            _ticket = (result.Ticket, id);   // OnDone after the ticket dialog is closed
+            return;
+        }
+        Snackbar.Add($"Lunas {Fmt.Rp(result.Payment.Amount)}. Waktu sudah ditambahkan.", Severity.Success);
+        await OnDone.InvokeAsync();
+    }
+
+    private async Task TicketClosedAsync()
+    {
+        _ticket = null;
+        await OnDone.InvokeAsync();
+    }
+}

@@ -1,0 +1,53 @@
+@using Warnet.Infrastructure
+@inject SaleService Sales
+@inject OperatorSession Session
+@inject PreviewPrinter Printer
+@inject ISnackbar Snackbar
+
+@* After a ticket sale: show code + PIN and the printed ticket. The PIN is only known now. *@
+<div class="overlay pay-overlay">
+    <div class="card ticket-card stack">
+        <div class="title" style="font-size:1.4rem">TIKET TAMU</div>
+        <div class="ticket-big">
+            <div><span class="muted">Kode</span><b>@Doc.Code</b></div>
+            <div><span class="muted">PIN</span><b>@Doc.Pin</b></div>
+        </div>
+        <div class="note-orange">PIN hanya tampil sekarang. Pastikan tiket sudah dicetak / dicatat tamu.</div>
+
+        <div class="chips small">
+            <span class="muted">Kertas:</span>
+            <button class="chip @(_paper == 58 ? "on" : "")" @onclick="() => SetPaperAsync(58)">58 mm</button>
+            <button class="chip @(_paper == 80 ? "on" : "")" @onclick="() => SetPaperAsync(80)">80 mm</button>
+        </div>
+        <pre class="receipt">@string.Join("\n", Printer.LastLines)</pre>
+
+        <div class="row">
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="ReprintAsync">Cetak ulang</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => OnClose.InvokeAsync()">Selesai</MudButton>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public TicketDocument Doc { get; set; } = null!;
+    [Parameter, EditorRequired] public int TicketId { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private int _paper = 58;
+
+    // First print happens when the dialog opens.
+    protected override Task OnInitializedAsync() => Printer.PrintAsync(Doc, _paper);
+
+    private Task SetPaperAsync(int mm)
+    {
+        _paper = mm;
+        return Printer.PrintAsync(Doc, _paper);
+    }
+
+    private async Task ReprintAsync()
+    {
+        await Sales.ReprintAsync(TicketId, Session.Operator!.Id);
+        await Printer.PrintAsync(Doc, _paper);
+        Snackbar.Add("Tiket dicetak ulang (dicatat di audit log).", Severity.Info);
+    }
+}

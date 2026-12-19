@@ -1,0 +1,126 @@
+@inject DashboardService Dashboard
+@inject SaleService Sales
+
+@* Choose class + hours. Shows price, split, validity, and the cheaper-package hint. *@
+<div class="stack">
+    @if (FixedClassId is null)
+    {
+        <div class="chips">
+            @foreach (var c in _classes)
+            {
+                <button class="chip @(c.Id == _classId ? "on" : "") cls-@c.Kind.ToString().ToLower()" @onclick="() => SelectClassAsync(c.Id)">@c.Name</button>
+            }
+        </div>
+    }
+
+    <div class="pkg-grid">
+        @foreach (var p in _packages)
+        {
+            if (p.MemberOnly)
+            {
+                <div class="pkg disabled" title="Paket 100 jam khusus member">
+                    <div class="pkg-hours">@p.Hours Jam</div>
+                    <div class="pkg-price">@Fmt.Rp(p.Price)</div>
+                    <div class="pkg-note">khusus member, Alur 4</div>
+                </div>
+            }
+            else
+            {
+                <div class="pkg @(_hours == p.Hours && !_custom ? "on" : "")" @onclick="() => SelectAsync(p.Hours, false)">
+                    <div class="pkg-hours">@p.Hours Jam</div>
+                    <div class="pkg-price">@Fmt.Rp(p.Price)</div>
+                    <div class="pkg-note">@ValidityText(p.Hours)</div>
+                </div>
+            }
+        }
+        <div class="pkg @(_custom ? "on" : "")" @onclick="() => SelectAsync(_customHours, true)">
+            <div class="pkg-hours">Pilih jam</div>
+            <div class="stepper" @onclick:stopPropagation="true">
+                <button @onclick="() => StepAsync(-1)">−</button>
+                <span>@_customHours</span>
+                <button @onclick="() => StepAsync(1)">+</button>
+            </div>
+            <div class="chips small" @onclick:stopPropagation="true">
+                @foreach (var h in QuickHours)
+                {
+                    <button class="chip" @onclick="() => SelectAsync(h, true)">@h</button>
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (_quote is { } q)
+    {
+        <div class="quote">
+            <div>Dihitung: <b>@q.Breakdown = @Fmt.Rp(q.Price)</b></div>
+            <div class="muted">
+                @(q.Hours == 1 ? "1 jam" : $"Semua {q.Hours} jam") berlaku sampai <b>@Fmt.Short(q.ExpiresAtUtc)</b>
+                @(PackagePricing.SplitHours(q.Hours).Count > 1 ? "(ikut paket terbesar)" : "")
+            </div>
+        </div>
+        @if (q.EndsToday)
+        {
+            <div class="note-orange">Berlaku sampai 23:59 hari ini.</div>
+        }
+        @if (q.CheaperHint is { } hint)
+        {
+            <div class="note-yellow">
+                Paket @hint.Hours jam cuma @Fmt.Rp(hint.Price).
+                <a class="quiet-link" @onclick="() => SelectAsync(hint.Hours, false)">Pakai paket @hint.Hours jam</a>
+            </div>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Size="Size.Large" OnClick="BuyAsync">
+            @BuyText @Fmt.Rp(q.Price)
+        </MudButton>
+    }
+</div>
+
+@code {
+    private static readonly int[] QuickHours = [2, 3, 6, 8, 12, 15];
+
+    [Parameter] public int? FixedClassId { get; set; }          // from a PC: class cannot change
+    [Parameter] public string BuyText { get; set; } = "Bayar";
+    [Parameter] public EventCallback<(int ClassId, int Hours, long Price)> OnBuy { get; set; }
+
+    private IReadOnlyList<PcClass> _classes = [];
+    private IReadOnlyList<Package> _packages = [];
+    private int _classId;
+    private int? _hours;
+    private bool _custom;
+    private int _customHours = 2;
+    private SaleQuote? _quote;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _classes = await Dashboard.GetClassesAsync();
+        await SelectClassAsync(FixedClassId ?? _classes[0].Id);
+    }
+
+    private async Task SelectClassAsync(int classId)
+    {
+        _classId = classId;
+        _packages = await Dashboard.GetPackagesAsync(classId);
+        if (_hours is { } h) _quote = await Sales.QuoteAsync(_classId, h);
+    }
+
+    private async Task SelectAsync(int hours, bool custom)
+    {
+        _custom = custom;
+        if (custom) _customHours = hours;
+        _hours = hours;
+        _quote = await Sales.QuoteAsync(_classId, hours);
+    }
+
+    private Task StepAsync(int delta) =>
+        SelectAsync(Math.Clamp(_customHours + delta, PackagePricing.MinHours, PackagePricing.MaxHours), true);
+
+    private Task BuyAsync() => OnBuy.InvokeAsync((_classId, _quote!.Hours, _quote.Price));
+
+    private static string ValidityText(int hours) => hours switch
+    {
+        1 => "berlaku s.d. 23:59 hari ini",
+        5 => "berlaku 24 jam",
+        10 => "berlaku 48 jam",
+        _ => ""
+    };
+}

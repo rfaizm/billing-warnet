@@ -44,6 +44,129 @@ namespace Warnet.Infrastructure.Migrations
                     b.ToTable("AuditLogs");
                 });
 
+            modelBuilder.Entity("Warnet.Core.GuestTicket", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(6)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("OperatorId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PcClassId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PinHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ReprintCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("ValidUntilUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code");
+
+                    b.ToTable("GuestTickets");
+                });
+
+            modelBuilder.Entity("Warnet.Core.HourBatch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MinutesBalance")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MinutesInitial")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("PaymentId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PcClassId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("PurchasedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("SessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TicketId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAtUtc");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("TicketId");
+
+                    b.ToTable("HourBatches");
+                });
+
+            modelBuilder.Entity("Warnet.Core.LedgerEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("OperatorId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PaymentId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RefId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RefType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ShiftId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShiftId");
+
+                    b.ToTable("LedgerEntries");
+                });
+
             modelBuilder.Entity("Warnet.Core.Operator", b =>
                 {
                     b.Property<int>("Id")
@@ -73,6 +196,458 @@ namespace Warnet.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("Operators");
+                });
+
+            modelBuilder.Entity("Warnet.Core.Package", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Hours")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("MemberOnly")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PcClassId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Price")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PcClassId");
+
+                    b.ToTable("Packages");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Active = true,
+                            Hours = 1,
+                            MemberOnly = false,
+                            PcClassId = 1,
+                            Price = 8000L
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Active = true,
+                            Hours = 5,
+                            MemberOnly = false,
+                            PcClassId = 1,
+                            Price = 35000L
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Active = true,
+                            Hours = 10,
+                            MemberOnly = false,
+                            PcClassId = 1,
+                            Price = 65000L
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Active = true,
+                            Hours = 100,
+                            MemberOnly = true,
+                            PcClassId = 1,
+                            Price = 600000L
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Active = true,
+                            Hours = 1,
+                            MemberOnly = false,
+                            PcClassId = 2,
+                            Price = 10000L
+                        },
+                        new
+                        {
+                            Id = 6,
+                            Active = true,
+                            Hours = 5,
+                            MemberOnly = false,
+                            PcClassId = 2,
+                            Price = 45000L
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Active = true,
+                            Hours = 10,
+                            MemberOnly = false,
+                            PcClassId = 2,
+                            Price = 85000L
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Active = true,
+                            Hours = 100,
+                            MemberOnly = true,
+                            PcClassId = 2,
+                            Price = 800000L
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Active = true,
+                            Hours = 1,
+                            MemberOnly = false,
+                            PcClassId = 3,
+                            Price = 14000L
+                        },
+                        new
+                        {
+                            Id = 10,
+                            Active = true,
+                            Hours = 5,
+                            MemberOnly = false,
+                            PcClassId = 3,
+                            Price = 65000L
+                        },
+                        new
+                        {
+                            Id = 11,
+                            Active = true,
+                            Hours = 10,
+                            MemberOnly = false,
+                            PcClassId = 3,
+                            Price = 125000L
+                        },
+                        new
+                        {
+                            Id = 12,
+                            Active = true,
+                            Hours = 100,
+                            MemberOnly = true,
+                            PcClassId = 3,
+                            Price = 1200000L
+                        });
+                });
+
+            modelBuilder.Entity("Warnet.Core.Payment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("CashReceived")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Hours")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Method")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("OperatorId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OrderId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PaidAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PcClassId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("PcId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("QrString")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("SessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ShiftId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TicketId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId")
+                        .IsUnique();
+
+                    b.HasIndex("ShiftId");
+
+                    b.ToTable("Payments");
+                });
+
+            modelBuilder.Entity("Warnet.Core.Pc", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PcClassId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("PcClassId");
+
+                    b.ToTable("Pcs");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Number = 1,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Number = 2,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Number = 3,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Number = 4,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Number = 5,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 6,
+                            Number = 6,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Number = 7,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Number = 8,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Number = 9,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 10,
+                            Number = 10,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 11,
+                            Number = 11,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 12,
+                            Number = 12,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 13,
+                            Number = 13,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 14,
+                            Number = 14,
+                            PcClassId = 1
+                        },
+                        new
+                        {
+                            Id = 15,
+                            Number = 15,
+                            PcClassId = 2
+                        },
+                        new
+                        {
+                            Id = 16,
+                            Number = 16,
+                            PcClassId = 2
+                        },
+                        new
+                        {
+                            Id = 17,
+                            Number = 17,
+                            PcClassId = 2
+                        },
+                        new
+                        {
+                            Id = 18,
+                            Number = 18,
+                            PcClassId = 2
+                        },
+                        new
+                        {
+                            Id = 19,
+                            Number = 19,
+                            PcClassId = 2
+                        },
+                        new
+                        {
+                            Id = 20,
+                            Number = 20,
+                            PcClassId = 2
+                        },
+                        new
+                        {
+                            Id = 21,
+                            Number = 21,
+                            PcClassId = 3
+                        },
+                        new
+                        {
+                            Id = 22,
+                            Number = 22,
+                            PcClassId = 3
+                        },
+                        new
+                        {
+                            Id = 23,
+                            Number = 23,
+                            PcClassId = 3
+                        },
+                        new
+                        {
+                            Id = 24,
+                            Number = 24,
+                            PcClassId = 3
+                        });
+                });
+
+            modelBuilder.Entity("Warnet.Core.PcClass", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("PcClasses");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Kind = 0,
+                            Name = "Regular"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Kind = 1,
+                            Name = "Premium"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Kind = 2,
+                            Name = "VIP"
+                        });
+                });
+
+            modelBuilder.Entity("Warnet.Core.PcSession", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("ActiveMsCarry")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("GraceEndsAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsOperatorStarted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastTickUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PcId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("State")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TicketId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PcId", "State");
+
+                    b.ToTable("Sessions");
                 });
 
             modelBuilder.Entity("Warnet.Core.Shift", b =>
@@ -112,6 +687,24 @@ namespace Warnet.Infrastructure.Migrations
                     b.HasIndex("OperatorId");
 
                     b.ToTable("Shifts");
+                });
+
+            modelBuilder.Entity("Warnet.Core.Package", b =>
+                {
+                    b.HasOne("Warnet.Core.PcClass", null)
+                        .WithMany()
+                        .HasForeignKey("PcClassId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Warnet.Core.Pc", b =>
+                {
+                    b.HasOne("Warnet.Core.PcClass", null)
+                        .WithMany()
+                        .HasForeignKey("PcClassId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Warnet.Core.Shift", b =>

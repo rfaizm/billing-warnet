@@ -1,0 +1,321 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Warnet.Core;
+using Warnet.Infrastructure;
+
+namespace Warnet.Server;
+
+// What the operator wants to sell.
+public sealed record SaleRequest(SaleKind Kind, int PcClassId, int Hours, int? PcId = null, int? SessionId = null);
+
+// Price and validity shown BEFORE paying.
+public sealed record SaleQuote(int Hours, long Price, string Breakdown, DateTime ExpiresAtUtc, bool EndsToday, (int Hours, long Price)? CheaperHint);
+
+// After payment. Ticket is only filled for a guest ticket (it has the PIN: show / print it now, it is not stored).
+public sealed record SaleResult(Payment Payment, TicketDocument? Ticket);
+
+public sealed record SaleLine(DateTime AtUtc, string Description, LedgerSource Source, long Amount);
+public sealed record ShiftSales(IReadOnlyList<SaleLine> Lines, long CashTotal, long QrisTotal);
+
+// Selling hours: price, cash / QRIS payment, then make the ticket or add the hours.
+// Every sale = Payment + LedgerEntry (operator + shift) + AuditLog.
+public sealed class SaleService(
+    IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, MidtransClient midtrans, WriteLock writeLock)
+{
+    private static readonly PasswordHasher<GuestTicket> PinHasher = new();
+
+    public bool QrisReady => midtrans.IsConfigured;
+
+    // Prices of the 1h / 5h / 10h packages of a class ("hours -> price").
+    public async Task<IReadOnlyDictionary<int, long>> PricesAsync(int pcClassId)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.Packages
+            .Where(p => p.PcClassId == pcClassId && p.Active && !p.MemberOnly)
+            .ToDictionaryAsync(p => p.Hours, p => p.Price);
+    }
+
+    public async Task<SaleQuote> QuoteAsync(int pcClassId, int hours)
+    {
+        CheckGuestHours(hours);
+        var prices = await PricesAsync(pcClassId);
+        var now = time.GetUtcNow().UtcDateTime;
+        return new SaleQuote(
+            hours,
+            PackagePricing.PriceFor(prices, hours),
+            PackagePricing.Describe(hours),
+            PackageValidity.ForChosenHoursUtc(hours, now),
+            PackagePricing.BiggestPackageHours(hours) == 1,
+            PackagePricing.CheaperBiggerPackage(prices, hours));
+    }
+
+    // Cash: money received now, sale done right away.
+    public async Task<SaleResult> PayCashAsync(OperatorSession op, SaleRequest req, long cashReceived)
+    {
+        using var _ = await writeLock.EnterAsync();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        await using var tx = await db.Database.BeginTransactionAsync();
+
+        var payment = await NewPaymentAsync(db, op, req, PaymentMethod.Cash);
+        payment.SetCashReceived(cashReceived);
+        db.Payments.Add(payment);
+        await db.SaveChangesAsync();
+
+        var result = await FulfilAsync(db, payment, op.Operator!.DisplayName);
+        await tx.CommitAsync();
+        return result;
+    }
+
+    // QRIS: make a Pending payment and ask Midtrans for the QR code.
+    public async Task<Payment> StartQrisAsync(OperatorSession op, SaleRequest req)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var payment = await NewPaymentAsync(db, op, req, PaymentMethod.Qris);
+        db.Payments.Add(payment);
+        await db.SaveChangesAsync();
+
+        var now = time.GetUtcNow().UtcDateTime;
+        var orderId = $"WRN-{Fmt.ToJakarta(now):yyyyMMdd}-{payment.Id}";
+        payment.SetOrderId(orderId);
+        try
+        {
+            var qr = await midtrans.CreateQrisAsync(orderId, payment.Amount);
+            payment.SetQris(orderId, qr, now.AddMinutes(10));
+        }
+        catch
+        {
+            payment.MarkNotPaid(PaymentStatus.Failed);
+            await db.SaveChangesAsync();
+            throw;
+        }
+        await db.SaveChangesAsync();
+        return payment;
+    }
+
+    // Poll every 3 s while the QR is shown. Paid -> sale done (only once). Expired / cancelled -> no income.
+    public async Task<(PaymentStatus Status, SaleResult? Result)> CheckQrisAsync(int paymentId, string operatorName)
+    {
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            var p = await db.Payments.SingleAsync(x => x.Id == paymentId);
+            if (p.Status != PaymentStatus.Pending) return (p.Status, null);
+            if (time.GetUtcNow().UtcDateTime > p.ExpiresAtUtc?.AddMinutes(1))
+                return (await CloseNotPaidAsync(paymentId, PaymentStatus.Expired), null);
+        }
+
+        PaymentStatus status;
+        await using (var db = await dbFactory.CreateDbContextAsync())
+            status = await midtrans.GetStatusAsync((await db.Payments.SingleAsync(x => x.Id == paymentId)).OrderId!);
+
+        return status switch
+        {
+            PaymentStatus.Paid => (PaymentStatus.Paid, await FulfilPaidAsync(paymentId, operatorName)),
+            PaymentStatus.Pending => (PaymentStatus.Pending, null),
+            _ => (await CloseNotPaidAsync(paymentId, status), null)
+        };
+    }
+
+    // "Batalkan" or "Ganti ke Tunai": stop the QRIS. No income.
+    public async Task CancelQrisAsync(int paymentId)
+    {
+        string? orderId;
+        await using (var db = await dbFactory.CreateDbContextAsync())
+            orderId = (await db.Payments.SingleAsync(x => x.Id == paymentId)).OrderId;
+        try { if (orderId is not null && midtrans.IsConfigured) await midtrans.CancelAsync(orderId); }
+        catch (HttpRequestException) { /* offline: the QR expires by itself after 10 minutes */ }
+        await CloseNotPaidAsync(paymentId, PaymentStatus.Cancelled);
+    }
+
+#if DEBUG
+    // DEV ONLY (Debug build): pretend the QRIS was paid, to demo without Midtrans keys.
+    public Task<SaleResult> SimulateQrisPaidAsync(int paymentId, string operatorName) => FulfilPaidAsync(paymentId, operatorName);
+
+    // DEV ONLY: QRIS payment without calling Midtrans.
+    public async Task<Payment> StartFakeQrisAsync(OperatorSession op, SaleRequest req)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var payment = await NewPaymentAsync(db, op, req, PaymentMethod.Qris);
+        db.Payments.Add(payment);
+        await db.SaveChangesAsync();
+        payment.SetQris($"DEV-{payment.Id}", "DEV-QRIS-TIDAK-BISA-DIBAYAR", time.GetUtcNow().UtcDateTime.AddMinutes(10));
+        await db.SaveChangesAsync();
+        return payment;
+    }
+#endif
+
+    // "Cetak ulang": allowed, but counted and written to the audit log.
+    public async Task ReprintAsync(int ticketId, int operatorId)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var ticket = await db.GuestTickets.SingleAsync(t => t.Id == ticketId);
+        ticket.CountReprint();
+        db.AuditLogs.Add(new AuditLog(time.GetUtcNow().UtcDateTime, operatorId, AuditActions.TicketReprinted,
+            $"tiket {ticket.Code}, cetak ulang ke-{ticket.ReprintCount}"));
+        await db.SaveChangesAsync();
+    }
+
+    // List "Penjualan shift ini" with totals.
+    public async Task<ShiftSales> GetShiftSalesAsync(int shiftId)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var lines = await db.LedgerEntries.Where(l => l.ShiftId == shiftId)
+            .OrderByDescending(l => l.Id)
+            .Select(l => new SaleLine(l.AtUtc, l.Description, l.Source, l.Amount))
+            .ToListAsync();
+        return new ShiftSales(lines,
+            lines.Where(l => l.Source == LedgerSource.BillingCash).Sum(l => l.Amount),
+            lines.Where(l => l.Source == LedgerSource.BillingQris).Sum(l => l.Amount));
+    }
+
+    // ---- inside ----
+
+    private static void CheckGuestHours(int hours)
+    {
+        if (hours == PackagePricing.MemberOnlyHours)
+            throw new InvalidOperationException("Paket 100 jam khusus member (Alur 4).");
+        if (hours is < PackagePricing.MinHours or > PackagePricing.MaxHours)
+            throw new InvalidOperationException($"Pilih {PackagePricing.MinHours}–{PackagePricing.MaxHours} jam.");
+    }
+
+    // Checks the sale and makes a Pending payment with the price from the database.
+    private async Task<Payment> NewPaymentAsync(WarnetDbContext db, OperatorSession op, SaleRequest req, PaymentMethod method)
+    {
+        CheckGuestHours(req.Hours);
+        var shift = op.Shift ?? throw new InvalidOperationException("Buka shift dulu.");
+        if (op.Operator is null) throw new InvalidOperationException("Operator belum login.");
+        if (!await db.Shifts.AnyAsync(s => s.Id == shift.Id && s.ClosedAtUtc == null))
+            throw new InvalidOperationException("Shift sudah ditutup.");
+
+        if (req.Kind == SaleKind.StartSession)
+        {
+            var pc = await db.Pcs.SingleAsync(p => p.Id == req.PcId);
+            if (pc.PcClassId != req.PcClassId) throw new InvalidOperationException("Kelas paket tidak sama dengan kelas PC.");
+            if (await db.Sessions.AnyAsync(s => s.PcId == pc.Id && s.State != SessionState.Ended))
+                throw new InvalidOperationException($"PC {pc.Number:00} sedang dipakai.");
+        }
+        if (req.Kind == SaleKind.AddToSession)
+        {
+            var s = await db.Sessions.SingleAsync(x => x.Id == req.SessionId);
+            if (!s.IsRunning) throw new InvalidOperationException("Sesi sudah selesai.");
+            var pc = await db.Pcs.SingleAsync(p => p.Id == s.PcId);
+            if (pc.PcClassId != req.PcClassId) throw new InvalidOperationException("Kelas paket tidak sama dengan kelas PC.");
+        }
+
+        var prices = await db.Packages.Where(p => p.PcClassId == req.PcClassId && p.Active && !p.MemberOnly)
+            .ToDictionaryAsync(p => p.Hours, p => p.Price);
+        return new Payment(req.Kind, req.PcClassId, req.Hours, PackagePricing.PriceFor(prices, req.Hours), method,
+            op.Operator.Id, shift.Id, time.GetUtcNow().UtcDateTime, req.PcId, req.SessionId);
+    }
+
+    private async Task<SaleResult> FulfilPaidAsync(int paymentId, string operatorName)
+    {
+        using var _ = await writeLock.EnterAsync();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var payment = await db.Payments.SingleAsync(p => p.Id == paymentId);
+        var result = await FulfilAsync(db, payment, operatorName);
+        await tx.CommitAsync();
+        return result;
+    }
+
+    // Paid -> give the hours. Idempotent: a payment is completed only once.
+    private async Task<SaleResult> FulfilAsync(WarnetDbContext db, Payment payment, string operatorName)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        if (!payment.MarkPaid(now)) return new SaleResult(payment, null); // already done before
+
+        var cls = await db.PcClasses.SingleAsync(c => c.Id == payment.PcClassId);
+        var batch = HourBatch.Bought(payment.PcClassId, payment.Hours, now, payment.Id);
+        TicketDocument? ticketDoc = null;
+        string refType;
+        int refId;
+        string description;
+
+        switch (payment.Kind)
+        {
+            case SaleKind.GuestTicket:
+            {
+                var code = TicketCodes.NewCode(c => db.GuestTickets.Any(t => t.Code == c && t.ValidUntilUtc > now));
+                var pin = TicketCodes.NewPin();
+                var ticket = new GuestTicket(code, PinHasher.HashPassword(null!, pin), cls.Id, now, payment.OperatorId);
+                ticket.IncludeBatch(batch);
+                db.GuestTickets.Add(ticket);
+                await db.SaveChangesAsync();
+
+                batch.AssignToTicket(ticket.Id);
+                payment.SetTicketId(ticket.Id);
+                (refType, refId) = ("GuestTicket", ticket.Id);
+                description = $"Tiket {cls.Name} {PackageText(payment.Hours)}";
+                ticketDoc = new TicketDocument(code, pin, cls.Name, PackageText(payment.Hours), payment.Amount,
+                    ticket.ValidUntilUtc, operatorName, now);
+                break;
+            }
+            case SaleKind.StartSession:
+            {
+                var pc = await db.Pcs.SingleAsync(p => p.Id == payment.PcId);
+                if (await db.Sessions.AnyAsync(s => s.PcId == pc.Id && s.State != SessionState.Ended))
+                    throw new InvalidOperationException($"PC {pc.Number:00} sedang dipakai.");
+                var session = PcSession.StartByOperator(pc.Id, now);
+                db.Sessions.Add(session);
+                await db.SaveChangesAsync();
+
+                batch.AssignToSession(session.Id);
+                payment.SetSessionId(session.Id);
+                (refType, refId) = ("Session", session.Id);
+                description = $"Sesi tamu PC {pc.Number:00} {PackageText(payment.Hours)}";
+                db.AuditLogs.Add(new AuditLog(now, payment.OperatorId, AuditActions.SessionStarted, $"PC {pc.Number:00}"));
+                break;
+            }
+            default: // AddToSession
+            {
+                var session = await db.Sessions.SingleAsync(s => s.Id == payment.SessionId);
+                var pc = await db.Pcs.SingleAsync(p => p.Id == session.PcId);
+                if (session.TicketId is { } ticketId)
+                {
+                    batch.AssignToTicket(ticketId);
+                    (await db.GuestTickets.SingleAsync(t => t.Id == ticketId)).IncludeBatch(batch);
+                }
+                else batch.AssignToSession(session.Id);
+
+                db.HourBatches.Add(batch);
+                var batches = await BatchesOfAsync(db, session, pc.PcClassId);
+                session.HoursAdded([.. batches, batch], now);
+                (refType, refId) = ("Session", session.Id);
+                description = $"Tambah paket PC {pc.Number:00} {PackageText(payment.Hours)}";
+                break;
+            }
+        }
+
+        if (db.Entry(batch).State == EntityState.Detached) db.HourBatches.Add(batch);
+        db.LedgerEntries.Add(new LedgerEntry(now, payment, refType, refId, description));
+        db.AuditLogs.Add(new AuditLog(now, payment.OperatorId, AuditActions.Sale,
+            $"{description}, {payment.Method}, {payment.Amount}"));
+        await db.SaveChangesAsync();
+        return new SaleResult(payment, ticketDoc);
+    }
+
+    private async Task<PaymentStatus> CloseNotPaidAsync(int paymentId, PaymentStatus status)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var p = await db.Payments.SingleAsync(x => x.Id == paymentId);
+        if (p.Status != PaymentStatus.Pending) return p.Status;
+        p.MarkNotPaid(status);
+        db.AuditLogs.Add(new AuditLog(time.GetUtcNow().UtcDateTime, p.OperatorId, AuditActions.PaymentNotPaid,
+            $"{p.OrderId} {status}"));
+        await db.SaveChangesAsync();
+        return status;
+    }
+
+    // The batches a session can use: its own (operator-started) or its ticket's, of the PC's class.
+    internal static Task<List<HourBatch>> BatchesOfAsync(WarnetDbContext db, PcSession s, int pcClassId) =>
+        s.TicketId is { } ticketId
+            ? db.HourBatches.Where(b => b.TicketId == ticketId && b.PcClassId == pcClassId).ToListAsync()
+            : db.HourBatches.Where(b => b.SessionId == s.Id).ToListAsync();
+
+    // "6 Jam (5 Jam + 1 Jam)", or just "5 Jam".
+    public static string PackageText(int hours)
+    {
+        var parts = PackagePricing.Describe(hours);
+        return parts == $"{hours} Jam" ? parts : $"{hours} Jam ({parts})";
+    }
+}

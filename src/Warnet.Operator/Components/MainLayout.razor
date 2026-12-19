@@ -13,6 +13,7 @@
             <div class="logo small"><span class="c">C</span><span class="three">3</span><span class="net">NeT</span></div>
             <nav>
                 <NavLink class="menu" ActiveClass="active" href="dashboard">Dashboard PC</NavLink>
+                <NavLink class="menu" ActiveClass="active" href="penjualan">Penjualan</NavLink>
                 @foreach (var item in LaterMenu)
                 {
                     <div class="menu disabled" title="Dibuat di alur berikutnya">@item <span class="soon">segera</span></div>
@@ -41,7 +42,7 @@
 
 @code {
     private static readonly string[] LaterMenu =
-        ["Penjualan", "Pesanan Tunai", "POS F&B", "Stok", "Antrean", "Member", "Transaksi", "Laporan", "Data Awal", "Tutup Shift", "Pengaturan"];
+        ["Pesanan Tunai", "POS F&B", "Stok", "Antrean", "Member", "Transaksi", "Laporan", "Data Awal", "Tutup Shift", "Pengaturan"];
 
     protected override void OnInitialized()
     {

@@ -83,3 +83,85 @@ html, body {
 .exit-card { width: 420px; border-top: 4px solid var(--red); }
 .danger { color: var(--red); font-weight: 600; }
 .row { display: flex; gap: 12px; justify-content: flex-end; }
+
+/* ---------- Alur 2 ---------- */
+:root { --purple: #A855F7; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chips.small .chip { padding: 3px 10px; font-size: .8rem; }
+.chip { background: transparent; color: var(--silver); border: 1px solid var(--border); border-radius: 999px;
+        padding: 6px 14px; cursor: pointer; font-family: var(--font); font-size: .9rem; }
+.chip:hover:not([disabled]) { border-color: var(--blue); }
+.chip.on { background: rgba(30,144,255,.18); border-color: var(--blue); color: #fff; }
+.chip[disabled] { color: #4B5563; cursor: default; }
+.chip .count { color: var(--muted); margin-left: 4px; }
+.note-orange { color: #FF8A00; background: rgba(255,138,0,.1); border: 1px solid rgba(255,138,0,.4);
+               border-radius: 8px; padding: 8px 12px; font-size: .9rem; }
+
+/* class colours: Regular blue, Premium gold, VIP purple */
+.cls-regular { --cls: var(--blue); }
+.cls-premium { --cls: var(--gold); }
+.cls-vip { --cls: var(--purple); }
+.cls-badge { border: 1px solid var(--cls, var(--border)); color: var(--cls, var(--silver)); border-radius: 6px;
+             padding: 1px 8px; font-size: .75rem; }
+.chip.cls-regular.on, .chip.cls-premium.on, .chip.cls-vip.on { border-color: var(--cls); background: transparent; color: var(--cls); }
+
+/* Dashboard */
+.dash { display: flex; gap: 20px; height: 100%; }
+.dash-main { flex: 1; min-width: 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 16px; }
+.pc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; }
+.pc-card { background: var(--card); border: 1px solid var(--border); border-top: 3px solid var(--cls);
+           border-radius: 10px; padding: 12px; cursor: pointer; transition: border-color .15s; }
+.pc-card:hover, .pc-card.selected { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.pc-top { display: flex; justify-content: space-between; align-items: center; }
+.pc-num { font-weight: 700; color: #fff; font-size: 1.1rem; }
+.pc-status { margin-top: 6px; font-weight: 600; }
+.st-kosong .pc-status { color: var(--green); }
+.st-dipakai .pc-status { color: var(--blue); }
+.st-masatenggang .pc-status, .st-masatenggang .pc-time { color: var(--gold); }
+.st-masatenggang { animation: blink 1s infinite alternate; }
+@keyframes blink { from { box-shadow: 0 0 0 0 rgba(255,165,21,0); } to { box-shadow: 0 0 12px 0 rgba(255,165,21,.45); } }
+.pc-time { font-family: "Rajdhani","Segoe UI",sans-serif; font-weight: 700; font-size: 1.4rem; color: #fff; }
+.pc-time.big { font-size: 2.4rem; }
+.side-panel { width: 440px; flex-shrink: 0; background: var(--sidebar); border: 1px solid var(--border);
+              border-radius: 12px; padding: 20px; overflow-y: auto; max-height: calc(100vh - 112px); }
+.disabled-box { padding: 12px 14px; opacity: .55; }
+.pulse { animation: blink 1s infinite alternate; }
+
+/* Package picker */
+.pkg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.pkg { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px; cursor: pointer; }
+.pkg.on { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.pkg.disabled { opacity: .45; cursor: default; }
+.pkg-hours { color: #fff; font-weight: 700; }
+.pkg-price { color: var(--gold); font-weight: 700; }
+.pkg-note { color: var(--muted); font-size: .75rem; margin-top: 4px; }
+.stepper { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.stepper button { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border);
+                  background: transparent; color: #fff; font-size: 1.1rem; cursor: pointer; }
+.stepper span { min-width: 24px; text-align: center; font-weight: 700; color: #fff; font-size: 1.1rem; }
+.quote { background: rgba(30,144,255,.08); border: 1px solid rgba(30,144,255,.35); border-radius: 8px; padding: 10px 12px; }
+
+/* Payment + ticket dialogs */
+.pay-overlay { z-index: 1100; background: rgba(11,15,26,.8); }
+.pay-card { width: 460px; max-height: 92vh; overflow-y: auto; }
+.ticket-card { width: 480px; max-height: 92vh; overflow-y: auto; }
+.big-price { font-family: "Rajdhani","Segoe UI",sans-serif; font-size: 2.2rem; font-weight: 700; color: var(--gold); }
+.change { font-size: 1.2rem; color: var(--green); }
+.qr-box { background: #fff; border-radius: 12px; padding: 12px; display: flex; justify-content: center; }
+.qr-box img { width: 260px; height: 260px; }
+.ticket-big { display: flex; gap: 24px; }
+.ticket-big > div { display: flex; flex-direction: column; }
+.ticket-big b { font-family: "Rajdhani","Consolas",monospace; font-size: 2.2rem; color: #fff; letter-spacing: 4px; }
+.receipt { background: #F5F5F0; color: #111; font-family: Consolas, "Courier New", monospace; font-size: 12px;
+           padding: 12px; border-radius: 4px; width: fit-content; margin: 0 auto; line-height: 1.35; }
+
+/* Penjualan */
+.sell { display: flex; gap: 20px; align-items: flex-start; }
+.sell-main { flex: 1; min-width: 0; }
+.sell-list { width: 420px; flex-shrink: 0; }
+.totals { display: flex; gap: 24px; }
+.totals b { color: #fff; }
+table.sales { width: 100%; border-collapse: collapse; font-size: .9rem; }
+table.sales td { padding: 6px 4px; border-bottom: 1px solid var(--border); }
+table.sales td.num { text-align: right; color: #fff; }

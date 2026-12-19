@@ -14,8 +14,16 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
     public DbSet<Operator> Operators => Set<Operator>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<PcClass> PcClasses => Set<PcClass>();
+    public DbSet<Pc> Pcs => Set<Pc>();
+    public DbSet<Package> Packages => Set<Package>();
+    public DbSet<GuestTicket> GuestTickets => Set<GuestTicket>();
+    public DbSet<HourBatch> HourBatches => Set<HourBatch>();
+    public DbSet<PcSession> Sessions => Set<PcSession>();
+    public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
 
-    // Every context gets the guard that keeps AuditLog append-only.
+    // Every context gets the guard that keeps AuditLog and LedgerEntry append-only.
     protected override void OnConfiguring(DbContextOptionsBuilder b) => b.AddInterceptors(AppendOnlyGuard.Instance);
 
     protected override void OnModelCreating(ModelBuilder m)
@@ -39,6 +47,34 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             e.HasIndex(x => x.AtUtc);
         });
 
+        m.Entity<PcClass>(e => e.Property(x => x.Name).HasMaxLength(30));
+        m.Entity<Pc>(e =>
+        {
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasOne<PcClass>().WithMany().HasForeignKey(x => x.PcClassId);
+        });
+        m.Entity<Package>(e => e.HasOne<PcClass>().WithMany().HasForeignKey(x => x.PcClassId));
+        m.Entity<GuestTicket>(e =>
+        {
+            e.HasIndex(x => x.Code);
+            e.Property(x => x.Code).HasMaxLength(6);
+        });
+        m.Entity<HourBatch>(e =>
+        {
+            e.HasIndex(x => x.TicketId);
+            e.HasIndex(x => x.SessionId);
+            e.HasIndex(x => x.ExpiresAtUtc);
+        });
+        m.Entity<PcSession>(e => e.HasIndex(x => new { x.PcId, x.State }));
+        m.Entity<Payment>(e =>
+        {
+            e.HasIndex(x => x.OrderId).IsUnique();
+            e.HasIndex(x => x.ShiftId);
+        });
+        m.Entity<LedgerEntry>(e => e.HasIndex(x => x.ShiftId));
+
+        SeedC3NetData(m);
+
         // SQLite loses "this is UTC" when it reads a date back. Mark all dates as UTC again.
         foreach (var p in m.Model.GetEntityTypes().SelectMany(t => t.GetProperties()))
         {
@@ -49,6 +85,29 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
                 p.SetValueConverter(new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTime?, DateTime?>(
                     v => v, v => v == null ? null : DateTime.SpecifyKind(v.Value, DateTimeKind.Utc)));
         }
+    }
+
+    // Default C3NeT data, added once by the migration: 3 classes, 24 PCs, 12 packages.
+    // PC 1-14 Regular, 15-20 Premium, 21-24 VIP. Prices can be changed later in Settings.
+    private static void SeedC3NetData(ModelBuilder m)
+    {
+        m.Entity<PcClass>().HasData(
+            new { Id = 1, Name = "Regular", Kind = SeatClass.Regular },
+            new { Id = 2, Name = "Premium", Kind = SeatClass.Premium },
+            new { Id = 3, Name = "VIP", Kind = SeatClass.Vip });
+
+        m.Entity<Pc>().HasData(Enumerable.Range(1, 24).Select(n =>
+            (object)new { Id = n, Number = n, PcClassId = n <= 14 ? 1 : n <= 20 ? 2 : 3 }).ToArray());
+
+        m.Entity<Package>().HasData(PackagePricing.DefaultPrices.Select((p, i) => (object)new
+        {
+            Id = i + 1,
+            PcClassId = (int)p.Class + 1,
+            p.Hours,
+            p.Price,
+            MemberOnly = p.Hours == PackagePricing.MemberOnlyHours,
+            Active = true
+        }).ToArray());
     }
 
     // Make the options for a SQLite file. Creates the folder if missing.

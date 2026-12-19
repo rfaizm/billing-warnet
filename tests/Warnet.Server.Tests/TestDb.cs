@@ -1,3 +1,6 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,16 +11,24 @@ using Warnet.Server;
 
 namespace Warnet.Server.Tests;
 
-// A fresh SQLite database in memory for each test, with Budi and Andi (password 1234).
+// A fresh SQLite database in memory for each test, with Budi and Andi (password 1234),
+// 24 PCs and the C3NeT packages. Midtrans is faked (no internet).
 public sealed class TestDb : IDisposable
 {
+    public const string FakeServerKey = "SB-test-key";
+
     private readonly SqliteConnection _conn = new("Data Source=:memory:");
     private readonly ServiceProvider _sp;
 
-    public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.Zero));
+    public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 12, 21, 3, 0, 0, TimeSpan.Zero)); // 10:00 WIB
+    public FakeMidtrans Midtrans { get; } = new();
     public IDbContextFactory<WarnetDbContext> Factory { get; }
     public OperatorService Operators { get; }
     public ShiftService Shifts { get; }
+    public SaleService Sales { get; }
+    public DashboardService Dashboard { get; }
+    public OpenPayments OpenPayments { get; } = new();
+    public SessionTicker Ticker { get; }
 
     public TestDb()
     {
@@ -28,6 +39,10 @@ public sealed class TestDb : IDisposable
         DevSeed.AddDemoOperators(Factory);
         Operators = new OperatorService(Factory, Time);
         Shifts = new ShiftService(Factory, Time);
+        var writeLock = new WriteLock();
+        Sales = new SaleService(Factory, Time, new MidtransClient(new HttpClient(Midtrans), new MidtransOptions(FakeServerKey)), writeLock);
+        Dashboard = new DashboardService(Factory, Time);
+        Ticker = new SessionTicker(Factory, Time, OpenPayments, writeLock);
     }
 
     public WarnetDbContext Db() => Factory.CreateDbContext();
@@ -38,9 +53,45 @@ public sealed class TestDb : IDisposable
         return db.Operators.Single(o => o.Username == username).Id;
     }
 
+    // Budi logged in with an open shift (Rp100.000 opening cash).
+    public async Task<OperatorSession> BudiOnShiftAsync()
+    {
+        var session = new OperatorSession(Time);
+        var op = (await Operators.LoginAsync("budi", "1234"))!;
+        var shift = (await Shifts.OpenAsync(op.Id, 100_000, zeroConfirmed: false)).Shift!;
+        session.SignIn(op, shift);
+        return session;
+    }
+
     public void Dispose()
     {
         _sp.Dispose();
         _conn.Dispose();
+    }
+}
+
+// Pretends to be Midtrans. Status answers can be set by the test.
+public sealed class FakeMidtrans : HttpMessageHandler
+{
+    public string TransactionStatus { get; set; } = "pending";
+    public bool BadSignature { get; set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var path = request.RequestUri!.AbsolutePath;
+        string json;
+        if (path.EndsWith("/charge"))
+            json = """{"status_code":"201","qr_string":"00020101021226FAKEQR","transaction_status":"pending"}""";
+        else if (path.EndsWith("/status"))
+        {
+            var orderId = path.Split('/')[2];
+            const string code = "200", gross = "79000.00";
+            var sig = Convert.ToHexStringLower(SHA512.HashData(Encoding.UTF8.GetBytes(orderId + code + gross + TestDb.FakeServerKey)));
+            if (BadSignature) sig = "bad";
+            json = $$"""{"status_code":"{{code}}","order_id":"{{orderId}}","gross_amount":"{{gross}}","transaction_status":"{{TransactionStatus}}","signature_key":"{{sig}}"}""";
+        }
+        else json = """{"status_code":"200","transaction_status":"cancel"}""";
+
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
     }
 }
