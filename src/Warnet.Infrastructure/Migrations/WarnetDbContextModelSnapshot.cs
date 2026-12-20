@@ -74,6 +74,9 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<DateTime>("ValidUntilUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("VoidedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Code");
@@ -96,7 +99,13 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<int>("MinutesBalance")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("MinutesExpired")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("MinutesInitial")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MinutesVoided")
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("PaymentId")
@@ -159,6 +168,9 @@ namespace Warnet.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("RelatedEntryId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("ShiftId")
                         .HasColumnType("INTEGER");
 
@@ -170,6 +182,36 @@ namespace Warnet.Infrastructure.Migrations
                     b.HasIndex("ShiftId");
 
                     b.ToTable("LedgerEntries");
+                });
+
+            modelBuilder.Entity("Warnet.Core.LedgerVoid", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("LedgerEntryId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("OperatorId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LedgerEntryId")
+                        .IsUnique();
+
+                    b.ToTable("LedgerVoids");
                 });
 
             modelBuilder.Entity("Warnet.Core.Member", b =>
@@ -789,6 +831,9 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("CloseNote")
+                        .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("ClosedAtUtc")
                         .HasColumnType("TEXT");

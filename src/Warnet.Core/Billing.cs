@@ -11,6 +11,7 @@ public sealed class GuestTicket
     public DateTime ValidUntilUtc { get; private set; } // = latest expiry of its hour batches
     public int OperatorId { get; private set; }
     public int ReprintCount { get; private set; }
+    public DateTime? VoidedAtUtc { get; private set; } // cashier cancelled the sale: the ticket cannot be used
 
     private GuestTicket() { } // for EF Core
 
@@ -31,6 +32,7 @@ public sealed class GuestTicket
     }
 
     public void CountReprint() => ReprintCount++;
+    public void Void(DateTime nowUtc) => VoidedAtUtc = nowUtc;
 }
 
 public enum BatchSource { Purchase, DevSeed }
@@ -46,6 +48,8 @@ public sealed class HourBatch
     public int PcClassId { get; private set; }
     public int MinutesInitial { get; private set; }
     public int MinutesBalance { get; private set; }
+    public int MinutesExpired { get; private set; }   // lost because validity ended ("hangus")
+    public int MinutesVoided { get; private set; }    // removed because the sale was cancelled
     public DateTime PurchasedAtUtc { get; private set; }
     public DateTime ExpiresAtUtc { get; private set; }
     public BatchSource Source { get; private set; }
@@ -96,12 +100,23 @@ public sealed class HourBatch
     // Leftover minutes are gone (e.g. operator-started session ended).
     public void Clear() => MinutesBalance = 0;
 
+    // Not used at all yet (a few seconds of the first minute are allowed): the sale can be cancelled.
+    public bool Untouched => MinutesBalance == MinutesInitial && MinutesExpired == 0 && MinutesVoided == 0;
+
+    // The sale was cancelled: these hours are removed.
+    public void VoidHours()
+    {
+        MinutesVoided += MinutesBalance;
+        MinutesBalance = 0;
+    }
+
     // Validity is over but minutes are left: they are lost ("hangus"), not income. Returns the minutes lost.
     public int ExpireIfDue(DateTime nowUtc)
     {
         if (MinutesBalance <= 0 || ExpiresAtUtc > nowUtc) return 0;
         var lost = MinutesBalance;
         MinutesBalance = 0;
+        MinutesExpired += lost;
         return lost;
     }
 }

@@ -25,6 +25,7 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
     public DbSet<PendingOrder> PendingOrders => Set<PendingOrder>();
     public DbSet<Member> Members => Set<Member>();
     public DbSet<Setting> Settings => Set<Setting>();
+    public DbSet<LedgerVoid> LedgerVoids => Set<LedgerVoid>();
 
     // Every context gets the guard that keeps AuditLog and LedgerEntry append-only.
     protected override void OnConfiguring(DbContextOptionsBuilder b) => b.AddInterceptors(AppendOnlyGuard.Instance);
@@ -92,6 +93,7 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             e.HasIndex(x => x.ShiftId);
         });
         m.Entity<LedgerEntry>(e => e.HasIndex(x => x.ShiftId));
+        m.Entity<LedgerVoid>(e => e.HasIndex(x => x.LedgerEntryId).IsUnique()); // a line can be cancelled only once
         m.Entity<PendingOrder>(e =>
         {
             e.HasIndex(x => new { x.Status, x.Code });

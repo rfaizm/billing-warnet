@@ -62,6 +62,7 @@ public sealed class AgentService(
         }
         lock (_tries) _tries.Remove(pcId);
 
+        if (ticket.VoidedAtUtc is not null) return Fail("Tiket ini sudah dibatalkan kasir.");
         if (ticket.ValidUntilUtc <= nowUtc)
             return Fail($"Tiket sudah hangus (berlaku s/d {Fmt.Short(ticket.ValidUntilUtc)}).");
 

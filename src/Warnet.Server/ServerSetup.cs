@@ -34,6 +34,12 @@ public static class ServerSetup
         services.AddSingleton<HeartbeatMonitor>();
         services.AddSingleton<OrderService>();
         services.AddSingleton<MemberService>();
+
+        // Alur 5: cash book, shift close, owner PIN.
+        services.AddSingleton<OwnerPinService>();
+        services.AddSingleton<OwnerGate>();
+        services.AddSingleton<TransactionService>();
+        services.AddSingleton<ShiftCloseService>();
         services.AddSingleton<AgentService>();
         services.AddSingleton<AgentNotifier>();
         services.AddSignalR();
@@ -59,6 +65,7 @@ public static class ServerSetup
         DevSeed.AddDemoOperators(factory);
 #if DEBUG
         MemberService.AddDemoMembers(factory, DateTime.UtcNow); // dev data only (Debug build)
+        OwnerPinService.AddDevPin(factory);                       // dev owner PIN 123456 (Debug build only)
 #endif
     }
 }

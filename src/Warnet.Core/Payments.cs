@@ -104,7 +104,8 @@ public sealed class Payment
     }
 }
 
-public enum LedgerSource { BillingCash, BillingQris }
+// CashRefund = "Uang kembali" after a QRIS line was cancelled: cash OUT of the drawer, not income.
+public enum LedgerSource { BillingCash, BillingQris, FnbCash, FnbQris, CashRefund }
 
 // One line of income in the cash book. Never changed or deleted (Infrastructure blocks it).
 public sealed class LedgerEntry
@@ -119,8 +120,30 @@ public sealed class LedgerEntry
     public string RefType { get; private set; } = "";  // "GuestTicket" or "Session"
     public int RefId { get; private set; }
     public string Description { get; private set; } = ""; // e.g. "Tiket Regular 6 Jam (5 Jam + 1 Jam)"
+    public long? RelatedEntryId { get; private set; }     // CashRefund: the cancelled QRIS line
+
+    // Number shown on screens and reports: "T013".
+    public string DisplayNo => $"T{Id:000}";
+    public bool IsRefund => Source == LedgerSource.CashRefund;
+    public bool IsCash => Source is LedgerSource.BillingCash or LedgerSource.FnbCash;
+    public bool IsBilling => Source is LedgerSource.BillingCash or LedgerSource.BillingQris;
 
     private LedgerEntry() { } // for EF Core
+
+    // "Uang kembali": a cancelled QRIS line was paid back in cash. Reduces expected cash, NOT income.
+    public static LedgerEntry Refund(LedgerEntry qrisLine, int operatorId, int shiftId, DateTime nowUtc) => new()
+    {
+        AtUtc = nowUtc,
+        Source = LedgerSource.CashRefund,
+        Amount = qrisLine.Amount,
+        PaymentId = qrisLine.PaymentId,
+        OperatorId = operatorId,
+        ShiftId = shiftId,
+        RefType = qrisLine.RefType,
+        RefId = qrisLine.RefId,
+        RelatedEntryId = qrisLine.Id,
+        Description = $"Uang kembali {qrisLine.DisplayNo} (batal QRIS)"
+    };
 
     public LedgerEntry(DateTime atUtc, Payment payment, string refType, int refId, string description)
     {
@@ -133,6 +156,46 @@ public sealed class LedgerEntry
         RefType = refType;
         RefId = refId;
         Description = description;
+    }
+}
+
+
+// A cancelled ("dibatalkan") ledger line. The line itself is never changed; this row says it was voided.
+public sealed class LedgerVoid
+{
+    public long Id { get; private set; }
+    public long LedgerEntryId { get; private set; }
+    public DateTime AtUtc { get; private set; }
+    public int OperatorId { get; private set; }
+    public string Reason { get; private set; } = "";
+    public string? Note { get; private set; }
+
+    private LedgerVoid() { } // for EF Core
+
+    public LedgerVoid(long ledgerEntryId, DateTime atUtc, int operatorId, string reason, string? note)
+    {
+        LedgerEntryId = ledgerEntryId;
+        AtUtc = atUtc;
+        OperatorId = operatorId;
+        Reason = reason;
+        Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+    }
+}
+
+public static class VoidReasons
+{
+    public const string WrongPackage = "Salah pilih paket";
+    public const string WrongClass = "Salah kelas PC";
+    public const string CustomerCancelled = "Pelanggan batal";
+    public const string Other = "Lainnya";
+    public static readonly string[] All = [WrongPackage, WrongClass, CustomerCancelled, Other];
+
+    // null = OK. "Lainnya" needs a note of at least 3 letters.
+    public static string? Error(string? reason, string? note)
+    {
+        if (reason is null || !All.Contains(reason)) return "Pilih alasan pembatalan.";
+        if (reason == Other && (note ?? "").Trim().Length < 3) return "Tulis catatan (minimal 3 huruf).";
+        return null;
     }
 }
 

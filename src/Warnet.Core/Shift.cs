@@ -1,4 +1,4 @@
-namespace Warnet.Core;
+﻿namespace Warnet.Core;
 
 // One work shift of one operator: from "Buka Shift" to "Tutup Shift".
 public sealed class Shift
@@ -15,6 +15,7 @@ public sealed class Shift
     public long? ExpectedCash { get; private set; }   // money that should be in the drawer
     public long? Difference { get; private set; }     // counted - expected (minus = KURANG)
     public int FailedPinAttempts { get; private set; }
+    public string? CloseNote { get; private set; }    // required when counted <> expected
 
     public bool IsOpen => ClosedAtUtc is null;
     public bool HasPinWarning => FailedPinAttempts >= PinWarningLimit;
@@ -45,7 +46,7 @@ public sealed class Shift
 
     // Close the shift with the counted money. Saves the difference.
     // (The "Tutup Shift" screen comes in Alur 5.)
-    public void Close(long countedCash, long expectedCash, DateTime nowUtc)
+    public void Close(long countedCash, long expectedCash, DateTime nowUtc, string? note = null)
     {
         if (!IsOpen) throw new InvalidOperationException("Shift is already closed.");
         if (countedCash < 0)
@@ -54,6 +55,7 @@ public sealed class Shift
         CountedCash = countedCash;
         ExpectedCash = expectedCash;
         Difference = countedCash - expectedCash;
+        CloseNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         ClosedAtUtc = nowUtc;
     }
 }

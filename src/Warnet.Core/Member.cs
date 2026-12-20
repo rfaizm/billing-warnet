@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace Warnet.Core;
 
@@ -67,6 +67,7 @@ public static class MemberRules
 public sealed class Setting
 {
     public const string MemberFeatureEnabled = "MemberFeatureEnabled";
+    public const string OwnerPinHash = "OwnerPinHash";   // 6-digit owner PIN, hash only
 
     public string Key { get; private set; } = "";
     public string Value { get; private set; } = "";

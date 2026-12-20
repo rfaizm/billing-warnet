@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Warnet.Core;
 
@@ -27,7 +27,7 @@ public sealed class AppendOnlyGuard : SaveChangesInterceptor
     {
         if (db is null) return;
         var bad = db.ChangeTracker.Entries()
-            .Any(x => x.Entity is AuditLog or LedgerEntry && x.State is EntityState.Modified or EntityState.Deleted);
-        if (bad) throw new InvalidOperationException("AuditLog and LedgerEntry are append-only: rows cannot be changed or deleted.");
+            .Any(x => x.Entity is AuditLog or LedgerEntry or LedgerVoid && x.State is EntityState.Modified or EntityState.Deleted);
+        if (bad) throw new InvalidOperationException("AuditLog, LedgerEntry and LedgerVoid are append-only: rows cannot be changed or deleted.");
     }
 }

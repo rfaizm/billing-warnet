@@ -52,4 +52,8 @@ public static class AuditActions
     public const string MemberPasswordReset = "MemberPasswordReset";
     public const string BatchExpired = "BatchExpired";
     public const string SettingChanged = "SettingChanged";
+    public const string OwnerPinOk = "OwnerPinOk";
+    public const string OwnerPinFailed = "OwnerPinFailed";
+    public const string LedgerVoided = "LedgerVoided";
+    public const string ShiftClosed = "ShiftClosed";
 }
