@@ -1,9 +1,10 @@
-@page "/member"
+﻿@page "/member"
 @implements IDisposable
 @inject MemberService Members
 @inject OperatorSession Session
 @inject SessionTicker Ticker
 @inject ISnackbar Snackbar
+@inject OwnerGate Gate
 
 @* Members: balances per class, nearest expiry, who is playing. Reset password, sell a package, new member. *@
 <div class="card stack">
@@ -13,7 +14,7 @@
             <div class="muted">@_rows.Count member</div>
         </div>
         <div class="row" style="align-items:center">
-            <MudSwitch T="bool" Value="_featureOn" ValueChanged="SetFeatureAsync" Color="Color.Primary" Label="@(_featureOn ? "Fitur member ON" : "Fitur member OFF")" />
+            <MudSwitch T="bool" Value="_featureOn" ValueChanged="AskFeatureAsync" Color="Color.Primary" Label="@(_featureOn ? "Fitur member ON" : "Fitur member OFF")" />
             <MudTextField @bind-Value="_search" Placeholder="Cari username" Variant="Variant.Outlined" Immediate="true" Margin="Margin.Dense"
                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" TextChanged="LoadAsync" Style="width:220px" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd"
@@ -80,6 +81,19 @@
     </table>
 </div>
 
+@if (_pendingFeature is not null)
+{
+    @* The "Fitur member" switch is owner-only. *@
+    <div class="overlay pay-overlay">
+        <div class="pay-card" style="width:440px">
+            <OwnerGateBox Area="@FeatureArea" What="Saklar fitur member" OnOpened="ApplyPendingFeatureAsync" />
+            <div class="row" style="justify-content:flex-end;margin-top:8px">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _pendingFeature = null">Batal</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
 @if (_boxFor is { } box)
 {
     <div class="overlay pay-overlay">
@@ -135,6 +149,23 @@
         var temp = await Members.ResetPasswordAsync(Session, m.Id);
         _reset = (m.Username, temp);
         await LoadAsync(_search);
+    }
+
+    private const string FeatureArea = "fitur-member";
+    private bool? _pendingFeature;
+
+    // Owner PIN first (unless owner mode for this page is still open).
+    private async Task AskFeatureAsync(bool on)
+    {
+        if (Gate.IsOpen(FeatureArea)) await SetFeatureAsync(on);
+        else _pendingFeature = on;
+    }
+
+    private async Task ApplyPendingFeatureAsync()
+    {
+        var on = _pendingFeature!.Value;
+        _pendingFeature = null;
+        await SetFeatureAsync(on);
     }
 
     private async Task SetFeatureAsync(bool on)

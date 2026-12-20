@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Warnet.Core;
 
 namespace Warnet.Infrastructure;
@@ -12,6 +12,9 @@ public sealed record TicketDocument(
 public interface ITicketPrinter
 {
     Task PrintAsync(TicketDocument doc, int paperMm, CancellationToken ct = default);
+
+    // Any ready-made text lines (e.g. the shift report).
+    Task PrintLinesAsync(IReadOnlyList<string> lines, CancellationToken ct = default);
 }
 
 // The text lines of a ticket. 58 mm paper = 32 characters per line, 80 mm = 48.
@@ -84,6 +87,12 @@ public sealed class PreviewPrinter : ITicketPrinter
     public Task PrintAsync(TicketDocument doc, int paperMm, CancellationToken ct = default)
     {
         LastLines = TicketLayout.Lines(doc, paperMm);
+        return Task.CompletedTask;
+    }
+
+    public Task PrintLinesAsync(IReadOnlyList<string> lines, CancellationToken ct = default)
+    {
+        LastLines = lines;
         return Task.CompletedTask;
     }
 }

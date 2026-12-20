@@ -1,0 +1,41 @@
+@inject OwnerPinService OwnerPin
+@inject OwnerGate Gate
+@inject OperatorSession Session
+
+@* "KHUSUS OWNER": the owner types the 6-digit PIN to open this one page (5 minutes). *@
+<div class="owner-gate card stack">
+    <div class="title" style="font-size:1.3rem;margin:0">KHUSUS OWNER</div>
+    <div class="muted">@What hanya untuk owner. Masukkan PIN owner 6 angka.</div>
+    <EditForm Model="this" OnSubmit="OpenAsync">
+        <MudTextField @bind-Value="_pin" Label="PIN owner" InputType="InputType.Password" Variant="Variant.Outlined"
+                      Immediate="true" MaxLength="6" AutoFocus="true" Style="max-width:220px" />
+        @if (_error is not null)
+        {
+            <div class="error">@_error</div>
+        }
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" Disabled="_busy">BUKA</MudButton>
+    </EditForm>
+    <div class="muted small-note">Terbuka 5 menit, atau sampai pindah menu / kunci layar.</div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Area { get; set; } = "";
+    [Parameter, EditorRequired] public string What { get; set; } = "";
+    [Parameter] public EventCallback OnOpened { get; set; }
+
+    private string _pin = "";
+    private string? _error;
+    private bool _busy;
+
+    private async Task OpenAsync()
+    {
+        _busy = true;
+        var ok = await OwnerPin.VerifyAsync(Session, _pin, $"buka {What}");
+        _pin = "";
+        _busy = false;
+        if (!ok) { _error = "PIN owner salah."; return; }
+        _error = null;
+        Gate.Open(Area);
+        await OnOpened.InvokeAsync();
+    }
+}

@@ -1,0 +1,31 @@
+@page "/data-awal"
+@page "/pengaturan"
+@implements IDisposable
+@inject NavigationManager Nav
+@inject OwnerGate Gate
+
+@* Owner-only pages that come later. The owner PIN gate already works. *@
+@if (!Gate.IsOpen(Area))
+{
+    <OwnerGateBox Area="@Area" What="@Name" OnOpened="StateHasChanged" />
+}
+else
+{
+    <div class="card stack">
+        <div class="title" style="font-size:1.4rem">@Name.ToUpperInvariant()</div>
+        <p class="muted">@Later</p>
+    </div>
+}
+
+@code {
+    private bool IsDataAwal => Nav.ToBaseRelativePath(Nav.Uri).StartsWith("data-awal");
+    private string Area => IsDataAwal ? "data-awal" : "pengaturan";
+    private string Name => IsDataAwal ? "Data Awal" : "Pengaturan";
+    private string Later => IsDataAwal
+        ? "Pindahan paket lama + pemasukan lama per bulan dibuat di Alur 12."
+        : "Harga & paket, PC & kelas, operator, printer, backup, PIN owner dibuat di alur berikutnya.";
+
+    protected override void OnInitialized() => Gate.Changed += Redraw;
+    private void Redraw() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Gate.Changed -= Redraw;
+}

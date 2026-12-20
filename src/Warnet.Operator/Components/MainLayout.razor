@@ -7,6 +7,7 @@
 @inject OrderService Orders
 @inject SessionTicker Ticker
 @inject MemberService Members
+@inject OwnerGate Gate
 
 @* Layout after login: sidebar on the left, top bar, page in the middle. *@
 @if (Session.Operator is { } op && Session.Shift is { } shift)
@@ -24,6 +25,11 @@
                 {
                     <NavLink class="menu" ActiveClass="active" href="member">Member</NavLink>
                 }
+                <NavLink class="menu" ActiveClass="active" href="transaksi">Transaksi</NavLink>
+                <NavLink class="menu" ActiveClass="active" href="tutup-shift">Tutup Shift</NavLink>
+                <NavLink class="menu" ActiveClass="active" href="laporan">Laporan</NavLink>
+                <NavLink class="menu" ActiveClass="active" href="data-awal">Data Awal</NavLink>
+                <NavLink class="menu" ActiveClass="active" href="pengaturan">Pengaturan</NavLink>
                 @foreach (var item in LaterMenu)
                 {
                     <div class="menu disabled" title="Dibuat di alur berikutnya">@item <span class="soon">segera</span></div>
@@ -44,6 +50,10 @@
             <header class="topbar">
                 <div class="page-title">Billing Warnet C3NeT</div>
                 <div class="row" style="align-items:center">
+                    @if (Gate.OpenArea is not null)
+                    {
+                        <span class="owner-chip">Mode owner · @Gate.Remaining.ToString(@"mm\:ss") · <a @onclick="Gate.Lock">Kunci</a></span>
+                    }
                     <div class="muted">Operator: <b>@op.DisplayName</b> · Shift sejak @Fmt.DateAndTime(shift.OpenedAtUtc)</div>
                     <a class="bell @(_openOrders > 0 ? "on" : "")" href="pesanan" title="Pesanan tunai dari PC">🔔 <b>@_openOrders</b></a>
                 </div>
@@ -54,30 +64,52 @@
 }
 
 @code {
-    private static readonly string[] LaterMenu =
-        ["POS F&B", "Stok", "Antrean", "Transaksi", "Laporan", "Data Awal", "Tutup Shift", "Pengaturan"];
+    private static readonly string[] LaterMenu = ["POS F&B", "Stok", "Antrean"];
+
+    // Owner area -> its page. Going to any other page locks owner mode again.
+    private static readonly Dictionary<string, string> AreaPage = new()
+    {
+        ["laporan"] = "laporan", ["data-awal"] = "data-awal", ["pengaturan"] = "pengaturan",
+        ["transaksi-hari-ini"] = "transaksi", ["fitur-member"] = "member"
+    };
 
     private int _openOrders; // cash orders waiting at the counter
     private bool _memberFeature = true;
+    private string? _gateWasOpen;
 
     protected override async Task OnInitializedAsync()
     {
-        Session.Changed += Redraw;
-        Ticker.Ticked += CountOrders;
+        Session.Changed += OnSessionChanged;
+        Ticker.Ticked += OnTick;
+        Gate.Changed += Redraw;
+        Nav.LocationChanged += OnLocationChanged;
         GuardRoute();
         _openOrders = await Orders.CountOpenAsync();
         _memberFeature = await Members.FeatureOnAsync();
     }
 
-    private void CountOrders() => InvokeAsync(async () =>
+    private void OnTick() => InvokeAsync(async () =>
     {
-        var n = await Orders.CountOpenAsync();
-        var feature = await Members.FeatureOnAsync();
-        if (n == _openOrders && feature == _memberFeature) return;
-        _openOrders = n;
-        _memberFeature = feature;
+        _openOrders = await Orders.CountOpenAsync();
+        _memberFeature = await Members.FeatureOnAsync();
+        // The 5 minutes ran out: tell the page (it shows the PIN box again).
+        if (_gateWasOpen is not null && Gate.OpenArea is null) Gate.Lock();
+        _gateWasOpen = Gate.OpenArea;
         StateHasChanged();
     });
+
+    // Kunci layar (button or idle) and logout also lock owner mode.
+    private void OnSessionChanged()
+    {
+        if (Session.IsLocked || Session.Operator is null) Gate.Lock();
+        Redraw();
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        if (Gate.OpenArea is { } area && Nav.ToBaseRelativePath(e.Location).Split('?')[0] != AreaPage.GetValueOrDefault(area))
+            Gate.Lock();
+    }
 
     // Not logged in -> login page. Logged in without shift -> buka shift.
     private void GuardRoute()
@@ -92,7 +124,9 @@
 
     public void Dispose()
     {
-        Session.Changed -= Redraw;
-        Ticker.Ticked -= CountOrders;
+        Session.Changed -= OnSessionChanged;
+        Ticker.Ticked -= OnTick;
+        Gate.Changed -= Redraw;
+        Nav.LocationChanged -= OnLocationChanged;
     }
 }

@@ -41,10 +41,7 @@
         <div class="title" style="font-size:1.2rem">Penjualan shift ini</div>
         @if (_sales is { } s)
         {
-            <div class="totals">
-                <div>Tunai <b>@Fmt.Rp(s.CashTotal)</b></div>
-                <div>QRIS <b>@Fmt.Rp(s.QrisTotal)</b></div>
-            </div>
+            <div class="muted">@s.Lines.Count transaksi. Untuk membatalkan, buka menu Transaksi.</div>
             @if (s.Lines.Count == 0)
             {
                 <div class="muted">Belum ada penjualan.</div>

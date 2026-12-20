@@ -269,3 +269,18 @@ td.actions .mud-button-root { margin-left: 6px; }
                 border-radius: 8px; background: rgba(34,197,94,.12); border: 1px solid var(--green); color: #fff; }
 .temp-pass { font-family: Consolas, monospace; font-size: 1.3rem; letter-spacing: 3px; color: var(--green); }
 table.members td { vertical-align: top; }
+
+/* Alur 5: transactions, shift close, owner mode */
+.owner-gate { max-width: 460px; border-top: 4px solid var(--gold); }
+.owner-chip { color: #0B0F1A; background: var(--gold); border-radius: 999px; padding: 3px 12px; font-size: .85rem; font-weight: 600; }
+.owner-chip a { color: #0B0F1A; text-decoration: underline; cursor: pointer; }
+table.tx tr.voided .desc, table.tx tr.voided td.num { text-decoration: line-through; opacity: .6; }
+.void-line { color: var(--red); font-size: .8rem; }
+.tag-red { font-size: .7rem; border-radius: 6px; padding: 1px 6px; margin-left: 6px; border: 1px solid var(--red); color: var(--red); }
+td.num.neg { color: var(--red); }
+.refused { color: #fff; background: rgba(239,68,68,.15); border: 1px solid var(--red); border-radius: 8px; padding: 10px 12px; }
+ul.effects { margin: 0; padding-left: 18px; color: var(--silver); }
+.diff { font-size: 1.4rem; font-weight: 700; text-align: right; }
+.diff.ok { color: var(--green); }
+.diff.short { color: var(--red); }
+.diff.over { color: var(--gold); }

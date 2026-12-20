@@ -1,0 +1,182 @@
+﻿@page "/transaksi"
+@implements IDisposable
+@inject TransactionService Tx
+@inject OperatorSession Session
+@inject OwnerGate Gate
+@inject ISnackbar Snackbar
+
+@* The cash book. Lines are never changed or deleted; a mistake is cancelled ("Batalkan") with owner PIN.
+   The operator sees no money totals here. *@
+<div class="card stack">
+    <div class="chips">
+        <button class="chip @(_tab == Tab.Shift ? "on" : "")" @onclick="() => SetTabAsync(Tab.Shift)">Shift ini · @Session.Operator?.DisplayName</button>
+        <button class="chip @(_tab == Tab.Today ? "on" : "")" @onclick="() => SetTabAsync(Tab.Today)">Hari ini (semua shift)</button>
+    </div>
+
+    @if (_tab == Tab.Today && !Gate.IsOpen(TodayArea))
+    {
+        <OwnerGateBox Area="@TodayArea" What="Transaksi semua shift hari ini" OnOpened="LoadAsync" />
+    }
+    else
+    {
+        <div class="row" style="align-items:center;flex-wrap:wrap">
+            <div class="chips">
+                @foreach (var (label, value) in SourceFilters)
+                {
+                    <button class="chip @(_source == value ? "on" : "")" @onclick="() => _source = value">@label</button>
+                }
+            </div>
+            <div class="chips">
+                @foreach (var (label, value) in PayFilters)
+                {
+                    <button class="chip @(_pay == value ? "on" : "")" @onclick="() => _pay = value">@label</button>
+                }
+            </div>
+            <MudTextField @bind-Value="_search" Placeholder="Cari (no, keterangan)" Variant="Variant.Outlined" Immediate="true"
+                          Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Style="max-width:240px" />
+        </div>
+
+        <div class="muted">@Visible.Count() baris · @Visible.Count(r => r.Void is not null) dibatalkan</div>
+        <table class="sales tx">
+            <tr class="muted"><td>JAM</td><td>NO</td><td>KETERANGAN</td><td>SUMBER</td><td>OPERATOR</td><td class="num">JUMLAH</td><td></td></tr>
+            @foreach (var r in Visible)
+            {
+                <tr class="@(r.Void is not null ? "voided" : "")">
+                    <td class="muted">@Fmt.Time(r.AtUtc)</td>
+                    <td>@r.No</td>
+                    <td>
+                        <span class="desc">@r.Description</span>
+                        @if (r.IsRefund) { <span class="tag-red">Uang kembali</span> }
+                        @if (r.Void is { } v)
+                        {
+                            <div class="void-line">Dibatalkan @Fmt.Time(v.AtUtc) · @v.OperatorName · @v.Reason@(v.Note is null ? "" : $" ({v.Note})")</div>
+                        }
+                    </td>
+                    <td>@r.SourceText</td>
+                    <td>@r.OperatorName</td>
+                    <td class="num @(r.IsRefund ? "neg" : "")">@(r.IsRefund ? "−" : "")@Fmt.Rp(r.Amount)</td>
+                    <td class="actions">
+                        @if (!r.ShiftOpen)
+                        {
+                            <span class="muted small-note">Shift sudah ditutup</span>
+                        }
+                        else if (r.Void is null && !r.IsRefund)
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="() => OpenVoidAsync(r)">Batalkan</MudButton>
+                        }
+                    </td>
+                </tr>
+            }
+        </table>
+        <div class="muted small-note">Transaksi tidak bisa diubah atau dihapus. Kalau salah, batalkan dengan alasan + PIN owner; barisnya tetap terlihat.</div>
+    }
+</div>
+
+@if (_void is { } p)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:520px">
+            <div class="title" style="font-size:1.3rem;margin:0">BATALKAN @p.Row.No</div>
+            <div><b>@p.Row.Description</b></div>
+            <div class="muted">@p.Row.SourceText · @Fmt.Rp(p.Row.Amount) · @Fmt.Time(p.Row.AtUtc) · @p.Row.OperatorName</div>
+
+            @if (!p.Allowed)
+            {
+                <div class="refused">Tidak bisa dibatalkan: @p.Refused</div>
+                <div class="row" style="justify-content:flex-end"><MudButton Variant="Variant.Outlined" OnClick="() => _void = null">Tutup</MudButton></div>
+            }
+            else
+            {
+                <div class="step-label">Yang terjadi kalau dibatalkan</div>
+                <ul class="effects">@foreach (var e in p.Effects) { <li>@e</li> }</ul>
+                <div class="step-label">Alasan</div>
+                <div class="chips">
+                    @foreach (var reason in VoidReasons.All)
+                    {
+                        <button class="chip @(_reason == reason ? "on" : "")" @onclick="() => _reason = reason">@reason</button>
+                    }
+                </div>
+                @if (_reason == VoidReasons.Other)
+                {
+                    <MudTextField @bind-Value="_note" Label="Catatan (min 3 huruf)" Variant="Variant.Outlined" Immediate="true" Margin="Margin.Dense" />
+                }
+                <MudTextField @bind-Value="_pin" Label="PIN owner" InputType="InputType.Password" Variant="Variant.Outlined"
+                              Immediate="true" MaxLength="6" Margin="Margin.Dense" Style="max-width:220px" />
+                @if (_error is not null)
+                {
+                    <div class="error">@_error</div>
+                }
+                <div class="row" style="justify-content:flex-end">
+                    <MudButton Variant="Variant.Outlined" OnClick="() => _void = null">Batal</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_busy" OnClick="ConfirmVoidAsync">Batalkan transaksi</MudButton>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private enum Tab { Shift, Today }
+    private const string TodayArea = "transaksi-hari-ini";
+    private static readonly (string, string?)[] SourceFilters = [("Semua sumber", null), ("Billing", "Billing"), ("F&B", "F&B")];
+    private static readonly (string, string?)[] PayFilters = [("Semua bayar", null), ("Tunai", "Tunai"), ("QRIS", "QRIS")];
+
+    private Tab _tab = Tab.Shift;
+    private IReadOnlyList<TxRow> _rows = [];
+    private string? _source, _pay;
+    private string _search = "";
+    private VoidPreview? _void;
+    private string? _reason, _note, _error;
+    private string _pin = "";
+    private bool _busy;
+
+    private IEnumerable<TxRow> Visible => _rows
+        .Where(r => _source is null || r.SourceText.StartsWith(_source) || (r.IsRefund && _source == "Billing"))
+        .Where(r => _pay is null || r.SourceText.EndsWith(_pay) || (r.IsRefund && _pay == "Tunai"))
+        .Where(r => string.IsNullOrWhiteSpace(_search) || r.No.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)
+            || r.Description.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        Gate.Changed += OnGateChanged;
+    }
+
+    private async Task SetTabAsync(Tab tab)
+    {
+        _tab = tab;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_tab == Tab.Shift) _rows = Session.Shift is { } s ? await Tx.ListAsync(s.Id) : [];
+        else if (Gate.IsOpen(TodayArea)) _rows = await Tx.ListAsync(jakartaDay: DateOnly.FromDateTime(Fmt.ToJakarta(DateTime.UtcNow)));
+        else _rows = [];
+    }
+
+    private void OnGateChanged() => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    private async Task OpenVoidAsync(TxRow row)
+    {
+        _void = await Tx.PreviewVoidAsync(row.Id);
+        _reason = _note = _error = null;
+        _pin = "";
+    }
+
+    private async Task ConfirmVoidAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Tx.VoidAsync(Session, _void!.Row.Id, _reason!, _note, _pin);
+            Snackbar.Add($"{_void.Row.No} dibatalkan.", Severity.Success);
+            _void = null;
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; _pin = ""; }
+        finally { _busy = false; }
+    }
+
+    public void Dispose() => Gate.Changed -= OnGateChanged;
+}

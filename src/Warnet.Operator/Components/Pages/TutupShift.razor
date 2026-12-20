@@ -1,9 +1,156 @@
+﻿@using Warnet.Infrastructure
 @page "/tutup-shift"
+@inject ShiftCloseService ShiftClose
+@inject OperatorSession Session
+@inject OwnerGate Gate
+@inject PreviewPrinter Printer
 @inject NavigationManager Nav
 
-@* Placeholder. Real shift close (count money, difference, report) comes in Alur 5. *@
-<div class="card stack">
-    <div class="title">TUTUP SHIFT</div>
-    <p class="muted">Tutup shift dibuat di Alur 5.</p>
-    <MudButton Variant="Variant.Outlined" OnClick="@(() => Nav.NavigateTo("/dashboard"))">Kembali</MudButton>
-</div>
+@* Tutup Shift (FR-K16) with a BLIND count: first type the money in the drawer and lock it ("KUNCI HITUNGAN"),
+   only then the expected cash and the difference are shown. *@
+@if (_report is { } report)
+{
+    <div class="card stack" style="max-width:520px">
+        <div class="title" style="font-size:1.4rem">SHIFT DITUTUP</div>
+        <div class="muted">Laporan shift (kertas 58 mm):</div>
+        <pre class="receipt">@string.Join("\n", Printer.LastLines)</pre>
+        <div class="row">
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">Cetak ulang</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Finish">Selesai → layar login</MudButton>
+        </div>
+    </div>
+}
+else if (_warnings is { } w && Session.Shift is { } shift)
+{
+    <div class="stack">
+        @if (w.PendingCashOrders > 0)
+        {
+            <div class="refused row" style="justify-content:space-between;align-items:center">
+                <span>Masih ada @w.PendingCashOrders pesanan tunai yang menunggu. Terima atau tolak dulu sebelum tutup shift.</span>
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="@(() => Nav.NavigateTo("/pesanan"))">Buka Pesanan Tunai</MudButton>
+            </div>
+        }
+        @if (w.PcsPlaying > 0)
+        {
+            <div class="note-yellow">@w.PcsPlaying PC masih dipakai. Tidak apa-apa: PC tetap jalan, operator berikutnya melanjutkan.</div>
+        }
+        @if (w.WrongOwnerPins > 0)
+        {
+            <div class="note-orange">Ada @w.WrongOwnerPins percobaan PIN owner yang salah di shift ini.</div>
+        }
+
+        <div class="sell">
+            <div class="card stack" style="width:320px">
+                <div class="step-label">Shift ini</div>
+                <div>Operator <b>@Session.Operator?.DisplayName</b></div>
+                <div>Dibuka <b>@Fmt.DateAndTime(shift.OpenedAtUtc)</b></div>
+                <div>Transaksi <b>@w.TransactionCount</b></div>
+            </div>
+
+            <div class="card stack sell-main">
+                <div class="step-label">Hitung uang di laci</div>
+                <div class="muted">Hitung semua uang tunai di laci, lalu ketik jumlahnya. Setelah dikunci, angka tidak bisa diubah.</div>
+                <div class="sum-row"><span class="muted">Kas awal</span><b>@Fmt.Rp(shift.OpeningCash)</b></div>
+                @if (_numbers is null)
+                {
+                    <div class="sum-row"><span class="muted">Kas seharusnya</span><i class="muted">tersembunyi</i></div>
+                    <MudNumericField T="long" @bind-Value="_counted" Label="Uang dihitung" Variant="Variant.Outlined" Adornment="Adornment.Start"
+                                     AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Class="big-money" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" OnClick="LockCountAsync">KUNCI HITUNGAN</MudButton>
+                }
+                else
+                {
+                    var n = _numbers;
+                    var diff = _counted - n.Expected;
+                    <div class="summary">
+                        <div class="sum-row"><span class="muted">Uang dihitung (dikunci)</span><b>@Fmt.Rp(_counted)</b></div>
+                        <div class="sum-row"><span class="muted">Tunai masuk</span><b>+@Fmt.Rp(n.CashIn)</b></div>
+                        <div class="sum-row"><span class="muted">Uang kembali</span><b>−@Fmt.Rp(n.CashOut)</b></div>
+                        <div class="sum-row"><span class="muted">Tarik / Tambah Kas</span><b>@Fmt.Rp(n.CashMovements)</b></div>
+                        <div class="sum-total"><span>Kas seharusnya</span><b>@Fmt.Rp(n.Expected)</b></div>
+                        @if (diff == 0)
+                        {
+                            <div class="diff ok">✓ Pas</div>
+                        }
+                        else if (diff < 0)
+                        {
+                            <div class="diff short">Kurang @Fmt.Rp(-diff)</div>
+                        }
+                        else
+                        {
+                            <div class="diff over">Lebih @Fmt.Rp(diff)</div>
+                        }
+                    </div>
+                    @if (diff != 0)
+                    {
+                        <MudTextField @bind-Value="_note" Label="Catatan selisih (wajib)" Variant="Variant.Outlined" Immediate="true" Lines="2" />
+                    }
+                    @if (_error is not null)
+                    {
+                        <div class="error">@_error</div>
+                    }
+                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" Size="Size.Large" Disabled="@(w.PendingCashOrders > 0)"
+                               OnClick="() => _confirm = true">TUTUP SHIFT &amp; CETAK LAPORAN</MudButton>
+                    <div class="note-orange">Setelah ditutup, kamu otomatis keluar. PC tetap jalan.</div>
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (_confirm)
+    {
+        <div class="overlay pay-overlay">
+            <div class="card pay-card stack" style="width:420px">
+                <div class="title" style="font-size:1.3rem;margin:0">Tutup shift sekarang?</div>
+                <div>Uang dihitung <b>@Fmt.Rp(_counted)</b>. Laporan dicetak, lalu kamu keluar.</div>
+                <div class="row" style="justify-content:flex-end">
+                    <MudButton Variant="Variant.Outlined" OnClick="() => _confirm = false">Batal</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" Disabled="_busy" OnClick="CloseAsync">Ya, tutup shift</MudButton>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private CloseWarnings? _warnings;
+    private ShiftNumbers? _numbers;   // null until the count is locked
+    private long _counted;
+    private string? _note, _error;
+    private bool _confirm, _busy;
+    private ShiftReport? _report;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Shift is { } s) _warnings = await ShiftClose.WarningsAsync(s.Id);
+    }
+
+    // Blind count: the amount is locked first, then the numbers are shown.
+    private async Task LockCountAsync()
+    {
+        _numbers = await ShiftClose.NumbersAsync(Session.Shift!.Id);
+        _warnings = await ShiftClose.WarningsAsync(Session.Shift.Id);
+    }
+
+    private async Task CloseAsync()
+    {
+        _busy = true;
+        try
+        {
+            _report = await ShiftClose.CloseAsync(Session, _counted, _note);
+            Gate.Lock();
+            await PrintAsync();
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        finally { _busy = false; _confirm = false; }
+    }
+
+    private Task PrintAsync() => Printer.PrintLinesAsync(ShiftCloseService.ReportLines(_report!));
+
+    // Operator logs out; PCs keep running.
+    private void Finish()
+    {
+        Session.SignOut();
+        Nav.NavigateTo("/");
+    }
+}
