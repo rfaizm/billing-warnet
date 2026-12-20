@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Warnet.Core;
 using Warnet.Infrastructure;
 
@@ -105,6 +105,14 @@ public sealed class ShiftCloseService(IDbContextFactory<WarnetDbContext> dbFacto
 
     private static IEnumerable<string> Wrap(string text, int w)
     {
-        for (var i = 0; i < text.Length; i += w) yield return text.Substring(i, Math.Min(w, text.Length - i));
+        // Break at spaces; a single word longer than the line is cut.
+        var line = "";
+        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line.Length > 0 && line.Length + 1 + word.Length > w) { yield return line; line = ""; }
+            line = line.Length == 0 ? word : line + " " + word;
+            while (line.Length > w) { yield return line[..w]; line = line[w..]; }
+        }
+        if (line.Length > 0) yield return line;
     }
 }

@@ -40,6 +40,7 @@ public static class ServerSetup
         services.AddSingleton<OwnerGate>();
         services.AddSingleton<TransactionService>();
         services.AddSingleton<ShiftCloseService>();
+        services.AddSingleton<ReportService>();
         services.AddSingleton<AgentService>();
         services.AddSingleton<AgentNotifier>();
         services.AddSignalR();

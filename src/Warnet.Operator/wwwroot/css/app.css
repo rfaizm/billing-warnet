@@ -284,3 +284,17 @@ ul.effects { margin: 0; padding-left: 18px; color: var(--silver); }
 .diff.ok { color: var(--green); }
 .diff.short { color: var(--red); }
 .diff.over { color: var(--gold); }
+
+/* Alur 5c: reports */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.tile { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.tile span { color: var(--muted); font-size: .8rem; }
+.tile b { color: #fff; font-size: 1.3rem; }
+b.neg, td.neg { color: var(--red); }
+td.over { color: var(--gold); }
+.date-input { background: var(--card); color: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-family: var(--font); color-scheme: dark; }
+.bars { display: flex; flex-direction: column; gap: 8px; }
+.bar-row { display: grid; grid-template-columns: 90px 1fr 120px; gap: 10px; align-items: center; }
+.bar-row b { text-align: right; color: #fff; }
+.bar { height: 18px; border-radius: 4px; background: var(--blue); }
+.bar.old { background: #4B5563; }

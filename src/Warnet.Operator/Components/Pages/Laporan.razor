@@ -1,0 +1,176 @@
+﻿@page "/laporan"
+@implements IDisposable
+@inject ReportService Reports
+@inject OwnerGate Gate
+@inject ISnackbar Snackbar
+
+@* Owner only. Income per day / shift / month / package, and the Excel export. *@
+@if (!Gate.IsOpen(Area))
+{
+    <OwnerGateBox Area="@Area" What="Laporan" OnOpened="LoadAsync" />
+}
+else
+{
+    <div class="card stack">
+        <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
+            <div class="chips">
+                @foreach (var (label, tab) in Tabs)
+                {
+                    <button class="chip @(_tab == tab ? "on" : "")" @onclick="() => SetTabAsync(tab)">@label</button>
+                }
+            </div>
+            <div class="row" style="align-items:center">
+                <input type="date" class="date-input" value="@_day.ToString("yyyy-MM-dd")" @onchange="DayChangedAsync" />
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Download"
+                           Disabled="_busy" OnClick="ExportAsync">Export Excel</MudButton>
+            </div>
+        </div>
+
+        @if (_exportPath is not null)
+        {
+            <div class="banner-green"><span>Excel tersimpan: <b>@_exportPath</b></span></div>
+        }
+
+        @switch (_tab)
+        {
+            case Tab.Daily when _daily is { } d:
+                <div class="tiles">
+                    <div class="tile"><span>Total pemasukan</span><b>@Fmt.Rp(d.Total)</b></div>
+                    <div class="tile"><span>Billing</span><b>@Fmt.Rp(d.Billing)</b></div>
+                    <div class="tile"><span>F&amp;B</span><b>@Fmt.Rp(d.Fnb)</b></div>
+                    <div class="tile"><span>Transaksi · batal</span><b>@d.Count · @d.Voided</b></div>
+                    <div class="tile"><span>Selisih kas (shift ditutup)</span><b class="@(d.CashDifference < 0 ? "neg" : "")">@Fmt.Rp(d.CashDifference)</b></div>
+                </div>
+                <div class="sell">
+                    <div class="card stack sell-main">
+                        <div class="step-label">Per sumber</div>
+                        @foreach (var kv in d.PerSource) { <div class="sum-row"><span>@kv.Key</span><b>@Fmt.Rp(kv.Value)</b></div> }
+                        @if (d.PerSource.Count == 0) { <div class="muted">Belum ada pemasukan.</div> }
+                    </div>
+                    <div class="card stack sell-main">
+                        <div class="step-label">Per operator</div>
+                        @foreach (var kv in d.PerOperator) { <div class="sum-row"><span>@kv.Key</span><b>@Fmt.Rp(kv.Value)</b></div> }
+                    </div>
+                </div>
+                break;
+
+            case Tab.Shifts:
+                <table class="sales">
+                    <tr class="muted"><td>OPERATOR</td><td>SHIFT</td><td class="num">PENDAPATAN</td><td class="num">KAS SEHARUSNYA</td><td class="num">DIHITUNG</td><td class="num">SELISIH</td></tr>
+                    @foreach (var s in _shifts)
+                    {
+                        <tr>
+                            <td>@s.OperatorName</td>
+                            <td>@Fmt.Time(s.OpenedAtUtc) – @(s.ClosedAtUtc is { } c ? Fmt.Time(c) : "…")</td>
+                            <td class="num">@Fmt.Rp(s.Income)</td>
+                            <td class="num">@Fmt.Rp(s.Expected)</td>
+                            <td class="num">@(s.Counted is { } x ? Fmt.Rp(x) : "Masih buka")</td>
+                            <td class="num @(s.Difference < 0 ? "neg" : s.Difference > 0 ? "over" : "")">
+                                @(s.Difference is { } diff ? (diff == 0 ? "Pas" : Fmt.Rp(diff)) : "—")
+                                @if (s.Note is not null) { <div class="muted small-note">@s.Note</div> }
+                            </td>
+                        </tr>
+                    }
+                </table>
+                @if (_shifts.Count == 0) { <div class="muted">Tidak ada shift di tanggal ini.</div> }
+                break;
+
+            case Tab.Months:
+                var max = Math.Max(1, _months.Count == 0 ? 1 : _months.Max(m => m.Total));
+                <div class="bars">
+                    @foreach (var m in _months)
+                    {
+                        <div class="bar-row">
+                            <span class="bar-label">@m.Label</span>
+                            <div class="bar @(m.OldData ? "old" : "")" style="width:@(Math.Max(2, m.Total * 100 / max))%"></div>
+                            <b>@Fmt.Rp(m.Total)</b>
+                        </div>
+                    }
+                </div>
+                <div class="muted small-note">Bulan lama (data manual, abu-abu "Data lama") muncul setelah Data Awal diisi (Alur 12).</div>
+                break;
+
+            case Tab.Packages:
+                <div class="sell">
+                    <div class="card stack sell-main">
+                        <div class="step-label">Per paket · @(new DateTime(_day.Year, _day.Month, 1).ToString("MMMM yyyy", Fmt.Id))</div>
+                        <table class="sales">
+                            <tr class="muted"><td>PAKET</td><td class="num">JUMLAH</td><td class="num">PEMASUKAN</td></tr>
+                            @foreach (var p in _packages) { <tr><td>@p.Package</td><td class="num">@p.Count</td><td class="num">@Fmt.Rp(p.Income)</td></tr> }
+                        </table>
+                    </div>
+                    @if (_hours is { } h)
+                    {
+                        <div class="card stack" style="width:320px">
+                            <div class="step-label">Jam bulan ini</div>
+                            <div class="sum-row"><span>Terjual</span><b>@TransactionService.Hm(h.SoldMinutes)</b></div>
+                            <div class="sum-row"><span>Terpakai</span><b>@TransactionService.Hm(h.UsedMinutes)</b></div>
+                            <div class="sum-row"><span>Hangus</span><b>@TransactionService.Hm(h.ExpiredMinutes)</b></div>
+                            <div class="sum-row"><span>Dibatalkan</span><b>@TransactionService.Hm(h.VoidedMinutes)</b></div>
+                            <div class="sum-row"><span>Pindahan (Data Awal)</span><b>@TransactionService.Hm(h.CarriedOverMinutes)</b></div>
+                        </div>
+                    }
+                </div>
+                break;
+        }
+    </div>
+}
+
+@code {
+    private enum Tab { Daily, Shifts, Months, Packages }
+    private const string Area = "laporan";
+    private static readonly (string, Tab)[] Tabs = [("Harian", Tab.Daily), ("Per shift", Tab.Shifts), ("Bulanan", Tab.Months), ("Per paket & jam", Tab.Packages)];
+
+    private Tab _tab = Tab.Daily;
+    private DateOnly _day = DateOnly.FromDateTime(Fmt.ToJakarta(DateTime.UtcNow));
+    private DailyReport? _daily;
+    private IReadOnlyList<ShiftRow> _shifts = [];
+    private IReadOnlyList<MonthRow> _months = [];
+    private IReadOnlyList<PackageRow> _packages = [];
+    private HoursRow? _hours;
+    private string? _exportPath;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Gate.Changed += Redraw;
+        if (Gate.IsOpen(Area)) await LoadAsync();
+    }
+
+    private async Task SetTabAsync(Tab tab)
+    {
+        _tab = tab;
+        await LoadAsync();
+    }
+
+    private async Task DayChangedAsync(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParse(e.Value?.ToString(), out var d)) _day = d;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        switch (_tab)
+        {
+            case Tab.Daily: _daily = await Reports.DailyAsync(_day); break;
+            case Tab.Shifts: _shifts = await Reports.ShiftsAsync(_day); break;
+            case Tab.Months: _months = await Reports.MonthsAsync(_day.Year); break;
+            case Tab.Packages:
+                _packages = await Reports.PackagesAsync(_day.Year, _day.Month);
+                _hours = await Reports.HoursAsync(_day.Year, _day.Month);
+                break;
+        }
+    }
+
+    private async Task ExportAsync()
+    {
+        _busy = true;
+        try { _exportPath = await Reports.ExportExcelAsync(_day); }
+        catch (System.IO.IOException ex) { Snackbar.Add($"Gagal simpan Excel: {ex.Message} (file sedang dibuka di Excel?)", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private void Redraw() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Gate.Changed -= Redraw;
+}
