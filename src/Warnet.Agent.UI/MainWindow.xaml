@@ -104,5 +104,16 @@
                 <TextBlock x:Name="ConnectingPcText" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,4,0,0" />
             </StackPanel>
         </Grid>
+
+        <!-- Alur 6: PC DIKUNCI OPERATOR / PC SEDANG DICEK / RESTART / DIMATIKAN (on top of everything) -->
+        <Grid x:Name="NoticePanel" Background="{StaticResource Bg}" Visibility="Collapsed">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="760">
+                <TextBlock x:Name="NoticeIcon" FontSize="64" HorizontalAlignment="Center" />
+                <TextBlock x:Name="NoticeTitle" FontSize="44" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0" />
+                <TextBlock x:Name="NoticeTime" FontSize="72" FontWeight="Bold" Foreground="{StaticResource Gold}" HorizontalAlignment="Center" Visibility="Collapsed" />
+                <TextBlock x:Name="NoticeText" FontSize="18" Foreground="{StaticResource Silver}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,0" />
+                <TextBlock x:Name="NoticePcText" FontSize="14" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,20,0,0" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

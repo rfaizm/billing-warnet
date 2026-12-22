@@ -115,6 +115,20 @@ public partial class MainWindow : Window
         else _graceTopUp.Sync(s);
     }
 
+    // Alur 6: a big message that covers everything (time = "sisa 01:20:00" while paused).
+    public void ShowNotice(string icon, string title, string text, long? secondsLeft = null)
+    {
+        NoticeIcon.Text = icon;
+        NoticeTitle.Text = title;
+        NoticeText.Text = text;
+        NoticePcText.Text = PcInfoText.Text;
+        NoticeTime.Visibility = secondsLeft is null ? Visibility.Collapsed : Visibility.Visible;
+        if (secondsLeft is { } s) NoticeTime.Text = TimeSpan.FromSeconds(s).ToString(@"hh\:mm\:ss");
+        NoticePanel.Visibility = Visibility.Visible;
+    }
+
+    public void HideNotice() => NoticePanel.Visibility = Visibility.Collapsed;
+
     public void ShowError(string message)
     {
         if (_graceTopUp is not null) _graceTopUp.ShowError(message);

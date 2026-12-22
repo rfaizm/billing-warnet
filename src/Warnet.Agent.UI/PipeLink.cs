@@ -26,6 +26,7 @@ public sealed class PipeLink(int pcNumber) : IAgentLink
     public event Action<int>? Warning;
     public event Action<PurchaseCompletedDto>? PurchaseCompleted;
     public event Action<string>? PurchaseFailed;
+    public event Action<AgentCommand>? CommandReceived;
 
     public void Start() => _ = RunAsync(_stop.Token);
 
@@ -76,6 +77,7 @@ public sealed class PipeLink(int pcNumber) : IAgentLink
                         case nameof(IAgentClient.ShowWarning): Warning?.Invoke(PipeProtocol.FromJson<int>(arg)); break;
                         case nameof(IAgentClient.PurchaseCompleted): PurchaseCompleted?.Invoke(PipeProtocol.FromJson<PurchaseCompletedDto>(arg)!); break;
                         case nameof(IAgentClient.PurchaseFailed): PurchaseFailed?.Invoke(PipeProtocol.FromJson<string>(arg) ?? ""); break;
+                        case nameof(IAgentClient.Command): CommandReceived?.Invoke(PipeProtocol.FromJson<AgentCommand>(arg)); break;
                     }
                 });
                 break;
@@ -120,6 +122,7 @@ public sealed class PipeLink(int pcNumber) : IAgentLink
     public async Task<List<HourPrice>> GetRegisterPricesAsync() => (await CallAsync<List<HourPrice>>("GetRegisterPrices"))!;
     public async Task<PurchaseResult> RequestRegisterAsync(RegisterRequest request) =>
         (await CallAsync<PurchaseResult>("RequestRegister", request))!;
+    public Task ReportAppsAsync(List<string> exeNames) => CallAsync<object>("ReportApps", exeNames);
 
     private void SetConnected(bool value)
     {

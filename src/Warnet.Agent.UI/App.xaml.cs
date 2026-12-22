@@ -1,4 +1,6 @@
-﻿using System.Windows;
+﻿using System.Diagnostics;
+using System.Windows;
+using System.Windows.Threading;
 using Warnet.Contracts;
 
 namespace Warnet.Agent.UI;
@@ -17,6 +19,8 @@ public partial class App : Application
     private WidgetWindow _widget = null!;
     private TopUpWindow? _topUp;
     private PcScreen? _screen;
+    private DateTime _commandUntil;   // restart / shutdown screen stays until then
+    private DispatcherTimer? _appsTimer;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -61,18 +65,55 @@ public partial class App : Application
             else _widget.ShowBanner(reason, isWarning: true);
         };
         _widget.TopUpRequested += OpenTopUp;
+        _client.CommandReceived += OnCommand;
+        if (kiosk)
+        {
+            // Apps with a window, for "Blokir" in the operator panel. Kiosk only: the dev laptop's apps are never sent.
+            _appsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            _appsTimer.Tick += async (_, _) =>
+            {
+                try { await _client.ReportAppsAsync(await Task.Run(RunningApps)); }
+                catch { /* not connected: try again in 5 s */ }
+            };
+            _appsTimer.Start();
+        }
 
         _main.Show();
         _client.Start();
     }
 
-    // The server says what to show: lock screen, playing (widget), or grace.
+    // Alur 6: the operator restarts / switches off this PC.
+    private void OnCommand(AgentCommand cmd)
+    {
+        _topUp?.Close();
+        _widget.Hide();
+        _main.Show();
+        _main.Activate();
+        _commandUntil = DateTime.UtcNow.AddSeconds(cmd == AgentCommand.Restart ? 10 : 55);
+        if (cmd == AgentCommand.Restart)
+            _main.ShowNotice("🔄", "PC SEDANG RESTART…", "Tunggu sebentar. Waktu kamu berhenti dan lanjut otomatis.");
+        else
+            _main.ShowNotice("🔌", "PC DIMATIKAN OPERATOR", "Sesi selesai. Sisa waktu member / tiket tetap tersimpan. (Simulasi: PC hidup lagi dalam 1 menit.)");
+        _screen = null; // the next state draws everything again
+    }
+
+    // The server says what to show: lock screen, playing (widget), grace, paused, or "dicek".
     private void OnState(PcStateDto s)
     {
+        if (DateTime.UtcNow < _commandUntil) return; // restart / shutdown screen stays
         var changed = s.Screen != _screen;
         _screen = s.Screen;
+        if (s.Screen is not (PcScreen.Paused or PcScreen.Checking)) _main.HideNotice();
         switch (s.Screen)
         {
+            case PcScreen.Paused:
+                if (changed) { _topUp?.Close(); _widget.Hide(); _main.Show(); _main.Activate(); }
+                _main.ShowNotice("⏸", "PC DIKUNCI OPERATOR", "Waktu berhenti. Tunggu operator membuka kunci.", s.SecondsLeft);
+                break;
+            case PcScreen.Checking:
+                if (changed) { _topUp?.Close(); _widget.Hide(); _main.Show(); _main.Activate(); }
+                _main.ShowNotice("🛠", "PC SEDANG DICEK", "PC ini sedang diperiksa operator. Silakan pakai PC lain.");
+                break;
             case PcScreen.Playing:
                 _widget.Update(s);
                 _topUp?.Sync(s);
@@ -93,6 +134,25 @@ public partial class App : Application
         }
     }
 
+    // "chrome.exe", "steam.exe": programs with a window in this user session (not our own, not Explorer).
+    private static List<string> RunningApps()
+    {
+        var session = Process.GetCurrentProcess().SessionId;
+        var names = new HashSet<string>();
+        foreach (var p in Process.GetProcesses())
+        {
+            try
+            {
+                if (p.SessionId == session && p.MainWindowHandle != IntPtr.Zero && p.MainWindowTitle.Length > 0)
+                    names.Add(p.ProcessName.ToLowerInvariant() + ".exe");
+            }
+            catch { /* process ended / no access */ }
+            finally { p.Dispose(); }
+        }
+        names.RemoveWhere(n => n.StartsWith("warnet.") || n is "explorer.exe" or "applicationframehost.exe" or "textinputhost.exe");
+        return [.. names.Order()];
+    }
+
     private void OpenTopUp()
     {
         if (_topUp is not null) { _topUp.Activate(); return; }
@@ -111,6 +171,7 @@ public partial class App : Application
     {
         UiLog.Write($"Exit (code {e.ApplicationExitCode})");
         _keyboard?.Dispose();
+        _appsTimer?.Stop();
         _client.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
         base.OnExit(e);
     }

@@ -1,4 +1,4 @@
-# Alur 6 — Kendali PC (aturan dari brief kode, disetujui Faiz 22 Des 2026)
+﻿# Alur 6 — Kendali PC (aturan dari brief kode, disetujui Faiz 22 Des 2026)
 
 Dibangun bertahap: 6a server, 6b panel operator, 6c sisi PC (agent). Commit lokal per tahap, tes hijau.
 
@@ -35,7 +35,9 @@ Dibangun bertahap: 6a server, 6b panel operator, 6c sisi PC (agent). Commit loka
 ## Agent
 
 - Agent.Service menangani perintah SignalR baru (Jeda/Lanjut, Logout, Restart, Matikan, Tutup aplikasi / daftar blokir).
-- Restart/matikan sungguhan hanya di dalam Sandbox (di luar Sandbox: tolak, simulasi saja). FakeAgent: simulasi semua.
+- Restart dan Matikan selalu **simulasi** (PC offline 12 dtk / 60 dtk lalu hidup lagi), juga di dalam Sandbox:
+  restart/shutdown sungguhan di Windows Sandbox membuat Sandbox mati ("connection to the sandbox was lost").
+  Restart/shutdown sungguhan untuk PC pelanggan asli dibuat bersama installer (Alur 11). FakeAgent: simulasi semua.
 
 ## Tetap berlaku
 

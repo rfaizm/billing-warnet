@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.AspNetCore.SignalR.Client;
 using Warnet.Contracts;
 
@@ -6,14 +6,17 @@ namespace Warnet.Agent.Service;
 
 // Connection to the server. The service does not understand the messages: it passes calls from the
 // lock screen to the hub, and hub events back to the lock screen (as JSON).
-public sealed class ServerLink(IConfiguration config) : BackgroundService
+public sealed class ServerLink(IConfiguration config, AppBlocker blocker) : BackgroundService
 {
     public const string DevToken = "dev-agent-token"; // DEV ONLY. Real pairing with a 6-digit code = Alur 11.
     private static readonly string[] HubEvents =
-        [nameof(IAgentClient.PcState), nameof(IAgentClient.ShowWarning), nameof(IAgentClient.PurchaseCompleted), nameof(IAgentClient.PurchaseFailed)];
+        [nameof(IAgentClient.PcState), nameof(IAgentClient.ShowWarning), nameof(IAgentClient.PurchaseCompleted), nameof(IAgentClient.PurchaseFailed),
+         nameof(IAgentClient.Command)];
+
 
     private readonly int _pcNumber = int.TryParse(config["pc"], out var n) ? n : 1;
     private HubConnection? _conn;
+    private DateTimeOffset _offUntil = DateTimeOffset.MinValue;   // simulated restart / shutdown
 
     public bool Connected { get; private set; }
     public PipeMessage? LastState { get; private set; }  // sent to the lock screen when it (re)connects
@@ -29,20 +32,24 @@ public sealed class ServerLink(IConfiguration config) : BackgroundService
             {
                 var msg = new PipeMessage("event", Method: name, Args: [(JsonElement)args[0]!]);
                 if (name == nameof(IAgentClient.PcState)) LastState = msg;
-                Message?.Invoke(msg);
+                Message?.Invoke(msg);   // the lock screen shows it
+                if (name == nameof(IAgentClient.Command)) OnCommand(((JsonElement)args[0]!).Deserialize<AgentCommand>(PipeProtocol.Json));
                 return Task.CompletedTask;
             });
+        _conn.On<List<string>>(nameof(IAgentClient.Blocklist), list => blocker.SetBlocked(list));
 
         while (!ct.IsCancellationRequested)
         {
             try
             {
+                if (DateTimeOffset.UtcNow < _offUntil) { await Task.Delay(1000, ct); continue; }
                 if (_conn.State == HubConnectionState.Disconnected)
                 {
                     await _conn.StartAsync(ct);
                     var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(_pcNumber, DevToken), ct);
                     if (!hello.Ok) throw new InvalidOperationException(hello.Error);
                     FileLog.Write($"Terhubung ke {server} sebagai PC {_pcNumber:00}.");
+                    if (hello.Blocklist is { } list) blocker.SetBlocked(list);
                     if (hello.State is { } s)
                     {
                         LastState = new PipeMessage("event", Method: nameof(IAgentClient.PcState), Args: [PipeProtocol.ToJson(s)]);
@@ -63,6 +70,17 @@ public sealed class ServerLink(IConfiguration config) : BackgroundService
             try { await Task.Delay(Connected ? 5000 : 3000, ct); } catch (OperationCanceledException) { break; }
         }
         await _conn.DisposeAsync();
+    }
+
+    // Alur 6: restart / shut down this PC. Both are SIMULATED (offline 12 s / 60 s, then back), also in Windows Sandbox:
+    // a real restart or shutdown inside Windows Sandbox ends the Sandbox ("connection to the sandbox was lost").
+    // ponytail: real "shutdown /r" and "/s" for real customer PCs come with the installer (Alur 11).
+    private void OnCommand(AgentCommand cmd)
+    {
+        var seconds = cmd == AgentCommand.Restart ? 12 : 60;
+        FileLog.Write($"{cmd} dari operator: putus dari server {seconds} detik (simulasi).");
+        _offUntil = DateTimeOffset.UtcNow.AddSeconds(seconds);
+        _ = _conn?.StopAsync();
     }
 
     // A call from the lock screen, e.g. "LoginTicket" with its arguments.

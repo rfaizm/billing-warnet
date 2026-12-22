@@ -8,7 +8,8 @@
 #   warnet-pcNN.wsb      double-click to start the test
 # Mapped folders show up on the sandbox desktop with the same names (warnet-app, warnet-logs).
 # -SelfTest: the Sandbox also runs the automatic member test (tools/sandbox/selftest-member.ps1).
-param([int]$Pc = 3, [switch]$SelfTest)
+# -Kendali:  the Sandbox also watches the Alur 6 test (tools/sandbox/selftest-kendali.ps1); the operator does the actions.
+param([int]$Pc = 3, [switch]$SelfTest, [switch]$Kendali)
 
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
@@ -41,7 +42,7 @@ $wsb = @"
     </MappedFolder>
   </MappedFolders>
   <LogonCommand>
-    <Command>powershell.exe -ExecutionPolicy Bypass -WindowStyle Minimized -File C:\Users\WDAGUtilityAccount\Desktop\warnet-app\scripts\setup-in-sandbox.ps1 -Pc $Pc$(if ($SelfTest) { ' -SelfTest' })</Command>
+    <Command>powershell.exe -ExecutionPolicy Bypass -WindowStyle Minimized -File C:\Users\WDAGUtilityAccount\Desktop\warnet-app\scripts\setup-in-sandbox.ps1 -Pc $Pc$(if ($SelfTest) { ' -SelfTest' })$(if ($Kendali) { ' -Kendali' })</Command>
   </LogonCommand>
 </Configuration>
 "@

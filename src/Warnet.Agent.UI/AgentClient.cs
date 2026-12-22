@@ -23,6 +23,9 @@ public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
     public event Action<int>? Warning;
     public event Action<PurchaseCompletedDto>? PurchaseCompleted;
     public event Action<string>? PurchaseFailed;
+    public event Action<AgentCommand>? CommandReceived;
+
+    private DateTimeOffset _offUntil = DateTimeOffset.MinValue; // simulated restart / shutdown
 
     public void Start()
     {
@@ -30,6 +33,15 @@ public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
         _conn.On<int>(nameof(IAgentClient.ShowWarning), m => Ui(() => Warning?.Invoke(m)));
         _conn.On<PurchaseCompletedDto>(nameof(IAgentClient.PurchaseCompleted), p => Ui(() => PurchaseCompleted?.Invoke(p)));
         _conn.On<string>(nameof(IAgentClient.PurchaseFailed), r => Ui(() => PurchaseFailed?.Invoke(r)));
+        // DEV MODE (laptop): restart / shutdown are only SIMULATED (offline 12 s / 60 s). Nothing is restarted or closed.
+        _conn.On<AgentCommand>(nameof(IAgentClient.Command), cmd =>
+        {
+            UiLog.Write($"Perintah {cmd} (dev: simulasi saja)");
+            _offUntil = DateTimeOffset.UtcNow.AddSeconds(cmd == AgentCommand.Restart ? 12 : 60);
+            Ui(() => CommandReceived?.Invoke(cmd));
+            _ = _conn.StopAsync();
+        });
+        _conn.On<List<string>>(nameof(IAgentClient.Blocklist), list => UiLog.Write($"Daftar blokir: {string.Join(", ", list)} (dev: aplikasi di laptop tidak ditutup)"));
         _ = KeepConnectedAsync(_stop.Token);
     }
 
@@ -40,6 +52,7 @@ public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
         {
             try
             {
+                if (DateTimeOffset.UtcNow < _offUntil) { await Task.Delay(1000, ct); continue; }
                 if (_conn.State == HubConnectionState.Disconnected)
                 {
                     await _conn.StartAsync(ct);
@@ -79,6 +92,7 @@ public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
     public Task<List<HourPrice>> GetRegisterPricesAsync() => _conn.InvokeAsync<List<HourPrice>>("GetRegisterPrices");
     public Task<PurchaseResult> RequestRegisterAsync(RegisterRequest request) =>
         _conn.InvokeAsync<PurchaseResult>("RequestRegister", request);
+    public Task ReportAppsAsync(List<string> exeNames) => Task.CompletedTask; // dev: the laptop's apps are not sent
 
     private void SetConnected(bool value)
     {
