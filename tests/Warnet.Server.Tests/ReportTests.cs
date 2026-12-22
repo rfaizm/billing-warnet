@@ -1,4 +1,4 @@
-using ClosedXML.Excel;
+﻿using ClosedXML.Excel;
 using Warnet.Core;
 
 namespace Warnet.Server.Tests;
@@ -77,7 +77,19 @@ public class ReportTests
             Assert.Equal(
                 ["Ringkasan", "Transaksi", "Per Shift", "Per Paket", "Jam", "Pergerakan Kas", "Ringkasan Bulanan"],
                 wb.Worksheets.Select(w => w.Name));
-            Assert.Equal(4, wb.Worksheet("Transaksi").LastRowUsed()!.RowNumber());  // header + 3 lines
+            Assert.True(wb.Worksheet("Ringkasan").TabActive);
+            Assert.Equal(100_000, wb.Worksheet("Ringkasan").Cell(5, 1).GetValue<long>());   // "Total pendapatan" card
+
+            var tx = wb.Worksheet("Transaksi");
+            Assert.Equal("T001", tx.Cell(5, 2).GetString());                        // header on row 4, oldest first
+            Assert.Equal(XLDataType.Number, tx.Cell(5, 6).DataType);                // money is a real number
+            Assert.Equal("Dibatalkan", tx.Cell(5, 7).GetString());
+            Assert.True(tx.Cell(5, 3).Style.Font.Strikethrough);                    // T001 is cancelled
+            Assert.False(tx.Cell(6, 3).Style.Font.Strikethrough);
+            Assert.Contains("SUMIFS", tx.Cell(8, 6).FormulaA1);                     // totals row after 3 lines
+            Assert.Single(tx.Tables);
+
+            Assert.Contains("Alur 7", wb.Worksheet("Pergerakan Kas").Cell(5, 1).GetString());
         }
         finally { Directory.Delete(folder, recursive: true); }
     }

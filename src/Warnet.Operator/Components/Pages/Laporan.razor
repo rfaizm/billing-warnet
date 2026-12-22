@@ -3,6 +3,7 @@
 @inject ReportService Reports
 @inject OwnerGate Gate
 @inject ISnackbar Snackbar
+@inject OperatorSession Session
 
 @* Owner only. Income per day / shift / month / package, and the Excel export. *@
 @if (!Gate.IsOpen(Area))
@@ -166,7 +167,7 @@ else
     private async Task ExportAsync()
     {
         _busy = true;
-        try { _exportPath = await Reports.ExportExcelAsync(_day); }
+        try { _exportPath = await Reports.ExportExcelAsync(_day, printedBy: Session.Operator?.DisplayName); }
         catch (System.IO.IOException ex) { Snackbar.Add($"Gagal simpan Excel: {ex.Message} (file sedang dibuka di Excel?)", Severity.Error); }
         finally { _busy = false; }
     }
