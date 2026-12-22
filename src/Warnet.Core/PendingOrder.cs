@@ -36,6 +36,9 @@ public sealed class PendingOrder
 
     private PendingOrder() { } // for EF Core
 
+    // "Pindah PC": the open cash order follows the customer.
+    public void MoveToPc(int pcId) => PcId = pcId;
+
     public PendingOrder(string code, int pcId, int? sessionId, int pcClassId, int hours, long amount, DateTime nowUtc,
         OrderKind kind = OrderKind.TopUp, int? memberId = null, string? username = null, string? passwordHash = null)
     {

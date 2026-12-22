@@ -1,4 +1,4 @@
-namespace Warnet.Core;
+﻿namespace Warnet.Core;
 
 // PC class: Regular, Premium, VIP. Each class has its own packages.
 public sealed class PcClass
@@ -16,8 +16,22 @@ public sealed class Pc
     public int Id { get; private set; }
     public int Number { get; private set; }
     public int PcClassId { get; private set; }
+    public bool NeedsCheck { get; private set; }        // "Perlu dicek": login refused until the operator taps "Tandai OK"
+    public string? NeedsCheckNote { get; private set; }
 
     private Pc() { } // for EF Core
+
+    public void MarkNeedsCheck(string? note)
+    {
+        NeedsCheck = true;
+        NeedsCheckNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+    }
+
+    public void MarkOk()
+    {
+        NeedsCheck = false;
+        NeedsCheckNote = null;
+    }
 }
 
 // One package for sale, e.g. "Regular 5 Jam = Rp35.000". Price can be edited later in Settings.

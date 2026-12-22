@@ -1,4 +1,4 @@
-namespace Warnet.Server;
+﻿namespace Warnet.Server;
 
 // Which customer PCs are online. A PC sends a heartbeat every 5 s;
 // no heartbeat for 15 s -> Offline.
@@ -11,6 +11,12 @@ public sealed class HeartbeatMonitor(TimeProvider time)
     public void Beat(int pcId)
     {
         lock (_lastBeat) _lastBeat[pcId] = time.GetUtcNow();
+    }
+
+    // The operator switched the PC off: Offline right away (not after 15 s).
+    public void Forget(int pcId)
+    {
+        lock (_lastBeat) _lastBeat.Remove(pcId);
     }
 
     public bool IsOnline(int pcId)

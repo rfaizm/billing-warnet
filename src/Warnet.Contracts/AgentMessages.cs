@@ -20,12 +20,16 @@
 //   LeaveMemberHome()                                    "Keluar" on the saldo screen
 //   GetRegisterPrices()               -> List<HourPrice> 10 h and 100 h of this PC's class
 //   RequestRegister(RegisterRequest)  -> PurchaseResult  account is made ONLY after payment
+//   Alur 6 (kendali PC):
+//   ReportApps(List<string>)                             apps running on the PC ("chrome.exe"), every 5 s
 
 // ---- server -> PC (IAgentClient) ----
 //   PcState(PcStateDto)     every second and on change (covers SessionStarted / SessionTick / LockForGrace / SessionEnded)
 //   ShowWarning(int)        10 / 5 / 1 minutes left
 //   PurchaseCompleted(...)  paid: hours added
 //   PurchaseFailed(string)  QRIS expired / cancelled, order rejected / expired
+//   Command(AgentCommand)   Alur 6: restart / shut down this PC
+//   Blocklist(List<string>) Alur 6: apps to close on this PC, now and whenever they start again
 
 public interface IAgentClient
 {
@@ -33,13 +37,18 @@ public interface IAgentClient
     Task ShowWarning(int minutesLeft);
     Task PurchaseCompleted(PurchaseCompletedDto info);
     Task PurchaseFailed(string reason);
+    Task Command(AgentCommand command);
+    Task Blocklist(List<string> exeNames);
 }
+
+public enum AgentCommand { Restart, Shutdown }
 
 // DEV ONLY: PC number + a dev token. Real pairing with a 6-digit code comes in Alur 11.
 public sealed record AgentHello(int PcNumber, string DevToken);
-public sealed record HelloResult(bool Ok, string? Error, PcStateDto? State);
+public sealed record HelloResult(bool Ok, string? Error, PcStateDto? State, List<string>? Blocklist = null);
 
-public enum PcScreen { Locked, Playing, Grace, MemberHome }
+// Paused = "PC DIKUNCI OPERATOR" (clock stopped). Checking = "PC SEDANG DICEK" (login refused).
+public enum PcScreen { Locked, Playing, Grace, MemberHome, Paused, Checking }
 
 public sealed record PcStateDto(
     int PcNumber,

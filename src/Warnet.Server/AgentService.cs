@@ -48,6 +48,7 @@ public sealed class AgentService(
         await using var db = await dbFactory.CreateDbContextAsync();
         var nowUtc = now.UtcDateTime;
         var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        if (pc.NeedsCheck) return Fail(CheckingText);
 
         if (await db.Sessions.AnyAsync(s => s.PcId == pcId && s.State != SessionState.Ended))
             return Fail("PC ini sedang dipakai.");
@@ -115,6 +116,7 @@ public sealed class AgentService(
         await using var db = await dbFactory.CreateDbContextAsync();
         if (!await MemberService.FeatureOnAsync(db)) return Fail("Fitur member sedang dimatikan.");
         var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        if (pc.NeedsCheck) return Fail(CheckingText);
         if (await db.Sessions.AnyAsync(s => s.PcId == pcId && s.State != SessionState.Ended)) return Fail("PC ini sedang dipakai.");
 
         var member = await _members.CheckLoginAsync(username, password);
@@ -158,6 +160,7 @@ public sealed class AgentService(
         var member = await db.Members.SingleAsync(m => m.Id == memberId);
         if (member.MustChangePassword) return Fail("Ganti password dulu.");
         var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        if (pc.NeedsCheck) return Fail(CheckingText);
         var cls = await db.PcClasses.SingleAsync(c => c.Id == pc.PcClassId);
         var batches = await db.HourBatches.Where(b => b.MemberId == memberId && b.PcClassId == pc.PcClassId).ToListAsync();
         if (PcSession.MinutesLeft(batches, now) == 0) return Fail($"Saldo {cls.Name} kamu 0. Beli paket dulu.");
@@ -201,6 +204,7 @@ public sealed class AgentService(
                 throw new InvalidOperationException("Daftar member wajib beli 10 Jam atau 100 Jam.");
             if (await db.Sessions.AnyAsync(s => s.PcId == pcId && s.State != SessionState.Ended) || MemberAt(pcId) is not null)
                 throw new InvalidOperationException("PC ini sedang dipakai.");
+            if (await db.Pcs.AnyAsync(p => p.Id == pcId && p.NeedsCheck)) throw new InvalidOperationException(CheckingText);
 
             var state = await GetStateAsync(pcId);
             if (state.PendingOrder is not null || state.OpenQris is not null)
@@ -232,6 +236,11 @@ public sealed class AgentService(
             return new PurchaseResult(false, ex.Message, null, null);
         }
     }
+
+    public const string CheckingText = "PC ini sedang dicek operator. Silakan pakai PC lain.";
+
+    // Someone is on the saldo screen of this PC (logged in, not playing yet).
+    public bool HasMemberOnScreen(int pcId) => MemberAt(pcId) is not null;
 
     private int? MemberAt(int pcId)
     {
@@ -363,8 +372,8 @@ public sealed class AgentService(
             if (MemberAt(pcId) is { } homeId)
                 return new PcStateDto(pc.Number, cls.Name, PcScreen.MemberHome, 0, 0, false, null, null, orderDto, qrisDto,
                     await MemberHomeAsync(db, homeId, cls, now), featureOn, promo);
-            // Lock screen (maybe a registration is waiting for payment).
-            return new PcStateDto(pc.Number, cls.Name, PcScreen.Locked, 0, 0, false, null, null, orderDto, qrisDto,
+            // Lock screen (maybe a registration is waiting for payment). "Perlu dicek": login refused.
+            return new PcStateDto(pc.Number, cls.Name, pc.NeedsCheck ? PcScreen.Checking : PcScreen.Locked, 0, 0, false, null, null, orderDto, qrisDto,
                 null, featureOn, promo);
         }
 
@@ -374,7 +383,7 @@ public sealed class AgentService(
 
         return new PcStateDto(
             pc.Number, cls.Name,
-            grace ? PcScreen.Grace : PcScreen.Playing,
+            session.Paused != PauseKind.None ? PcScreen.Paused : grace ? PcScreen.Grace : PcScreen.Playing,
             session.SecondsLeft(batches, now),
             session.GraceSecondsLeft(now),
             grace && (order is not null || qris is not null || openPayments.IsOpen(pcId)),

@@ -35,7 +35,7 @@ public sealed class GuestTicket
     public void Void(DateTime nowUtc) => VoidedAtUtc = nowUtc;
 }
 
-public enum BatchSource { Purchase, DevSeed }
+public enum BatchSource { Purchase, DevSeed, Compensation }
 
 // Hours from ONE purchase. Each batch has its own expiry (buying more never extends older ones).
 // The owner is a guest ticket, a member, OR an operator-started session.
@@ -81,6 +81,17 @@ public sealed class HourBatch
         Source = BatchSource.DevSeed
     };
 
+    // Alur 6 "Atur Waktu": free minutes from the operator. Not a sale; lost after 24 hours.
+    public static HourBatch Compensation(int pcClassId, int minutes, DateTime nowUtc) => new()
+    {
+        PcClassId = pcClassId,
+        MinutesInitial = minutes,
+        MinutesBalance = minutes,
+        PurchasedAtUtc = nowUtc,
+        ExpiresAtUtc = nowUtc + TimeAdjust.FreeValidity,
+        Source = BatchSource.Compensation
+    };
+
     // Package name for screens, from the size at purchase: "10 Jam", "100 Jam", "6 Jam".
     public string PackageName => $"{MinutesInitial / 60} Jam";
 
@@ -103,6 +114,14 @@ public sealed class HourBatch
     // Not used at all yet (a few seconds of the first minute are allowed): the sale can be cancelled.
     public bool Untouched => MinutesBalance == MinutesInitial && MinutesExpired == 0 && MinutesVoided == 0;
 
+    // "Kurangi waktu": the operator takes minutes away (counted as removed, not as used).
+    public void RemoveMinutes(int minutes)
+    {
+        if (minutes < 0 || minutes > MinutesBalance) throw new ArgumentOutOfRangeException(nameof(minutes));
+        MinutesBalance -= minutes;
+        MinutesVoided += minutes;
+    }
+
     // The sale was cancelled: these hours are removed.
     public void VoidHours()
     {
@@ -123,6 +142,9 @@ public sealed class HourBatch
 
 public enum SessionState { Active, Grace, Ended }
 
+// Why the clock of a session is stopped. Operator = "Kunci" in the panel; Restart = the PC is restarting.
+public enum PauseKind { None, Operator, Restart }
+
 // Someone playing on a PC. Server-side clock: every 60 s of active time = 1 minute taken.
 public sealed class PcSession
 {
@@ -140,6 +162,7 @@ public sealed class PcSession
     public DateTime LastTickUtc { get; private set; }
     public long ActiveMsCarry { get; private set; }      // active time not yet charged (0..59 999 ms)
     public int? LastWarningMinutes { get; private set; } // last "time almost up" warning sent (10, 5, 1)
+    public PauseKind Paused { get; private set; }         // not None: the clock does not run
 
     private PcSession() { } // for EF Core
 
@@ -212,6 +235,12 @@ public sealed class PcSession
         if (elapsed <= TimeSpan.Zero) return;
         LastTickUtc = nowUtc;
 
+        if (Paused != PauseKind.None)   // clock stopped: nothing is charged, grace waits too
+        {
+            if (GraceEndsAtUtc is not null) GraceEndsAtUtc += elapsed;
+            return;
+        }
+
         if (State == SessionState.Active)
         {
             ActiveMsCarry += (long)elapsed.TotalMilliseconds;
@@ -242,8 +271,15 @@ public sealed class PcSession
         LastTickUtc = nowUtc;
     }
 
+    public void Pause(PauseKind kind) => Paused = kind;
+    public void Unpause() => Paused = PauseKind.None;
+
+    // "Pindah PC": the same session continues on another PC (time, ticket / member go with it).
+    public void MoveTo(int pcId) => PcId = pcId;
+
     public void End(IReadOnlyList<HourBatch> batches, DateTime nowUtc)
     {
+        Paused = PauseKind.None;
         State = SessionState.Ended;
         EndedAtUtc = nowUtc;
         GraceEndsAtUtc = null;

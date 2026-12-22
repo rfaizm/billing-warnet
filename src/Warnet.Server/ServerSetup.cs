@@ -41,6 +41,10 @@ public static class ServerSetup
         services.AddSingleton<TransactionService>();
         services.AddSingleton<ShiftCloseService>();
         services.AddSingleton<ReportService>();
+
+        // Alur 6: kendali PC.
+        services.AddSingleton<PcLive>();
+        services.AddSingleton<PcControlService>();
         services.AddSingleton<AgentService>();
         services.AddSingleton<AgentNotifier>();
         services.AddSignalR();

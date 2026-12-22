@@ -105,7 +105,8 @@ public sealed class Payment
 }
 
 // CashRefund = "Uang kembali" after a QRIS line was cancelled: cash OUT of the drawer, not income.
-public enum LedgerSource { BillingCash, BillingQris, FnbCash, FnbQris, CashRefund }
+// Free = "Atur Waktu" by the operator: Rp0, never income, cannot be cancelled.
+public enum LedgerSource { BillingCash, BillingQris, FnbCash, FnbQris, CashRefund, Free }
 
 // One line of income in the cash book. Never changed or deleted (Infrastructure blocks it).
 public sealed class LedgerEntry
@@ -127,6 +128,7 @@ public sealed class LedgerEntry
     public bool IsRefund => Source == LedgerSource.CashRefund;
     public bool IsCash => Source is LedgerSource.BillingCash or LedgerSource.FnbCash;
     public bool IsBilling => Source is LedgerSource.BillingCash or LedgerSource.BillingQris;
+    public bool IsFree => Source == LedgerSource.Free;
 
     private LedgerEntry() { } // for EF Core
 
@@ -143,6 +145,19 @@ public sealed class LedgerEntry
         RefId = qrisLine.RefId,
         RelatedEntryId = qrisLine.Id,
         Description = $"Uang kembali {qrisLine.DisplayNo} (batal QRIS)"
+    };
+
+    // "Waktu gratis +30 menit PC 07 · Kompensasi PC error": Rp0, no payment behind it.
+    public static LedgerEntry FreeTime(DateTime nowUtc, int operatorId, int shiftId, int sessionId, string description) => new()
+    {
+        AtUtc = nowUtc,
+        Source = LedgerSource.Free,
+        Amount = 0,
+        OperatorId = operatorId,
+        ShiftId = shiftId,
+        RefType = "Session",
+        RefId = sessionId,
+        Description = description
     };
 
     public LedgerEntry(DateTime atUtc, Payment payment, string refType, int refId, string description)

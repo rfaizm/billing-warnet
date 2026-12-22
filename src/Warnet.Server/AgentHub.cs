@@ -7,7 +7,7 @@ using Warnet.Core;
 namespace Warnet.Server;
 
 // The door for customer PCs: ws://localhost:5000/hubs/agent. Every method forwards to AgentService.
-public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats) : Hub<IAgentClient>
+public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats, PcControlService control, PcLive live) : Hub<IAgentClient>
 {
     public static string Group(int pcId) => $"pc-{pcId}";
 
@@ -21,8 +21,12 @@ public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats) :
         Context.Items["pcId"] = pcId;
         await Groups.AddToGroupAsync(Context.ConnectionId, Group(pcId));
         heartbeats.Beat(pcId);
-        return new HelloResult(true, null, await agents.GetStateAsync(pcId));
+        await control.AgentConnectedAsync(pcId);   // back after a restart: the session continues
+        return new HelloResult(true, null, await agents.GetStateAsync(pcId), await control.BlocklistAsync());
     }
+
+    // Alur 6: apps running on the PC (for "Blokir" in the panel).
+    public void ReportApps(List<string> exeNames) => live.SetApps(PcId, exeNames ?? []);
 
     public void Heartbeat() => heartbeats.Beat(PcId);
     public Task<LoginResult> LoginTicket(TicketLogin login) => agents.LoginTicketAsync(PcId, login.Code, login.Pin);
@@ -47,7 +51,7 @@ public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats) :
 // Pushes news to the PCs: state every second, warnings, payment done / failed.
 public sealed class AgentNotifier(
     IHubContext<AgentHub, IAgentClient> hub, AgentService agents, HeartbeatMonitor heartbeats,
-    SessionTicker ticker, SaleService sales, OrderService orders) : IHostedService
+    SessionTicker ticker, SaleService sales, OrderService orders, PcControlService control) : IHostedService
 {
     public Task StartAsync(CancellationToken ct)
     {
@@ -55,6 +59,8 @@ public sealed class AgentNotifier(
         ticker.Warned += OnWarned;
         sales.Paid += OnPaid;
         orders.Closed += OnFailed;
+        control.CommandRequested += OnCommand;
+        control.BlocklistChanged += OnBlocklist;
         return Task.CompletedTask;
     }
 
@@ -64,8 +70,13 @@ public sealed class AgentNotifier(
         ticker.Warned -= OnWarned;
         sales.Paid -= OnPaid;
         orders.Closed -= OnFailed;
+        control.CommandRequested -= OnCommand;
+        control.BlocklistChanged -= OnBlocklist;
         return Task.CompletedTask;
     }
+
+    private void OnCommand(int pcId, AgentCommand command) => _ = Safe(() => hub.Clients.Group(AgentHub.Group(pcId)).Command(command));
+    private void OnBlocklist(List<string> exeNames) => _ = Safe(() => hub.Clients.All.Blocklist(exeNames));
 
     public void OnFailed(int pcId, string reason) => _ = Safe(() => hub.Clients.Group(AgentHub.Group(pcId)).PurchaseFailed(reason));
 

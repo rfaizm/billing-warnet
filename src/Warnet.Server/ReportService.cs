@@ -33,7 +33,7 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
         var (from, to) = TransactionService.DayUtc(day);
         var lines = await db.LedgerEntries.Where(l => l.AtUtc >= from && l.AtUtc < to).ToListAsync();
         var voided = await VoidedIdsAsync(db, lines);
-        var income = lines.Where(l => !l.IsRefund && !voided.Contains(l.Id)).ToList();
+        var income = lines.Where(l => !l.IsRefund && !l.IsFree && !voided.Contains(l.Id)).ToList();
         var names = await db.Operators.ToDictionaryAsync(o => o.Id, o => o.DisplayName);
         var difference = await db.Shifts.Where(s => s.ClosedAtUtc >= from && s.ClosedAtUtc < to).SumAsync(s => s.Difference ?? 0);
 
@@ -66,7 +66,7 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
         await using var db = await dbFactory.CreateDbContextAsync();
         var (from, _) = TransactionService.DayUtc(new DateOnly(year, 1, 1));
         var (to, _) = TransactionService.DayUtc(new DateOnly(year + 1, 1, 1));
-        var lines = await db.LedgerEntries.Where(l => l.AtUtc >= from && l.AtUtc < to && l.Source != LedgerSource.CashRefund).ToListAsync();
+        var lines = await db.LedgerEntries.Where(l => l.AtUtc >= from && l.AtUtc < to && l.Source != LedgerSource.CashRefund && l.Source != LedgerSource.Free).ToListAsync();
         var voided = await VoidedIdsAsync(db, lines);
         return lines.Where(l => !voided.Contains(l.Id))
             .GroupBy(l => Fmt.ToJakarta(l.AtUtc).Month)
@@ -80,7 +80,7 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var (from, to) = MonthUtc(year, month);
-        var lines = await db.LedgerEntries.Where(l => l.AtUtc >= from && l.AtUtc < to && l.Source != LedgerSource.CashRefund).ToListAsync();
+        var lines = await db.LedgerEntries.Where(l => l.AtUtc >= from && l.AtUtc < to && l.Source != LedgerSource.CashRefund && l.Source != LedgerSource.Free).ToListAsync();
         var voided = await VoidedIdsAsync(db, lines);
         var paymentIds = lines.Where(l => !voided.Contains(l.Id)).Select(l => l.PaymentId).ToList();
         var payments = await db.Payments.Where(p => paymentIds.Contains(p.Id)).ToListAsync();
@@ -156,7 +156,7 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
             [.. txRows.Select(r => new object?[]
             {
                 new Time(r.AtUtc), r.No, r.Description, r.SourceText, r.OperatorName, new Money(r.IsRefund ? -r.Amount : r.Amount),
-                r.Void is not null ? "Dibatalkan" : r.IsRefund ? "Uang kembali" : "Masuk",
+                r.Void is not null ? "Dibatalkan" : r.IsRefund ? "Uang kembali" : r.IsFree ? "Gratis" : "Masuk",
                 r.Void is { } v ? new Time(v.AtUtc) : null, r.Void?.OperatorName,
                 r.Void is { } w ? w.Reason + (w.Note is null ? "" : $" ({w.Note})") : null
             })],

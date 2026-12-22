@@ -1,0 +1,384 @@
+using Microsoft.EntityFrameworkCore;
+using Warnet.Contracts;
+using Warnet.Core;
+using Warnet.Infrastructure;
+
+namespace Warnet.Server;
+
+public sealed record PcLogRow(DateTime AtUtc, string OperatorName, string Action, string? Detail);
+public sealed record MoveTarget(int PcId, int Number);
+
+// What we know about each PC that is NOT in the database: restarting, switched off by the operator, apps running.
+public sealed class PcLive(TimeProvider time)
+{
+    public static readonly TimeSpan RestartGiveUp = TimeSpan.FromMinutes(3);   // stop showing "Restart…" after this
+    private readonly object _gate = new();
+    private readonly Dictionary<int, DateTimeOffset> _restarting = [];
+    private readonly HashSet<int> _off = [];
+    private readonly Dictionary<int, List<string>> _apps = [];
+
+    public void MarkRestarting(int pcId)
+    {
+        lock (_gate) { _restarting[pcId] = time.GetUtcNow(); _apps.Remove(pcId); }
+    }
+
+    public bool IsRestarting(int pcId)
+    {
+        lock (_gate) return _restarting.TryGetValue(pcId, out var at) && time.GetUtcNow() - at < RestartGiveUp;
+    }
+
+    public void MarkOff(int pcId)
+    {
+        lock (_gate) { _off.Add(pcId); _restarting.Remove(pcId); _apps.Remove(pcId); }
+    }
+
+    public bool IsOff(int pcId)
+    {
+        lock (_gate) return _off.Contains(pcId);
+    }
+
+    // The agent said Hello: the PC is on again.
+    public void Connected(int pcId)
+    {
+        lock (_gate) { _off.Remove(pcId); _restarting.Remove(pcId); }
+    }
+
+    public void SetApps(int pcId, IEnumerable<string> exeNames)
+    {
+        var list = exeNames.Select(AppNames.Normalize).Where(n => n.Length > 0).Distinct().Order().ToList();
+        lock (_gate) _apps[pcId] = list;
+    }
+
+    public IReadOnlyList<string> Apps(int pcId)
+    {
+        lock (_gate) return _apps.TryGetValue(pcId, out var list) ? list : [];
+    }
+}
+
+// Alur 6 "Kendali PC": everything the operator can do to one PC from the dashboard panel.
+// Every action needs a logged-in operator with an open shift and is written to "RIWAYAT PC INI" + the audit log.
+public sealed class PcControlService(
+    IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, WriteLock writeLock, OwnerPinService ownerPin,
+    HeartbeatMonitor heartbeats, PcLive live, AgentService agents)
+{
+    public event Action<int, AgentCommand>? CommandRequested;   // pcId, restart / shut down
+    public event Action<List<string>>? BlocklistChanged;        // all PCs
+
+    // Last actions on this PC, newest first.
+    public async Task<IReadOnlyList<PcLogRow>> HistoryAsync(int pcId, int take = 5)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var names = await db.Operators.ToDictionaryAsync(o => o.Id, o => o.DisplayName);
+        var rows = await db.PcActionLogs.Where(l => l.PcId == pcId).OrderByDescending(l => l.Id).Take(take).ToListAsync();
+        return rows.Select(l => new PcLogRow(l.AtUtc, names.GetValueOrDefault(l.OperatorId, "?"), l.Action, l.Detail)).ToList();
+    }
+
+    // ---- Atur Waktu (free) ----
+
+    // minutes > 0 adds free time, < 0 takes time away. Adding more than 30 min needs the owner PIN.
+    public async Task<string> AdjustTimeAsync(OperatorSession op, int pcId, int minutes, string? reason, string? note, string? pin = null)
+    {
+        var (who, shift) = Who(op);
+        if (TimeAdjust.Error(minutes, reason, note) is { } error) throw new InvalidOperationException(error);
+        var why = TimeAdjust.Text(reason!, note);
+
+        if (TimeAdjust.NeedsPin(minutes))
+        {
+            var n = await NumberAsync(pcId);
+            if (!await ownerPin.VerifyAsync(op, pin, $"tambah waktu {minutes} menit PC {n:00}"))
+                throw new InvalidOperationException("PIN owner salah.");
+        }
+
+        using var _ = await writeLock.EnterAsync();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var now = Now;
+        var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        var session = await RunningAsync(db, pc);
+        var batches = await SaleService.BatchesOfAsync(db, session, pc.PcClassId);
+        string text;
+
+        if (minutes < 0)
+        {
+            var take = -minutes;
+            var secondsLeft = session.SecondsLeft(batches, now);
+            if (take * 60L >= secondsLeft)
+                throw new InvalidOperationException($"Sisa waktu cuma {Fmt.Clock(secondsLeft)}. Untuk menghentikan sesi, pakai Logout paksa.");
+            // Take from the batch that expires LAST first (keeps the soon-to-expire minutes playable).
+            foreach (var b in batches.Where(b => b.IsUsable(now)).OrderByDescending(b => b.ExpiresAtUtc))
+            {
+                var part = Math.Min(take, b.MinutesBalance);
+                b.RemoveMinutes(part);
+                take -= part;
+                if (take == 0) break;
+            }
+            text = $"Kurangi waktu −{-minutes} menit PC {pc.Number:00} · {why}";
+            Log(db, pc, who.Id, PcActions.SubtractTime, $"−{-minutes} menit · {why}");
+        }
+        else
+        {
+            var batch = HourBatch.Compensation(pc.PcClassId, minutes, now);
+            if (session.TicketId is { } ticketId)
+            {
+                batch.AssignToTicket(ticketId);
+                (await db.GuestTickets.SingleAsync(t => t.Id == ticketId)).IncludeBatch(batch);
+            }
+            else if (session.MemberId is { } memberId) batch.AssignToMember(memberId);   // goes to the member's hours
+            else batch.AssignToSession(session.Id);
+            db.HourBatches.Add(batch);
+            session.HoursAdded([.. batches, batch], now);   // "Terkunci" (time up) -> playing again
+            text = $"Waktu gratis +{minutes} menit PC {pc.Number:00} · {why}";
+            Log(db, pc, who.Id, PcActions.AddTime, $"+{minutes} menit · {why}");
+        }
+
+        db.LedgerEntries.Add(LedgerEntry.FreeTime(now, who.Id, shift.Id, session.Id, text));
+        await db.SaveChangesAsync();
+        return minutes > 0 ? $"PC {pc.Number:00}: +{minutes} menit gratis." : $"PC {pc.Number:00}: waktu dikurangi {-minutes} menit.";
+    }
+
+    // ---- Kunci / Buka kunci ----
+
+    public async Task<string> PauseAsync(OperatorSession op, int pcId) => await PauseOrResumeAsync(op, pcId, pause: true);
+    public async Task<string> ResumeAsync(OperatorSession op, int pcId) => await PauseOrResumeAsync(op, pcId, pause: false);
+
+    private async Task<string> PauseOrResumeAsync(OperatorSession op, int pcId, bool pause)
+    {
+        var (who, _) = Who(op);
+        using var _lock = await writeLock.EnterAsync();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        var session = await RunningAsync(db, pc);
+        if (pause)
+        {
+            if (session.Paused == PauseKind.Operator) throw new InvalidOperationException("PC ini sudah dikunci.");
+            session.Pause(PauseKind.Operator);
+            Log(db, pc, who.Id, PcActions.Pause, "waktu berhenti");
+        }
+        else
+        {
+            if (session.Paused != PauseKind.Operator) throw new InvalidOperationException("PC ini tidak sedang dikunci.");
+            session.Unpause();
+            Log(db, pc, who.Id, PcActions.Resume, "waktu jalan lagi");
+        }
+        await db.SaveChangesAsync();
+        return pause ? $"PC {pc.Number:00} dikunci. Waktu berhenti." : $"PC {pc.Number:00} dibuka. Waktu jalan lagi.";
+    }
+
+    // ---- Logout paksa ----
+
+    public async Task<string> ForceLogoutAsync(OperatorSession op, int pcId)
+    {
+        var (who, _) = Who(op);
+        var (pc, kept) = await EndSessionAsync(pcId);
+        await LogAsync(pcId, who.Id, PcActions.ForceLogout, kept);
+        return $"PC {pc:00}: logout paksa. {kept}";
+    }
+
+    // ---- Restart / Matikan ----
+
+    // In use: the clock stops until the PC is back (agent says Hello again), then the session continues.
+    public async Task<string> RestartAsync(OperatorSession op, int pcId)
+    {
+        var (who, _) = Who(op);
+        if (!heartbeats.IsOnline(pcId) || live.IsOff(pcId)) throw new InvalidOperationException("PC offline. Tidak bisa restart dari sini.");
+        if (live.IsRestarting(pcId)) throw new InvalidOperationException("PC ini sedang restart.");
+        int number;
+        using (await writeLock.EnterAsync())
+        {
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+            number = pc.Number;
+            var session = await db.Sessions.SingleOrDefaultAsync(s => s.PcId == pcId && s.State != SessionState.Ended);
+            if (session is { Paused: PauseKind.None }) session.Pause(PauseKind.Restart);
+            Log(db, pc, who.Id, PcActions.Restart, session is null ? "PC kosong" : "waktu berhenti sampai PC hidup lagi");
+            await db.SaveChangesAsync();
+        }
+        live.MarkRestarting(pcId);
+        CommandRequested?.Invoke(pcId, AgentCommand.Restart);
+        return $"PC {number:00} sedang restart.";
+    }
+
+    // In use: the session ends like Logout paksa, then the PC goes Offline ("Dimatikan operator").
+    public async Task<string> ShutdownAsync(OperatorSession op, int pcId)
+    {
+        var (who, _) = Who(op);
+        if (!heartbeats.IsOnline(pcId) || live.IsOff(pcId)) throw new InvalidOperationException("PC sudah offline.");
+        var (number, kept) = await EndSessionAsync(pcId, mustBeRunning: false);
+        await LogAsync(pcId, who.Id, PcActions.Shutdown, kept.Length > 0 ? kept : "PC kosong");
+        live.MarkOff(pcId);
+        heartbeats.Forget(pcId);
+        CommandRequested?.Invoke(pcId, AgentCommand.Shutdown);
+        return $"PC {number:00} dimatikan. {kept}".Trim();
+    }
+
+    // The PC (agent) connected: it is on again. A session stopped for a restart continues.
+    public async Task AgentConnectedAsync(int pcId)
+    {
+        live.Connected(pcId);
+        using var _ = await writeLock.EnterAsync();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var session = await db.Sessions.SingleOrDefaultAsync(s => s.PcId == pcId && s.State != SessionState.Ended);
+        if (session is not { Paused: PauseKind.Restart }) return;
+        session.Unpause();
+        await db.SaveChangesAsync();
+    }
+
+    // ---- Pindah PC ----
+
+    // Free PCs of the same class: online, no session, nobody on the saldo screen, not "Perlu dicek", not restarting.
+    public async Task<IReadOnlyList<MoveTarget>> MoveTargetsAsync(int fromPcId)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var from = await db.Pcs.SingleAsync(p => p.Id == fromPcId);
+        return await FreeSameClassAsync(db, from);
+    }
+
+    public async Task<string> MoveAsync(OperatorSession op, int fromPcId, int toPcId, string? reason, string? note)
+    {
+        var (who, _) = Who(op);
+        if (MoveReasons.Error(reason, note) is { } error) throw new InvalidOperationException(error);
+        var why = TimeAdjust.Text(reason!, note);
+
+        using var _ = await writeLock.EnterAsync();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var from = await db.Pcs.SingleAsync(p => p.Id == fromPcId);
+        var to = await db.Pcs.SingleAsync(p => p.Id == toPcId);
+        var session = await RunningAsync(db, from);   // works when the old PC is offline too
+        if (!(await FreeSameClassAsync(db, from)).Any(t => t.PcId == toPcId))
+            throw new InvalidOperationException($"PC {to.Number:00} tidak bisa dipakai untuk pindah (harus kosong, online, kelas sama).");
+
+        session.MoveTo(to.Id);
+        if (session.Paused == PauseKind.Restart) session.Unpause();   // the new PC is not restarting
+        foreach (var o in await db.PendingOrders.Where(o => o.PcId == from.Id && o.Status == OrderStatus.Pending).ToListAsync())
+            o.MoveToPc(to.Id);
+
+        Log(db, from, who.Id, PcActions.MovedOut, $"ke PC {to.Number:00} · {why}");
+        Log(db, to, who.Id, PcActions.MovedIn, $"dari PC {from.Number:00} · {why}");
+        if (reason == MoveReasons.Broken)
+        {
+            from.MarkNeedsCheck(note);
+            Log(db, from, who.Id, PcActions.NeedsCheck, "login ditolak sampai \"Tandai OK\"");
+        }
+        await db.SaveChangesAsync();
+        return $"Pindah dari PC {from.Number:00} ke PC {to.Number:00}. Sisa waktu ikut pindah."
+            + (reason == MoveReasons.Broken ? $" PC {from.Number:00} ditandai Perlu dicek." : "");
+    }
+
+    public async Task<string> MarkOkAsync(OperatorSession op, int pcId)
+    {
+        var (who, _) = Who(op);
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        if (!pc.NeedsCheck) throw new InvalidOperationException("PC ini tidak sedang ditandai Perlu dicek.");
+        pc.MarkOk();
+        Log(db, pc, who.Id, PcActions.MarkedOk, "PC bisa dipakai lagi");
+        await db.SaveChangesAsync();
+        return $"PC {pc.Number:00} OK, bisa dipakai lagi.";
+    }
+
+    // ---- Blokir aplikasi (all PCs) ----
+
+    public async Task<List<string>> BlocklistAsync()
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.BlockedApps.OrderBy(a => a.ExeName).Select(a => a.ExeName).ToListAsync();
+    }
+
+    public async Task<string> BlockAppAsync(OperatorSession op, int pcId, string exeName)
+    {
+        var (who, _) = Who(op);
+        if (AppNames.BlockError(exeName) is { } error) throw new InvalidOperationException(error);
+        var name = AppNames.Normalize(exeName);
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            if (await db.BlockedApps.AnyAsync(a => a.ExeName == name)) throw new InvalidOperationException($"{name} sudah diblokir.");
+            var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+            db.BlockedApps.Add(new BlockedApp(name, Now, who.Id));
+            Log(db, pc, who.Id, PcActions.BlockApp, $"{name} (semua PC)");
+            await db.SaveChangesAsync();
+        }
+        BlocklistChanged?.Invoke(await BlocklistAsync());
+        return $"{name} diblokir di semua PC.";
+    }
+
+    public async Task<string> UnblockAppAsync(OperatorSession op, int pcId, string exeName)
+    {
+        var (who, _) = Who(op);
+        var name = AppNames.Normalize(exeName);
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            var row = await db.BlockedApps.SingleOrDefaultAsync(a => a.ExeName == name)
+                ?? throw new InvalidOperationException($"{name} tidak ada di daftar blokir.");
+            var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+            db.BlockedApps.Remove(row);
+            Log(db, pc, who.Id, PcActions.UnblockApp, $"{name} (semua PC)");
+            await db.SaveChangesAsync();
+        }
+        BlocklistChanged?.Invoke(await BlocklistAsync());
+        return $"{name} boleh dipakai lagi.";
+    }
+
+    // ---- inside ----
+
+    private DateTime Now => time.GetUtcNow().UtcDateTime;
+
+    private static (Operator Who, Shift Shift) Who(OperatorSession op) =>
+        op is { Operator: { } o, Shift: { } s } ? (o, s) : throw new InvalidOperationException("Login dan buka shift dulu.");
+
+    private static async Task<PcSession> RunningAsync(WarnetDbContext db, Pc pc) =>
+        await db.Sessions.SingleOrDefaultAsync(s => s.PcId == pc.Id && s.State != SessionState.Ended)
+        ?? throw new InvalidOperationException($"PC {pc.Number:00} tidak sedang dipakai.");
+
+    private async Task<IReadOnlyList<MoveTarget>> FreeSameClassAsync(WarnetDbContext db, Pc from)
+    {
+        var busy = (await db.Sessions.Where(s => s.State != SessionState.Ended).Select(s => s.PcId).ToListAsync()).ToHashSet();
+        return (await db.Pcs.Where(p => p.PcClassId == from.PcClassId && p.Id != from.Id && !p.NeedsCheck).OrderBy(p => p.Number).ToListAsync())
+            .Where(p => !busy.Contains(p.Id) && heartbeats.IsOnline(p.Id) && !live.IsOff(p.Id) && !live.IsRestarting(p.Id)
+                && !agents.HasMemberOnScreen(p.Id))
+            .Select(p => new MoveTarget(p.Id, p.Number)).ToList();
+    }
+
+    // Ends the session on the PC. Returns the PC number and what happens to the time left.
+    private async Task<(int Number, string Kept)> EndSessionAsync(int pcId, bool mustBeRunning = true)
+    {
+        string kept;
+        int number;
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+            number = pc.Number;
+            var session = await db.Sessions.SingleOrDefaultAsync(s => s.PcId == pcId && s.State != SessionState.Ended);
+            if (session is null)
+            {
+                if (mustBeRunning) throw new InvalidOperationException($"PC {pc.Number:00} tidak sedang dipakai.");
+                return (number, "");
+            }
+            var left = Fmt.Clock(session.SecondsLeft(await SaleService.BatchesOfAsync(db, session, pc.PcClassId), Now));
+            kept = session.TicketId is { } tid
+                ? $"Sisa {left} tetap di tiket {await db.GuestTickets.Where(t => t.Id == tid).Select(t => t.Code).SingleAsync()}."
+                : session.MemberId is { } mid
+                    ? $"Sisa {left} tetap di akun member {await db.Members.Where(m => m.Id == mid).Select(m => m.Username).SingleAsync()}."
+                    : $"Sisa waktu tamu ({left}) hangus.";
+        }
+        await agents.LogoutAsync(pcId);   // same as "Keluar" on the PC: ticket / member keep their hours
+        return (number, kept);
+    }
+
+    private async Task LogAsync(int pcId, int operatorId, string action, string? detail)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        Log(db, await db.Pcs.SingleAsync(p => p.Id == pcId), operatorId, action, detail);
+        await db.SaveChangesAsync();
+    }
+
+    private void Log(WarnetDbContext db, Pc pc, int operatorId, string action, string? detail)
+    {
+        db.PcActionLogs.Add(new PcActionLog(pc.Id, Now, operatorId, action, detail));
+        db.AuditLogs.Add(new AuditLog(Now, operatorId, AuditActions.PcControl, $"PC {pc.Number:00}: {action}{(detail is null ? "" : $" · {detail}")}"));
+    }
+
+    private async Task<int> NumberAsync(int pcId)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.Pcs.Where(p => p.Id == pcId).Select(p => p.Number).SingleAsync();
+    }
+}

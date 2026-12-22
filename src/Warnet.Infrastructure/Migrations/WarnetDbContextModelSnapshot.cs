@@ -44,6 +44,31 @@ namespace Warnet.Infrastructure.Migrations
                     b.ToTable("AuditLogs");
                 });
 
+            modelBuilder.Entity("Warnet.Core.BlockedApp", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("AddedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExeName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("OperatorId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExeName")
+                        .IsUnique();
+
+                    b.ToTable("BlockedApps");
+                });
+
             modelBuilder.Entity("Warnet.Core.GuestTicket", b =>
                 {
                     b.Property<int>("Id")
@@ -497,6 +522,12 @@ namespace Warnet.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("NeedsCheck")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("NeedsCheckNote")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Number")
                         .HasColumnType("INTEGER");
 
@@ -516,147 +547,201 @@ namespace Warnet.Infrastructure.Migrations
                         new
                         {
                             Id = 1,
+                            NeedsCheck = false,
                             Number = 1,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 2,
+                            NeedsCheck = false,
                             Number = 2,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 3,
+                            NeedsCheck = false,
                             Number = 3,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 4,
+                            NeedsCheck = false,
                             Number = 4,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 5,
+                            NeedsCheck = false,
                             Number = 5,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 6,
+                            NeedsCheck = false,
                             Number = 6,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 7,
+                            NeedsCheck = false,
                             Number = 7,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 8,
+                            NeedsCheck = false,
                             Number = 8,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 9,
+                            NeedsCheck = false,
                             Number = 9,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 10,
+                            NeedsCheck = false,
                             Number = 10,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 11,
+                            NeedsCheck = false,
                             Number = 11,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 12,
+                            NeedsCheck = false,
                             Number = 12,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 13,
+                            NeedsCheck = false,
                             Number = 13,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 14,
+                            NeedsCheck = false,
                             Number = 14,
                             PcClassId = 1
                         },
                         new
                         {
                             Id = 15,
+                            NeedsCheck = false,
                             Number = 15,
                             PcClassId = 2
                         },
                         new
                         {
                             Id = 16,
+                            NeedsCheck = false,
                             Number = 16,
                             PcClassId = 2
                         },
                         new
                         {
                             Id = 17,
+                            NeedsCheck = false,
                             Number = 17,
                             PcClassId = 2
                         },
                         new
                         {
                             Id = 18,
+                            NeedsCheck = false,
                             Number = 18,
                             PcClassId = 2
                         },
                         new
                         {
                             Id = 19,
+                            NeedsCheck = false,
                             Number = 19,
                             PcClassId = 2
                         },
                         new
                         {
                             Id = 20,
+                            NeedsCheck = false,
                             Number = 20,
                             PcClassId = 2
                         },
                         new
                         {
                             Id = 21,
+                            NeedsCheck = false,
                             Number = 21,
                             PcClassId = 3
                         },
                         new
                         {
                             Id = 22,
+                            NeedsCheck = false,
                             Number = 22,
                             PcClassId = 3
                         },
                         new
                         {
                             Id = 23,
+                            NeedsCheck = false,
                             Number = 23,
                             PcClassId = 3
                         },
                         new
                         {
                             Id = 24,
+                            NeedsCheck = false,
                             Number = 24,
                             PcClassId = 3
                         });
+                });
+
+            modelBuilder.Entity("Warnet.Core.PcActionLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Detail")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("OperatorId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PcId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PcId", "AtUtc");
+
+                    b.ToTable("PcActionLogs");
                 });
 
             modelBuilder.Entity("Warnet.Core.PcClass", b =>
@@ -723,6 +808,9 @@ namespace Warnet.Infrastructure.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("MemberId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Paused")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("PcId")

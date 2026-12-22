@@ -26,6 +26,8 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
     public DbSet<Member> Members => Set<Member>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<LedgerVoid> LedgerVoids => Set<LedgerVoid>();
+    public DbSet<PcActionLog> PcActionLogs => Set<PcActionLog>();
+    public DbSet<BlockedApp> BlockedApps => Set<BlockedApp>();
 
     // Every context gets the guard that keeps AuditLog and LedgerEntry append-only.
     protected override void OnConfiguring(DbContextOptionsBuilder b) => b.AddInterceptors(AppendOnlyGuard.Instance);
@@ -94,6 +96,16 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
         });
         m.Entity<LedgerEntry>(e => e.HasIndex(x => x.ShiftId));
         m.Entity<LedgerVoid>(e => e.HasIndex(x => x.LedgerEntryId).IsUnique()); // a line can be cancelled only once
+        m.Entity<PcActionLog>(e =>
+        {
+            e.HasIndex(x => new { x.PcId, x.AtUtc });
+            e.Property(x => x.Action).HasMaxLength(50);
+        });
+        m.Entity<BlockedApp>(e =>
+        {
+            e.HasIndex(x => x.ExeName).IsUnique();
+            e.Property(x => x.ExeName).HasMaxLength(100);
+        });
         m.Entity<PendingOrder>(e =>
         {
             e.HasIndex(x => new { x.Status, x.Code });
@@ -124,7 +136,7 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             new { Id = 3, Name = "VIP", Kind = SeatClass.Vip });
 
         m.Entity<Pc>().HasData(Enumerable.Range(1, 24).Select(n =>
-            (object)new { Id = n, Number = n, PcClassId = n <= 14 ? 1 : n <= 20 ? 2 : 3 }).ToArray());
+            (object)new { Id = n, Number = n, PcClassId = n <= 14 ? 1 : n <= 20 ? 2 : 3, NeedsCheck = false }).ToArray());
 
         m.Entity<Package>().HasData(PackagePricing.DefaultPrices.Select((p, i) => (object)new
         {

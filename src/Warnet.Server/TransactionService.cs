@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Warnet.Core;
 using Warnet.Infrastructure;
 
@@ -9,7 +9,10 @@ public sealed record VoidInfo(DateTime AtUtc, string OperatorName, string Reason
 // One row of the Transaksi page.
 public sealed record TxRow(
     long Id, string No, DateTime AtUtc, string Description, LedgerSource Source, string SourceText,
-    string OperatorName, long Amount, bool IsRefund, int ShiftId, bool ShiftOpen, VoidInfo? Void);
+    string OperatorName, long Amount, bool IsRefund, int ShiftId, bool ShiftOpen, VoidInfo? Void)
+{
+    public bool IsFree => Source == LedgerSource.Free;   // "Atur Waktu": Rp0, not income, cannot be cancelled
+}
 
 // Before cancelling: allowed or not, and what will happen.
 public sealed record VoidPreview(TxRow Row, string? Refused, IReadOnlyList<string> Effects)
@@ -32,6 +35,7 @@ public sealed class TransactionService(
         LedgerSource.BillingQris => "Billing – QRIS",
         LedgerSource.FnbCash => "F&B – Tunai",
         LedgerSource.FnbQris => "F&B – QRIS",
+        LedgerSource.Free => "Gratis",
         _ => "Uang kembali"
     };
 
@@ -62,7 +66,7 @@ public sealed class TransactionService(
         var ids = lines.Select(l => l.Id).ToList();
         var voided = (await db.LedgerVoids.Where(v => ids.Contains(v.LedgerEntryId)).Select(v => v.LedgerEntryId).ToListAsync()).ToHashSet();
 
-        var income = lines.Where(l => !l.IsRefund && !voided.Contains(l.Id)).ToList();
+        var income = lines.Where(l => !l.IsRefund && !l.IsFree && !voided.Contains(l.Id)).ToList();
         long Sum(LedgerSource s) => income.Where(l => l.Source == s).Sum(l => l.Amount);
         var cashIn = income.Where(l => l.IsCash).Sum(l => l.Amount);
         var cashOut = lines.Where(l => l.IsRefund).Sum(l => l.Amount);
@@ -118,6 +122,7 @@ public sealed class TransactionService(
     {
         if (await db.LedgerVoids.AnyAsync(v => v.LedgerEntryId == entry.Id)) return No("Transaksi ini sudah dibatalkan.");
         if (entry.IsRefund) return No("Baris uang kembali tidak bisa dibatalkan.");
+        if (entry.IsFree) return No("Waktu gratis tidak bisa dibatalkan. Pakai Atur Waktu (kurangi) di panel PC.");
         if (!await db.Shifts.AnyAsync(s => s.Id == entry.ShiftId && s.ClosedAtUtc == null)) return No("Shift sudah ditutup.");
         if (entry.RefType == "FnbOrder") return No("Pesanan makanan dari PC tidak bisa dibatalkan. Pakai \"Tidak bisa disajikan\".");
 

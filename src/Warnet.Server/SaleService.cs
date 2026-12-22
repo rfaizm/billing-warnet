@@ -301,6 +301,7 @@ public sealed class SaleService(
                 throw new InvalidOperationException($"PC {pc.Number:00} sedang dipakai.");
             if (heartbeats is not null && !heartbeats.IsOnline(pc.Id))
                 throw new InvalidOperationException($"PC {pc.Number:00} offline.");
+            if (pc.NeedsCheck) throw new InvalidOperationException($"PC {pc.Number:00} sedang dicek. Tandai OK dulu.");
         }
         var pcId = req.PcId;
         if (req.Kind == SaleKind.AddToSession)

@@ -36,6 +36,8 @@ public sealed class TestDb : IDisposable
     public TransactionService Tx { get; }
     public ShiftCloseService ShiftClose { get; }
     public OwnerGate Gate { get; }
+    public PcLive Live { get; }
+    public PcControlService Control { get; }
     public const string Pin = "123456";
     // Own clock that never moves: all 24 PCs stay online unless a test says otherwise.
     public HeartbeatMonitor Heartbeats { get; } = new(new FakeTimeProvider());
@@ -62,6 +64,9 @@ public sealed class TestDb : IDisposable
         Tx = new TransactionService(Factory, Time, OwnerPin, writeLock);
         ShiftClose = new ShiftCloseService(Factory, Time);
         Gate = new OwnerGate(Time);
+        Live = new PcLive(Time);
+        Dashboard = new DashboardService(Factory, Time, Heartbeats, Live);
+        Control = new PcControlService(Factory, Time, writeLock, OwnerPin, Heartbeats, Live, Agents);
     }
 
     public WarnetDbContext Db() => Factory.CreateDbContext();
