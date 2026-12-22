@@ -12,8 +12,8 @@ public sealed record PcCard(
     string? UserLabel, long SecondsLeft, int GraceSecondsLeft, int? SessionId, bool Online = true,
     bool Paused = false, bool Restarting = false, bool NeedsCheck = false, bool PoweredOff = false)
 {
-    // Extra word on the card (Alur 6): "Restart…", "Dijeda", "Perlu dicek", "Dimatikan operator".
-    public string? Flag => Restarting ? "Restart…" : Paused ? "Dijeda" : NeedsCheck ? "Perlu dicek" : PoweredOff ? "Dimatikan operator" : null;
+    // Extra word on the card (Alur 6): "Restart…", "Dijeda", "Perlu dicek", "Dimatikan" (by the operator).
+    public string? Flag => Restarting ? "Restart…" : Paused ? "Dijeda" : NeedsCheck ? "Perlu dicek" : PoweredOff ? "Dimatikan" : null;
 }
 
 // Dashboard filter: does a PC card match status + class + search? (null = "Semua")

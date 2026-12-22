@@ -186,7 +186,7 @@ public class PcControlTests
         Assert.Contains($"tetap di tiket {code}", await t.Control.ShutdownAsync(op, Pc03));
 
         var card = (await t.Dashboard.GetCardsAsync()).Single(c => c.Number == 3);
-        Assert.Equal((PcStatus.Offline, "Dimatikan operator"), (card.Status, card.Flag));
+        Assert.Equal((PcStatus.Offline, "Dimatikan"), (card.Status, card.Flag));
         Assert.Equal([AgentCommand.Shutdown], sent);
         await Assert.ThrowsAsync<InvalidOperationException>(() => t.Control.RestartAsync(op, Pc03));
 

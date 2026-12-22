@@ -52,7 +52,7 @@
                     <tr>
                         <td class="muted">@Fmt.Time(l.AtUtc)</td>
                         <td>@l.Description</td>
-                        <td>@(l.Source == LedgerSource.BillingCash ? "Tunai" : "QRIS")</td>
+                        <td>@(l.Source switch { LedgerSource.BillingCash or LedgerSource.FnbCash => "Tunai", LedgerSource.Free => "Gratis", LedgerSource.CashRefund => "Uang kembali", _ => "QRIS" })</td>
                         <td class="num">@Fmt.Rp(l.Amount)</td>
                     </tr>
                 }

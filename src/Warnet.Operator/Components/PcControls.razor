@@ -1,0 +1,328 @@
+﻿@inject PcControlService Control
+@inject PcLive Live
+@inject OperatorSession Session
+@inject ISnackbar Snackbar
+
+@* Alur 6 "Kendali PC" in the dashboard side panel: Atur Waktu, Kendali, Pindah PC, Aplikasi aktif, Riwayat. *@
+@{ var running = Card.SessionId is not null; }
+
+@if (running)
+{
+    <div class="step-label">Atur waktu (gratis, wajib alasan)</div>
+    @if (_adj is { } a)
+    {
+        <div class="card stack ctl-box">
+            <b>@(a.Add ? "+ Tambah waktu gratis" : "− Kurangi waktu")</b>
+            <div class="chips">
+                @foreach (var m in TimeAdjust.Steps)
+                {
+                    <button class="chip @(a.Minutes == m ? "on" : "")" @onclick="() => { a.Minutes = m; a.Error = null; }">@m menit</button>
+                }
+            </div>
+            <div class="muted small-note">Alasan</div>
+            <div class="chips">
+                @foreach (var r in a.Add ? AddReasons : SubReasons)
+                {
+                    <button class="chip @(a.Reason == r ? "on" : "")" @onclick="() => { a.Reason = r; a.Error = null; }">@r</button>
+                }
+            </div>
+            @if (a.Reason == TimeAdjust.Other)
+            {
+                <MudTextField @bind-Value="a.Note" Label="Tulis alasannya (min 3 huruf)" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="60" />
+            }
+            @if (a.Add && TimeAdjust.NeedsPin(a.Minutes))
+            {
+                <MudTextField @bind-Value="a.Pin" Label="PIN owner (lebih dari 30 menit)" InputType="InputType.Password" Variant="Variant.Outlined"
+                              Margin="Margin.Dense" Immediate="true" MaxLength="6" Style="max-width:220px" />
+            }
+            @if (!a.Add)
+            {
+                <div class="muted small-note">Sisa waktu sekarang: <b>@Fmt.Clock(Card.SecondsLeft)</b></div>
+            }
+            @if (a.Error is not null)
+            {
+                <div class="error">@a.Error</div>
+            }
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _adj = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SaveAdjustAsync">Simpan</MudButton>
+            </div>
+            <div class="muted small-note">Dicatat <b>Rp0</b> di Transaksi, dengan alasan.</div>
+        </div>
+    }
+    else
+    {
+        <div class="ctl-grid">
+            <MudButton Variant="Variant.Outlined" OnClick="() => OpenAdjust(add: true)">+ Tambah waktu</MudButton>
+            <MudButton Variant="Variant.Outlined" Disabled="@(Card.Status != PcStatus.Dipakai)" OnClick="() => OpenAdjust(add: false)">− Kurangi waktu</MudButton>
+        </div>
+    }
+}
+
+<div class="step-label">Kendali</div>
+<div class="ctl-grid">
+    @if (running)
+    {
+        <MudButton Variant="Variant.Outlined" OnClick="ToggleKunciAsync">@(Card.Paused ? "Buka kunci" : "Kunci")</MudButton>
+        <MudButton Variant="Variant.Outlined" OnClick="AskLogout">Logout paksa</MudButton>
+    }
+    @if (Card.NeedsCheck)
+    {
+        <MudButton Variant="Variant.Outlined" Color="Color.Success" OnClick="() => RunAsync(() => Control.MarkOkAsync(Session, Card.PcId))">Tandai OK</MudButton>
+    }
+    <MudButton Variant="Variant.Outlined" Disabled="@(!Card.Online || Card.Restarting)" OnClick="AskRestart">Restart</MudButton>
+    <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@(!Card.Online)" OnClick="AskShutdown">Matikan</MudButton>
+</div>
+
+@if (running)
+{
+    @if (_move is { } mv)
+    {
+        <div class="card stack ctl-box">
+            <b>Pindah ke PC lain (kelas @Card.ClassName)</b>
+            @if (_targets.Count == 0)
+            {
+                <div class="refused">Tidak ada PC <b>@Card.ClassName</b> yang kosong. Pindah ke kelas lain tidak boleh (harga beda). Masukkan pelanggan ke antrean (Alur 9).</div>
+                <MudButton Variant="Variant.Outlined" OnClick="() => _move = null">Tutup</MudButton>
+            }
+            else
+            {
+                <div class="chips">
+                    @foreach (var t in _targets)
+                    {
+                        <button class="chip @(mv.To == t.PcId ? "on" : "")" @onclick="() => { mv.To = t.PcId; mv.Error = null; }">PC @t.Number.ToString("00")</button>
+                    }
+                </div>
+                <div class="muted small-note">Alasan</div>
+                <div class="chips">
+                    @foreach (var r in MoveReasons.All)
+                    {
+                        <button class="chip @(mv.Reason == r ? "on" : "")" @onclick="() => { mv.Reason = r; mv.Error = null; }">@r</button>
+                    }
+                </div>
+                @if (mv.Reason is MoveReasons.Other or MoveReasons.Broken)
+                {
+                    <MudTextField @bind-Value="mv.Note" Label="@(mv.Reason == MoveReasons.Broken ? "Rusaknya apa? (boleh kosong)" : "Tulis alasannya (min 3 huruf)")"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="60" />
+                }
+                @if (mv.Reason == MoveReasons.Broken)
+                {
+                    <div class="muted small-note">PC @Card.Number.ToString("00") akan ditandai <b class="red-text">Perlu dicek</b> dan tidak bisa dipakai dulu.</div>
+                }
+                @if (mv.Error is not null)
+                {
+                    <div class="error">@mv.Error</div>
+                }
+                <div class="row">
+                    <MudButton Variant="Variant.Outlined" OnClick="() => _move = null">Batal</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="MoveAsync">Pindahkan</MudButton>
+                </div>
+            }
+            <div class="muted small-note">Sisa waktu, tiket / akun member, dan pesanan tunai ikut pindah.</div>
+        </div>
+    }
+    else
+    {
+        <MudButton Variant="Variant.Outlined" FullWidth="true" OnClick="OpenMoveAsync">Pindah ke PC lain</MudButton>
+    }
+}
+
+@if (Card.Online)
+{
+    <div class="step-label">Aplikasi aktif</div>
+    @if (_apps.Count == 0)
+    {
+        <div class="muted small-note">Tidak ada aplikasi terbuka (atau PC belum mengirim daftarnya).</div>
+    }
+    @foreach (var app in _apps)
+    {
+        <div class="app-row">
+            <span>@app</span>
+            @if (_blocked.Contains(app))
+            {
+                <span class="tag-red">diblokir</span>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="() => AskBlock(app)">Blokir</MudButton>
+            }
+        </div>
+    }
+}
+@if (_blocked.Count > 0)
+{
+    <div class="muted small-note">
+        Diblokir di <b>semua PC</b>:
+        @foreach (var app in _blocked)
+        {
+            <span class="tag-red">@app <button class="x-mini" title="Buka blokir @app" aria-label="Buka blokir @app"
+                                                @onclick="() => RunAsync(() => Control.UnblockAppAsync(Session, Card.PcId, app))">✕</button></span>
+        }
+    </div>
+}
+
+@if (_history.Count > 0)
+{
+    <div class="step-label">Riwayat PC ini</div>
+    <div class="history">
+        @foreach (var h in _history)
+        {
+            <div><span class="muted">@Fmt.Time(h.AtUtc)</span> · <b>@h.Action</b>@(h.Detail is null ? "" : $" · {h.Detail}") · <span class="muted">@h.OperatorName</span></div>
+        }
+    </div>
+}
+
+@if (_confirm is { } c)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:460px">
+            <div class="title" style="font-size:1.3rem;margin:0">@c.Title</div>
+            <div>@c.Body</div>
+            @if (c.Red is not null)
+            {
+                <div class="red-text"><b>@c.Red</b></div>
+            }
+            <div class="row" style="justify-content:flex-end">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _confirm = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="@(c.Danger ? Color.Error : Color.Primary)" Disabled="_busy" OnClick="ConfirmAsync">@c.Ok</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public PcCard Card { get; set; } = null!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public EventCallback<int> OnMoved { get; set; }   // the customer is now on this PC
+
+    private static readonly string[] AddReasons = [TimeAdjust.Compensation, TimeAdjust.Promo, TimeAdjust.Other];
+    private static readonly string[] SubReasons = [TimeAdjust.WrongInput, TimeAdjust.Other];
+
+    private sealed class Adjust
+    {
+        public bool Add;
+        public int Minutes = 30;
+        public string? Reason, Note, Pin, Error;
+    }
+
+    private sealed class Move
+    {
+        public int? To;
+        public string? Reason, Note, Error;
+    }
+
+    private sealed record Confirm(string Title, string Body, string? Red, string Ok, bool Danger, Func<Task<string>> Action);
+
+    private Adjust? _adj;
+    private Move? _move;
+    private Confirm? _confirm;
+    private bool _busy;
+    private int _pcId;
+    private IReadOnlyList<PcLogRow> _history = [];
+    private IReadOnlyList<string> _apps = [];
+    private List<string> _blocked = [];
+    private IReadOnlyList<MoveTarget> _targets = [];
+
+    // Called on every dashboard refresh (each second): history, apps and blocklist stay fresh.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_pcId != Card.PcId) { _adj = null; _move = null; _confirm = null; _pcId = Card.PcId; }
+        _history = await Control.HistoryAsync(Card.PcId);
+        _apps = Live.Apps(Card.PcId);
+        _blocked = await Control.BlocklistAsync();
+    }
+
+    private void OpenAdjust(bool add)
+    {
+        _adj = new Adjust { Add = add };
+        _move = null;
+    }
+
+    private async Task SaveAdjustAsync()
+    {
+        var a = _adj!;
+        if (a.Reason is null) { a.Error = "Pilih alasan dulu."; return; }
+        _busy = true;
+        try
+        {
+            var msg = await Control.AdjustTimeAsync(Session, Card.PcId, a.Add ? a.Minutes : -a.Minutes, a.Reason, a.Note, a.Pin);
+            Snackbar.Add(msg + " Dicatat Rp0 di Transaksi.", Severity.Success);
+            _adj = null;
+            await OnChanged.InvokeAsync();
+        }
+        catch (InvalidOperationException ex) { a.Error = ex.Message; a.Pin = null; }
+        finally { _busy = false; }
+    }
+
+    private Task ToggleKunciAsync() => Card.Paused
+        ? RunAsync(() => Control.ResumeAsync(Session, Card.PcId))
+        : RunAsync(() => Control.PauseAsync(Session, Card.PcId));
+
+    // A guest without ticket ("Tamu") loses the time left; ticket and member keep it.
+    private bool Keeps => Card.UserLabel is { } u && u != "Tamu";
+
+    private void AskLogout() => _confirm = new Confirm(
+        $"Logout paksa PC {Card.Number:00}?",
+        $"Sesi {Card.UserLabel} selesai sekarang." + (Keeps ? $" Sisa waktu disimpan di {(Card.UserLabel!.StartsWith("Tiket") ? "tiket" : "akun member")}." : ""),
+        Keeps ? null : "Tamu tanpa tiket: sisa waktu hilang.",
+        "Logout paksa", true, () => Control.ForceLogoutAsync(Session, Card.PcId));
+
+    private void AskRestart() => _confirm = new Confirm(
+        $"Restart PC {Card.Number:00}?",
+        Card.SessionId is null ? "PC dinyalakan ulang." : $"PC sedang dipakai {Card.UserLabel}. Waktu berhenti selama restart, lalu sesi lanjut otomatis.",
+        null, "Restart", false, () => Control.RestartAsync(Session, Card.PcId));
+
+    private void AskShutdown() => _confirm = new Confirm(
+        $"Matikan PC {Card.Number:00}?",
+        Card.SessionId is null ? "PC dimatikan. Nyalakan lagi dengan tombol power di PC."
+            : $"PC sedang dipakai {Card.UserLabel}. Sesi selesai." + (Keeps ? " Sisa waktu disimpan." : ""),
+        Card.SessionId is not null && !Keeps ? "Tamu tanpa tiket: sisa waktu hilang." : null,
+        "Matikan", true, () => Control.ShutdownAsync(Session, Card.PcId));
+
+    private void AskBlock(string app) => _confirm = new Confirm(
+        $"Blokir {app}?",
+        $"{app} diblokir di semua PC dan langsung ditutup di PC yang sedang membukanya.",
+        null, "Blokir", true, () => Control.BlockAppAsync(Session, Card.PcId, app));
+
+    private async Task ConfirmAsync()
+    {
+        var action = _confirm!.Action;
+        _busy = true;
+        await RunAsync(action);
+        _confirm = null;
+        _busy = false;
+    }
+
+    private async Task OpenMoveAsync()
+    {
+        _targets = await Control.MoveTargetsAsync(Card.PcId);
+        _move = new Move();
+        _adj = null;
+    }
+
+    private async Task MoveAsync()
+    {
+        var mv = _move!;
+        if (mv.To is null) { mv.Error = "Pilih PC tujuan."; return; }
+        _busy = true;
+        try
+        {
+            var msg = await Control.MoveAsync(Session, Card.PcId, mv.To.Value, mv.Reason, mv.Note);
+            Snackbar.Add(msg, Severity.Success);
+            _move = null;
+            await OnMoved.InvokeAsync(mv.To.Value);
+        }
+        catch (InvalidOperationException ex) { mv.Error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task RunAsync(Func<Task<string>> action)
+    {
+        try
+        {
+            Snackbar.Add(await action(), Severity.Success);
+            await OnChanged.InvokeAsync();
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

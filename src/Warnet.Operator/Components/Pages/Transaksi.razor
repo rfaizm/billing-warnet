@@ -47,6 +47,7 @@
                     <td>
                         <span class="desc">@r.Description</span>
                         @if (r.IsRefund) { <span class="tag-red">Uang kembali</span> }
+                        @if (r.IsFree) { <span class="tag-green">Rp0 · gratis</span> }
                         @if (r.Void is { } v)
                         {
                             <div class="void-line">Dibatalkan @Fmt.Time(v.AtUtc) · @v.OperatorName · @v.Reason@(v.Note is null ? "" : $" ({v.Note})")</div>
@@ -60,7 +61,7 @@
                         {
                             <span class="muted small-note">Shift sudah ditutup</span>
                         }
-                        else if (r.Void is null && !r.IsRefund)
+                        else if (r.Void is null && !r.IsRefund && !r.IsFree)
                         {
                             <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="() => OpenVoidAsync(r)">Batalkan</MudButton>
                         }

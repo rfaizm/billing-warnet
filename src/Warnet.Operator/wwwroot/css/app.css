@@ -298,3 +298,17 @@ td.over { color: var(--gold); }
 .bar-row b { text-align: right; color: #fff; }
 .bar { height: 18px; border-radius: 4px; background: var(--blue); }
 .bar.old { background: #4B5563; }
+
+/* Alur 6: kendali PC */
+.flag { font-size: .7rem; border-radius: 6px; padding: 1px 6px; margin-left: 4px; font-weight: 600; }
+.flag-orange { color: var(--gold); border: 1px solid var(--gold); }
+.flag-red { color: var(--red); border: 1px solid var(--red); }
+.flag-gray { color: var(--muted); border: 1px solid var(--muted); }
+.ctl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ctl-box { padding: 12px; gap: 8px; }
+.app-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--border); font-size: .9rem; }
+.history { display: flex; flex-direction: column; gap: 4px; font-size: .82rem; }
+.red-text { color: var(--red); }
+.x-mini { background: none; border: 0; color: var(--red); cursor: pointer; padding: 0 2px; font-size: .8rem; }
+.tag-green { font-size: .7rem; border-radius: 6px; padding: 1px 6px; margin-left: 6px; border: 1px solid var(--green); color: var(--green); }
+.side-panel .step-label { margin-top: 10px; }

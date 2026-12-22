@@ -5,10 +5,18 @@
 //   dotnet run --project src/Warnet.FakeAgent -- --pcs 1-10,15 --server http://localhost:5000
 //
 // Stop with Ctrl+C (the PCs go Offline on the dashboard after 15 s).
+//
+// Alur 6: each fake PC reports a few running apps, closes blocked apps, and acts out
+// Restart (offline ~12 s, then back) and Matikan (off; "power button" pressed again after 60 s).
 using Microsoft.AspNetCore.SignalR.Client;
 using Warnet.Contracts;
 
 const string DevToken = "dev-agent-token"; // DEV ONLY. Real pairing = Alur 11.
+string[][] appSets =
+[
+    ["valorant.exe", "discord.exe", "chrome.exe"], ["mobilelegends.exe", "spotify.exe"], ["dota2.exe", "discord.exe"],
+    ["genshinimpact.exe"], ["pubg.exe", "chrome.exe", "steam.exe"]
+];
 
 var pcs = ParsePcs(Arg("--pcs") ?? "1-24");
 var server = Arg("--server") ?? "http://localhost:5000";
@@ -23,6 +31,35 @@ async Task RunPcAsync(int number, CancellationToken ct)
 {
     var conn = new HubConnectionBuilder().WithUrl($"{server}/hubs/agent").WithAutomaticReconnect().Build();
     PcScreen? lastScreen = null;
+    var apps = appSets[number % appSets.Length].ToList();
+    var blocked = new HashSet<string>();
+    var offUntil = DateTimeOffset.MinValue;   // restarting / switched off: no connection until then
+
+    void ApplyBlocklist(IEnumerable<string> names)
+    {
+        lock (apps)
+        {
+            blocked = [.. names];
+            foreach (var app in apps.Where(blocked.Contains).ToList())
+            {
+                apps.Remove(app);
+                Console.WriteLine($"PC {number:00}: {app} ditutup (diblokir)");
+            }
+        }
+    }
+
+    conn.On<List<string>>(nameof(IAgentClient.Blocklist), ApplyBlocklist);
+    conn.On<AgentCommand>(nameof(IAgentClient.Command), cmd =>
+    {
+        var seconds = cmd == AgentCommand.Restart ? 12 : 60;
+        offUntil = DateTimeOffset.UtcNow.AddSeconds(seconds);
+        Console.WriteLine(cmd == AgentCommand.Restart
+            ? $"PC {number:00}: RESTART (simulasi, hidup lagi ~{seconds} dtk)"
+            : $"PC {number:00}: DIMATIKAN operator (simulasi, dinyalakan lagi setelah {seconds} dtk)");
+        lock (apps) apps.Clear();
+        _ = conn.StopAsync();
+        return Task.CompletedTask;
+    });
     conn.On<PcStateDto>(nameof(IAgentClient.PcState), s =>
     {
         if (s.Screen == lastScreen) return;
@@ -36,24 +73,36 @@ async Task RunPcAsync(int number, CancellationToken ct)
     {
         var r = await conn.InvokeAsync<HelloResult>("Hello", new AgentHello(number, DevToken), ct);
         if (!r.Ok) Console.WriteLine($"PC {number:00}: ditolak: {r.Error}");
+        if (r.Blocklist is { } list) ApplyBlocklist(list);
     }
 
     while (!ct.IsCancellationRequested)
     {
         try
         {
-            if (conn.State == HubConnectionState.Disconnected)
+            if (DateTimeOffset.UtcNow < offUntil) { /* restarting / off */ }
+            else
             {
-                await conn.StartAsync(ct);
-                await HelloAsync();
-                Console.WriteLine($"PC {number:00}: online");
+                if (conn.State == HubConnectionState.Disconnected)
+                {
+                    lock (apps) if (apps.Count == 0) apps.AddRange(appSets[number % appSets.Length].Where(a => !blocked.Contains(a)));
+                    await conn.StartAsync(ct);
+                    await HelloAsync();
+                    Console.WriteLine($"PC {number:00}: online");
+                }
+                if (conn.State == HubConnectionState.Connected)
+                {
+                    await conn.InvokeAsync("Heartbeat", ct);
+                    List<string> now;
+                    lock (apps) now = [.. apps];
+                    await conn.InvokeAsync("ReportApps", now, ct);
+                }
             }
-            if (conn.State == HubConnectionState.Connected) await conn.InvokeAsync("Heartbeat", ct);
         }
         catch (OperationCanceledException) { break; }
         catch (Exception ex) { Console.WriteLine($"PC {number:00}: belum terhubung ({ex.GetBaseException().Message})"); }
 
-        try { await Task.Delay(TimeSpan.FromSeconds(5), ct); } catch (OperationCanceledException) { break; }
+        try { await Task.Delay(TimeSpan.FromSeconds(DateTimeOffset.UtcNow < offUntil ? 1 : 5), ct); } catch (OperationCanceledException) { break; }
     }
     await conn.DisposeAsync();
 }
