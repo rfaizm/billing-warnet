@@ -29,7 +29,10 @@ else
 
         @if (_exportPath is not null)
         {
-            <div class="banner-green"><span>Excel tersimpan: <b>@_exportPath</b></span></div>
+            <div class="banner-green">
+                <span>Excel tersimpan: <b>@_exportPath</b></span>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Tutup" Title="Tutup" OnClick="() => _exportPath = null" />
+            </div>
         }
 
         @switch (_tab)
