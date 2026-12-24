@@ -1,8 +1,11 @@
-@page "/data-awal"
+﻿@page "/data-awal"
 @page "/pengaturan"
 @implements IDisposable
 @inject NavigationManager Nav
 @inject OwnerGate Gate
+@inject OwnerPinService OwnerPin
+@inject OperatorSession Session
+@inject ISnackbar Snackbar
 
 @* Owner-only pages that come later. The owner PIN gate already works. *@
 @if (!Gate.IsOpen(Area))
@@ -15,6 +18,25 @@ else
         <div class="title" style="font-size:1.4rem">@Name.ToUpperInvariant()</div>
         <p class="muted">@Later</p>
     </div>
+    @if (!IsDataAwal)
+    {
+        @* Alur 7: GANTI PIN OWNER *@
+        <div class="card stack" style="max-width:420px">
+            <div class="step-label">Ganti PIN owner</div>
+            <div class="muted small-note">PIN lama</div>
+            <MudTextField @bind-Value="_old" Placeholder="6 angka" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="6" />
+            <div class="muted small-note">PIN baru</div>
+            <MudTextField @bind-Value="_new" Placeholder="6 angka" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="6" />
+            <div class="muted small-note">Ulangi PIN baru</div>
+            <MudTextField @bind-Value="_repeat" Placeholder="6 angka" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="6" />
+            @if (_error is not null)
+            {
+                <div class="error">@_error</div>
+            }
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="ChangePinAsync">SIMPAN PIN BARU</MudButton>
+            <div class="muted small-note">Jangan pakai angka sama semua, 123456, atau 654321. PIN lama langsung tidak berlaku.</div>
+        </div>
+    }
 }
 
 @code {
@@ -23,7 +45,23 @@ else
     private string Name => IsDataAwal ? "Data Awal" : "Pengaturan";
     private string Later => IsDataAwal
         ? "Pindahan paket lama + pemasukan lama per bulan dibuat di Alur 12."
-        : "Harga & paket, PC & kelas, operator, printer, backup, PIN owner dibuat di alur berikutnya.";
+        : "Harga & paket, PC & kelas, operator, printer, backup dibuat di alur berikutnya. Ganti PIN owner sudah bisa (di bawah).";
+
+    private string? _old, _new, _repeat, _error;
+    private bool _busy;
+
+    private async Task ChangePinAsync()
+    {
+        _busy = true;
+        try
+        {
+            await OwnerPin.ChangeAsync(Session, _old, _new, _repeat);
+            Snackbar.Add("PIN owner diganti. Mulai sekarang pakai PIN baru.", Severity.Success);
+            _old = _new = _repeat = _error = null;
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; _old = null; }
+        finally { _busy = false; }
+    }
 
     protected override void OnInitialized() => Gate.Changed += Redraw;
     private void Redraw() => InvokeAsync(StateHasChanged);

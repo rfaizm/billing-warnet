@@ -56,17 +56,45 @@ else
                         @foreach (var kv in d.PerOperator) { <div class="sum-row"><span>@kv.Key</span><b>@Fmt.Rp(kv.Value)</b></div> }
                     </div>
                 </div>
+                <div class="card stack">
+                    <div class="step-label">Pergerakan kas (bukan pemasukan)</div>
+                    @if (d.Moves is not { Count: > 0 })
+                    {
+                        <div class="muted">Tidak ada Tarik / Tambah Kas.</div>
+                    }
+                    else
+                    {
+                        <table class="sales tx">
+                            <tr class="muted"><td>JAM</td><td>NO</td><td>JENIS</td><td>ALASAN</td><td>SAKSI</td><td class="num">JUMLAH</td></tr>
+                            @foreach (var m in d.Moves)
+                            {
+                                <tr class="@(m.Void is null ? "" : "voided")">
+                                    <td class="muted">@Fmt.Time(m.AtUtc)</td><td>@m.No</td><td><span class="desc">@m.TypeName</span></td>
+                                    <td><span class="desc">@m.ReasonText</span>@if (m.Void is { } v) { <div class="void-line">Dibatalkan @Fmt.Time(v.AtUtc) · @v.OperatorName · @CashRules.Text(v.Reason, v.Note)</div> }</td>
+                                    <td>@m.Witness</td>
+                                    <td class="num @(m.Type == CashMovementType.Withdraw ? "neg" : "")">@(m.Type == CashMovementType.Withdraw ? "−" : "+")@Fmt.Rp(m.Amount)</td>
+                                </tr>
+                            }
+                        </table>
+                    }
+                </div>
                 break;
 
             case Tab.Shifts:
                 <table class="sales">
-                    <tr class="muted"><td>OPERATOR</td><td>SHIFT</td><td class="num">PENDAPATAN</td><td class="num">KAS SEHARUSNYA</td><td class="num">DIHITUNG</td><td class="num">SELISIH</td></tr>
+                    <tr class="muted"><td>OPERATOR</td><td>SHIFT</td><td class="num">PENDAPATAN</td><td class="num">TAMBAH / TARIK</td><td class="num">KAS SEHARUSNYA</td><td class="num">DIHITUNG</td><td class="num">SELISIH</td></tr>
                     @foreach (var s in _shifts)
                     {
                         <tr>
-                            <td>@s.OperatorName</td>
+                            <td>@s.OperatorName
+                                @if (PinWarning.Text(s.WrongPins) is { } pinWarn)
+                                {
+                                    <div class="void-line">⚠ @pinWarn</div>
+                                }
+                            </td>
                             <td>@Fmt.Time(s.OpenedAtUtc) – @(s.ClosedAtUtc is { } c ? Fmt.Time(c) : "…")</td>
                             <td class="num">@Fmt.Rp(s.Income)</td>
+                            <td class="num">+@Fmt.Rp(s.TopUp) / −@Fmt.Rp(s.Withdraw)</td>
                             <td class="num">@Fmt.Rp(s.Expected)</td>
                             <td class="num">@(s.Counted is { } x ? Fmt.Rp(x) : "Masih buka")</td>
                             <td class="num @(s.Difference < 0 ? "neg" : s.Difference > 0 ? "over" : "")">

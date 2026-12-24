@@ -1,6 +1,7 @@
 ﻿@using Warnet.Infrastructure
 @page "/tutup-shift"
 @inject ShiftCloseService ShiftClose
+@inject CashService Cash
 @inject OperatorSession Session
 @inject OwnerGate Gate
 @inject PreviewPrinter Printer
@@ -34,7 +35,11 @@ else if (_warnings is { } w && Session.Shift is { } shift)
         {
             <div class="note-yellow">@w.PcsPlaying PC masih dipakai. Tidak apa-apa: PC tetap jalan, operator berikutnya melanjutkan.</div>
         }
-        @if (w.WrongOwnerPins > 0)
+        @if (PinWarning.Text(w.WrongOwnerPins) is { } pinWarn)
+        {
+            <div class="pin-warning">⚠ @pinWarn</div>
+        }
+        else if (w.WrongOwnerPins > 0)
         {
             <div class="note-orange">Ada @w.WrongOwnerPins percobaan PIN owner yang salah di shift ini.</div>
         }
@@ -56,7 +61,12 @@ else if (_warnings is { } w && Session.Shift is { } shift)
                     <div class="sum-row"><span class="muted">Kas seharusnya</span><i class="muted">tersembunyi</i></div>
                     <MudNumericField T="long" @bind-Value="_counted" Label="Uang dihitung" Variant="Variant.Outlined" Adornment="Adornment.Start"
                                      AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Class="big-money" />
+                    @if (_error is not null && _numbers is null)
+                    {
+                        <div class="error">@_error</div>
+                    }
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" OnClick="LockCountAsync">KUNCI HITUNGAN</MudButton>
+                    <div class="muted small-note">Setelah dikunci, tidak bisa Tarik / Tambah Kas lagi di shift ini.</div>
                 }
                 else
                 {
@@ -66,7 +76,8 @@ else if (_warnings is { } w && Session.Shift is { } shift)
                         <div class="sum-row"><span class="muted">Uang dihitung (dikunci)</span><b>@Fmt.Rp(_counted)</b></div>
                         <div class="sum-row"><span class="muted">Tunai masuk</span><b>+@Fmt.Rp(n.CashIn)</b></div>
                         <div class="sum-row"><span class="muted">Uang kembali</span><b>−@Fmt.Rp(n.CashOut)</b></div>
-                        <div class="sum-row"><span class="muted">Tarik / Tambah Kas</span><b>@Fmt.Rp(n.CashMovements)</b></div>
+                        <div class="sum-row"><span class="muted">+ Tambah Kas</span><b>+@Fmt.Rp(n.CashTopUp)</b></div>
+                        <div class="sum-row"><span class="muted">− Tarik Kas</span><b>−@Fmt.Rp(n.CashWithdraw)</b></div>
                         <div class="sum-total"><span>Kas seharusnya</span><b>@Fmt.Rp(n.Expected)</b></div>
                         @if (diff == 0)
                         {
@@ -81,6 +92,16 @@ else if (_warnings is { } w && Session.Shift is { } shift)
                             <div class="diff over">Lebih @Fmt.Rp(diff)</div>
                         }
                     </div>
+                    @if (_moves.Count > 0)
+                    {
+                        <div class="step-label">Pergerakan kas</div>
+                        <div class="history">
+                            @foreach (var m in _moves)
+                            {
+                                <div class="@(m.Void is null ? "" : "struck")">@Fmt.Time(m.AtUtc) · @m.No · <b>@m.TypeName</b> @(m.Type == CashMovementType.Withdraw ? "−" : "+")@Fmt.Rp(m.Amount) · @m.ReasonText · saksi @m.Witness@(m.Void is null ? "" : " · DIBATALKAN")</div>
+                            }
+                        </div>
+                    }
                     @if (diff != 0)
                     {
                         <MudTextField @bind-Value="_note" Label="Catatan selisih (wajib)" Variant="Variant.Outlined" Immediate="true" Lines="2" />
@@ -120,16 +141,31 @@ else if (_warnings is { } w && Session.Shift is { } shift)
     private bool _confirm, _busy;
     private ShiftReport? _report;
 
+    private IReadOnlyList<CashMoveRow> _moves = [];
+
     protected override async Task OnInitializedAsync()
     {
-        if (Session.Shift is { } s) _warnings = await ShiftClose.WarningsAsync(s.Id);
+        if (Session.Shift is not { } s) return;
+        _warnings = await ShiftClose.WarningsAsync(s.Id);
+        // Already locked earlier (page opened again): show the numbers with the locked amount.
+        if (await ShiftClose.LockedCountAsync(s.Id) is { } locked)
+        {
+            _counted = locked;
+            _numbers = await ShiftClose.NumbersAsync(s.Id);
+            _moves = await Cash.ListAsync(s.Id);
+        }
     }
 
-    // Blind count: the amount is locked first, then the numbers are shown.
+    // Blind count: the amount is locked first (saved on the server: no more Tarik / Tambah Kas), then the numbers are shown.
     private async Task LockCountAsync()
     {
-        _numbers = await ShiftClose.NumbersAsync(Session.Shift!.Id);
-        _warnings = await ShiftClose.WarningsAsync(Session.Shift.Id);
+        try
+        {
+            _numbers = await ShiftClose.LockCountAsync(Session, _counted);
+            _moves = await Cash.ListAsync(Session.Shift!.Id);
+            _warnings = await ShiftClose.WarningsAsync(Session.Shift.Id);
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
     }
 
     private async Task CloseAsync()

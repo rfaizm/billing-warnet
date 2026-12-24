@@ -1,0 +1,263 @@
+﻿@page "/kas"
+@using Warnet.Infrastructure
+@inject CashService Cash
+@inject ShiftCloseService ShiftClose
+@inject OperatorSession Session
+@inject PreviewPrinter Printer
+
+@* Alur 7 "Tarik / Tambah Kas": the owner takes money out of / puts money into the drawer. Owner PIN; the operator on duty is the witness.
+   Not income and not expense. After a save: a big "BERHASIL" pop-up (Faiz's request). *@
+<div class="sell">
+    <div class="card stack" style="width:480px;flex-shrink:0">
+        <div class="title" style="font-size:1.3rem;margin:0">Tarik / Tambah Kas</div>
+        @if (_locked)
+        {
+            <div class="refused">Hitungan uang sudah dikunci di Tutup Shift. Tidak bisa tarik / tambah / batal lagi di shift ini.</div>
+        }
+        else
+        {
+            <div class="chips">
+                <button class="chip @(_type == CashMovementType.Withdraw ? "on" : "")" @onclick="() => SetType(CashMovementType.Withdraw)">Tarik Kas</button>
+                <button class="chip @(_type == CashMovementType.TopUp ? "on" : "")" @onclick="() => SetType(CashMovementType.TopUp)">Tambah Kas</button>
+            </div>
+            <div class="muted small-note">@(_type == CashMovementType.Withdraw ? "Uang diambil dari laci (misalnya disetor ke owner)." : "Uang dimasukkan ke laci (misalnya uang kembalian).")</div>
+
+            <div class="muted small-note">Jumlah</div>
+            <MudNumericField T="long" @bind-Value="_amount" Placeholder="0" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp"
+                             Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Class="big-money" />
+            <div class="chips small">
+                @foreach (var q in CashRules.QuickAmounts)
+                {
+                    <button class="chip @(_amount == q ? "on" : "")" @onclick="() => _amount = q">@Fmt.Rp(q).Replace("Rp", "")</button>
+                }
+            </div>
+
+            <div class="muted small-note">Alasan</div>
+            <div class="chips">
+                @foreach (var r in CashRules.ReasonsFor(_type))
+                {
+                    <button class="chip @(_reason == r ? "on" : "")" @onclick="() => { _reason = r; _error = null; }">@r</button>
+                }
+            </div>
+            @if (_reason == CashRules.Other)
+            {
+                <div class="muted small-note">Catatan (minimal 3 huruf)</div>
+                <MudTextField @bind-Value="_note" Placeholder="Tulis alasannya…" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="80" />
+            }
+
+            <div class="muted small-note">PIN owner</div>
+            <MudTextField @bind-Value="_pin" Placeholder="6 angka" InputType="InputType.Password" Variant="Variant.Outlined"
+                          Margin="Margin.Dense" Immediate="true" MaxLength="6" />
+            @if (_error is not null)
+            {
+                <div class="error">@_error</div>
+            }
+            <div class="muted small-note">Saksi: <b>@Session.Operator?.DisplayName</b> (operator yang jaga)</div>
+            <MudButton Variant="Variant.Filled" Color="@(_type == CashMovementType.Withdraw ? Color.Secondary : Color.Primary)" Size="Size.Large"
+                       Disabled="_busy" OnClick="SaveAsync">SIMPAN @CashRules.Name(_type).ToUpperInvariant()</MudButton>
+            <div class="muted small-note">Bukan pemasukan dan bukan pengeluaran: hanya mengubah uang yang seharusnya ada di laci.</div>
+        }
+    </div>
+
+    <div class="card stack sell-main">
+        <div class="title" style="font-size:1.2rem;margin:0">Catatan shift ini</div>
+        @if (_rows.Count == 0)
+        {
+            <div class="muted">Belum ada tarik / tambah kas di shift ini.</div>
+        }
+        else
+        {
+            <table class="sales tx">
+                <tr class="muted"><td>JAM</td><td>NO</td><td>JENIS</td><td>ALASAN</td><td>SAKSI</td><td class="num">JUMLAH</td><td></td></tr>
+                @foreach (var r in _rows)
+                {
+                    <tr class="@(r.Void is not null ? "voided" : "")">
+                        <td class="muted">@Fmt.Time(r.AtUtc)</td>
+                        <td>@r.No</td>
+                        <td><span class="desc">@r.TypeName</span></td>
+                        <td>
+                            <span class="desc">@r.ReasonText</span>
+                            @if (r.Void is { } v)
+                            {
+                                <div class="void-line">Dibatalkan @Fmt.Time(v.AtUtc) · @v.OperatorName · @CashRules.Text(v.Reason, v.Note)</div>
+                            }
+                        </td>
+                        <td>@r.Witness</td>
+                        <td class="num @(r.Type == CashMovementType.Withdraw ? "neg" : "")">@(r.Type == CashMovementType.Withdraw ? "−" : "+")@Fmt.Rp(r.Amount)</td>
+                        <td class="actions">
+                            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => PrintAsync(r)">Cetak slip</MudButton>
+                            @if (r.Void is null && !_locked)
+                            {
+                                <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="() => OpenVoid(r)">Batalkan</MudButton>
+                            }
+                        </td>
+                    </tr>
+                }
+            </table>
+        }
+        <div class="muted small-note">Catatan tidak bisa diubah atau dihapus. Salah? Batalkan dengan alasan + PIN owner; barisnya tetap terlihat.</div>
+    </div>
+</div>
+
+@if (_done is { } d)
+{
+    @* SUCCESS / CANCELLED pop-up *@
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack done-card" style="width:440px">
+            <div class="done-check">✓</div>
+            <div class="title" style="font-size:1.4rem;margin:0;text-align:center">@d.Title</div>
+            <div class="done-amount">@Fmt.Rp(d.Row.Amount)</div>
+            <div class="summary">
+                <div class="sum-row"><span class="muted">No</span><b>@d.Row.No</b></div>
+                <div class="sum-row"><span class="muted">Jam</span><b>@Fmt.Time(d.Cancelled ? d.Row.Void!.AtUtc : d.Row.AtUtc)</b></div>
+                <div class="sum-row"><span class="muted">Alasan</span><b>@(d.Cancelled ? CashRules.Text(d.Row.Void!.Reason, d.Row.Void.Note) : d.Row.ReasonText)</b></div>
+                <div class="sum-row"><span class="muted">Saksi</span><b>@d.Row.Witness</b></div>
+            </div>
+            <div class="note-green">@d.Line</div>
+            @if (_slip is not null)
+            {
+                <pre class="receipt">@string.Join("\n", _slip)</pre>
+            }
+            <div class="row" style="justify-content:flex-end">
+                @if (!d.Cancelled)
+                {
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="() => PrintAsync(d.Row)">Cetak slip</MudButton>
+                }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CloseDone">OK</MudButton>
+            </div>
+        </div>
+    </div>
+}
+else if (_slip is not null)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:380px">
+            <div class="title" style="font-size:1.2rem;margin:0">Slip dicetak</div>
+            <pre class="receipt">@string.Join("\n", _slip)</pre>
+            <div class="row" style="justify-content:flex-end"><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => _slip = null">OK</MudButton></div>
+        </div>
+    </div>
+}
+
+@if (_void is { } vr)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:480px">
+            <div class="title" style="font-size:1.3rem;margin:0">BATALKAN @vr.Row.No</div>
+            <div><b>@vr.Row.TypeName @Fmt.Rp(vr.Row.Amount)</b> · @vr.Row.ReasonText · @Fmt.Time(vr.Row.AtUtc)</div>
+            <div class="muted small-note">Alasan</div>
+            <div class="chips">
+                @foreach (var r in CashRules.VoidReasons)
+                {
+                    <button class="chip @(vr.Reason == r ? "on" : "")" @onclick="() => { vr.Reason = r; vr.Error = null; }">@r</button>
+                }
+            </div>
+            @if (vr.Reason == CashRules.Other)
+            {
+                <div class="muted small-note">Catatan (minimal 3 huruf)</div>
+                <MudTextField @bind-Value="vr.Note" Placeholder="Tulis alasannya…" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="80" />
+            }
+            <div class="muted small-note">PIN owner</div>
+            <MudTextField @bind-Value="vr.Pin" Placeholder="6 angka" InputType="InputType.Password" Variant="Variant.Outlined"
+                          Margin="Margin.Dense" Immediate="true" MaxLength="6" />
+            @if (vr.Error is not null)
+            {
+                <div class="error">@vr.Error</div>
+            }
+            <div class="row" style="justify-content:flex-end">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _void = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_busy" OnClick="VoidAsync">Batalkan</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private sealed class VoidForm(CashMoveRow row)
+    {
+        public CashMoveRow Row { get; } = row;
+        public string? Reason, Note, Pin, Error;
+    }
+
+    private sealed record Done(CashMoveRow Row, bool Cancelled)
+    {
+        private bool Withdraw => Row.Type == CashMovementType.Withdraw;
+        public string Title => $"{Row.TypeName.ToUpperInvariant()} {(Cancelled ? "DIBATALKAN" : "BERHASIL")}";
+        // A cancel reverses the direction.
+        public string Line => (Withdraw ^ Cancelled)
+            ? $"Uang {Fmt.Rp(Row.Amount)} sekarang diambil dari laci."
+            : $"Uang {Fmt.Rp(Row.Amount)} sekarang masuk ke laci.";
+    }
+
+    private CashMovementType _type = CashMovementType.Withdraw;
+    private long _amount;
+    private string? _reason, _note, _pin, _error;
+    private Guid _requestId = Guid.NewGuid();   // one form = one save (a double click saves once)
+    private bool _busy, _locked;
+    private IReadOnlyList<CashMoveRow> _rows = [];
+    private Done? _done;
+    private VoidForm? _void;
+    private IReadOnlyList<string>? _slip;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (Session.Shift is not { } s) return;
+        _rows = await Cash.ListAsync(s.Id);
+        _locked = await ShiftClose.LockedCountAsync(s.Id) is not null;
+    }
+
+    private void SetType(CashMovementType t)
+    {
+        _type = t;
+        _reason = null;
+        _error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        try
+        {
+            var row = await Cash.SaveAsync(Session, _type, _amount, _reason, _note, _pin, _requestId);
+            _done = new Done(row, Cancelled: false);
+            _amount = 0;
+            _reason = _note = _pin = _error = null;
+            _requestId = Guid.NewGuid();
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; _pin = null; }   // refused: red message only, no pop-up
+        finally { _busy = false; }
+    }
+
+    private void OpenVoid(CashMoveRow r) => _void = new VoidForm(r);
+
+    private async Task VoidAsync()
+    {
+        var v = _void!;
+        _busy = true;
+        try
+        {
+            var row = await Cash.VoidAsync(Session, v.Row.Id, v.Reason, v.Note, v.Pin);
+            _void = null;
+            _done = new Done(row, Cancelled: true);
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex) { v.Error = ex.Message; v.Pin = null; }
+        finally { _busy = false; }
+    }
+
+    private async Task PrintAsync(CashMoveRow r)
+    {
+        var lines = CashService.SlipLines(r);
+        await Printer.PrintLinesAsync(lines);
+        _slip = lines;
+    }
+
+    private void CloseDone()
+    {
+        _done = null;
+        _slip = null;
+    }
+}

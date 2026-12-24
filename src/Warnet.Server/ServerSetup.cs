@@ -46,6 +46,9 @@ public static class ServerSetup
         services.AddSingleton<PcLive>();
         services.AddSingleton<PcControlService>();
         services.AddSingleton<WakeOnLan>();
+
+        // Alur 7: Tarik / Tambah Kas.
+        services.AddSingleton<CashService>();
         services.AddSingleton<AgentService>();
         services.AddSingleton<AgentNotifier>();
         services.AddSignalR();

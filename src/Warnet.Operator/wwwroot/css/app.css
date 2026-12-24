@@ -312,3 +312,12 @@ td.over { color: var(--gold); }
 .x-mini { background: none; border: 0; color: var(--red); cursor: pointer; padding: 0 2px; font-size: .8rem; }
 .tag-green { font-size: .7rem; border-radius: 6px; padding: 1px 6px; margin-left: 6px; border: 1px solid var(--green); color: var(--green); }
 .side-panel .step-label { margin-top: 10px; }
+
+/* Alur 7: Tarik / Tambah Kas */
+.done-card { align-items: stretch; }
+.done-check { width: 64px; height: 64px; border-radius: 50%; background: var(--green); color: #0B0F1A; font-size: 2.2rem; font-weight: 700;
+              display: flex; align-items: center; justify-content: center; margin: 0 auto; }
+.done-amount { font-size: 2rem; font-weight: 700; color: #fff; text-align: center; }
+.note-green { color: var(--green); border: 1px solid var(--green); background: rgba(34,197,94,.1); border-radius: 8px; padding: 8px 12px; }
+.pin-warning { color: #fff; background: rgba(239,68,68,.2); border: 1px solid var(--red); border-radius: 8px; padding: 10px 12px; font-weight: 600; }
+.history .struck { text-decoration: line-through; opacity: .6; }
