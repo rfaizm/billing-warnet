@@ -68,7 +68,7 @@
                         {
                             <span class="flag @FlagClass(c)">@flag</span>
                         }
-                        @if (!c.Online && c.Status != PcStatus.Offline)
+                        @if (!c.Online && c.Status != PcStatus.Offline && !c.Waiting)
                         {
                             <span class="offline-tag" title="Agent PC tidak terhubung">offline</span>
                         }
@@ -108,9 +108,13 @@
                 </div>
                 <div class="muted">
                     PC @pc.Number.ToString("00") · <span class="cls-badge cls-@pc.Kind.ToString().ToLower()">@pc.ClassName</span> · @StatusText(pc.Status)
-                    @if (pc.Status != PcStatus.Kosong)
+                    @if (pc.SessionId is not null)
                     {
                         <text> · sisa <b>@Fmt.Clock(pc.SecondsLeft)</b></text>
+                    }
+                    else if (pc.Status == PcStatus.Offline && kind == SaleKind.StartSession)
+                    {
+                        <div class="note-orange">PC ini mati. Setelah bayar, PC dinyalakan otomatis. Waktu baru jalan saat PC menyala.</div>
                     }
                 </div>
                 <SaleFlow @key="(pc.PcId, kind)" Kind="kind" FixedClassId="pc.PcClassId" PcId="pc.PcId" SessionId="pc.SessionId"
@@ -129,6 +133,11 @@
                     <div class="note-orange">
                         @(pc.PoweredOff ? "PC ini dimatikan operator. Nyalakan lagi dengan tombol power di PC." : "PC ini offline (agent tidak terhubung). Nyalakan PC dulu, lalu tunggu sampai statusnya Kosong.")
                     </div>
+                    @if (!pc.NeedsCheck)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.StartSession">Mulai Sesi Tamu</MudButton>
+                        <div class="muted small-note">PC dinyalakan otomatis setelah bayar. Waktu baru jalan saat PC menyala.</div>
+                    }
                     <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.GuestTicket">Jual Tiket kelas @pc.ClassName</MudButton>
                     <PcControls Card="pc" OnChanged="DoneAsync" OnMoved="MovedAsync" />
                 }
@@ -155,6 +164,10 @@
                     <div class="stack">
                         <div class="muted">Pemakai: <b>@pc.UserLabel</b></div>
                         <div class="pc-time big">@Fmt.Clock(pc.SecondsLeft)</div>
+                        @if (pc.Waiting)
+                        {
+                            <div class="note-orange">⏳ <b>Waktu belum jalan</b> · menunggu PC menyala. Waktu mulai saat PC tersambung.</div>
+                        }
                         @if (pc.Status == PcStatus.MasaTenggang)
                         {
                             <div class="note-orange">Waktu habis. PC terkunci, tunggu @pc.GraceSecondsLeft detik untuk tambah paket.</div>
@@ -167,14 +180,17 @@
                         {
                             <div class="note-orange">🔄 Restart… · waktu berhenti, lanjut otomatis saat PC hidup lagi</div>
                         }
-                        @if (!pc.Online)
+                        @if (!pc.Online && !pc.Waiting)
                         {
                             <div class="note-orange">PC ini offline. Kalau pelanggan tidak bisa main, pindahkan ke PC lain.</div>
                         }
                     </div>
+                    @if (!pc.Waiting)
+                    {
                     <MudButton Variant="Variant.Filled" Color="@(pc.Status == PcStatus.MasaTenggang ? Color.Warning : Color.Primary)"
                                FullWidth="true" Class="@(pc.Status == PcStatus.MasaTenggang ? "pulse" : "")"
                                OnClick="() => _action = SaleKind.AddToSession">Tambah Paket</MudButton>
+                    }
                     <PcControls Card="pc" OnChanged="DoneAsync" OnMoved="MovedAsync" />
                 }
             }
@@ -240,7 +256,9 @@
         _selectedId = pcId;
     }
 
-    private static string FlagClass(PcCard c) => c.NeedsCheck && !c.Restarting && !c.Paused ? "flag-red" : c.PoweredOff ? "flag-gray" : "flag-orange";
+    private static string FlagClass(PcCard c) =>
+        c.TooLong || (c.NeedsCheck && !c.Restarting && !c.Paused && !c.Waiting) ? "flag-red"
+        : c.PoweredOff && !c.Waking ? "flag-gray" : "flag-orange";
 
     private static string StatusText(PcStatus s) => s switch
     {

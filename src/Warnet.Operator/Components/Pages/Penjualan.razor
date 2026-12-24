@@ -23,14 +23,18 @@
         }
         else
         {
-            <MudSelect T="int?" @bind-Value="_pcId" Label="PC kosong" Variant="Variant.Outlined" Dense="true">
+            <MudSelect T="int?" @bind-Value="_pcId" Label="PC" Variant="Variant.Outlined" Dense="true">
                 @foreach (var pc in _freePcs)
                 {
-                    <MudSelectItem T="int?" Value="@pc.PcId">PC @pc.Number.ToString("00") · @pc.ClassName</MudSelectItem>
+                    <MudSelectItem T="int?" Value="@pc.PcId">PC @pc.Number.ToString("00") · @pc.ClassName@(pc.Status != PcStatus.Offline ? "" : pc.MacKnown ? " · mati · dinyalakan" : " · mati · nyalakan manual")</MudSelectItem>
                 }
             </MudSelect>
             @if (_freePcs.FirstOrDefault(p => p.PcId == _pcId) is { } chosen)
             {
+                @if (chosen.Status == PcStatus.Offline)
+                {
+                    <div class="note-orange">PC @chosen.Number.ToString("00") mati. @(chosen.MacKnown ? "Setelah bayar, PC dinyalakan otomatis." : "Nyalakan PC pakai tombol power (alamat MAC belum diketahui).") Waktu baru jalan saat PC menyala.</div>
+                }
                 <SaleFlow @key="(_round, chosen.PcId)" Kind="SaleKind.StartSession" FixedClassId="chosen.PcClassId" PcId="chosen.PcId"
                           Title="@($"Mulai Sesi · PC {chosen.Number:00}")" OnDone="DoneAsync" />
             }
@@ -79,7 +83,10 @@
     private async Task OpenDirectTabAsync()
     {
         _tab = 2;
-        _freePcs = (await Dashboard.GetCardsAsync()).Where(c => c.Status == PcStatus.Kosong && !c.NeedsCheck && !c.Restarting).ToList(); // "Perlu dicek" / restarting: not usable
+        // Kosong PCs, and Offline PCs without a customer (Alur 6d "sesi tunggu": woken after payment). Not "Perlu dicek" / restarting.
+        _freePcs = (await Dashboard.GetCardsAsync())
+            .Where(c => (c.Status == PcStatus.Kosong || (c.Status == PcStatus.Offline && c.SessionId is null)) && !c.NeedsCheck && !c.Restarting)
+            .OrderBy(c => c.Status).ThenBy(c => c.Number).ToList();
     }
 
     private async Task DoneAsync()

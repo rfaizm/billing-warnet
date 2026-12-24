@@ -4,7 +4,43 @@
 @inject ISnackbar Snackbar
 
 @* Alur 6 "Kendali PC" in the dashboard side panel: Atur Waktu, Kendali, Pindah PC, Aplikasi aktif, Riwayat. *@
-@{ var running = Card.SessionId is not null; }
+@{ var running = Card.SessionId is not null && !Card.Waiting; }
+
+@if (Card.Waiting)
+{
+    @* Alur 6d: sold on an Offline PC, the time starts when the PC connects. *@
+    <div class="step-label">Sesi tunggu</div>
+    @if (Card.TooLong)
+    {
+        <div class="refused">PC tidak menyala setelah 3 menit. Cek listrik, kabel LAN, atau Wake-on-LAN di BIOS. Nyalakan lagi, pindahkan ke PC lain, atau batalkan.</div>
+    }
+    <div class="ctl-grid">
+        <MudButton Variant="Variant.Outlined" Disabled="@(!Card.MacKnown)" OnClick="() => RunAsync(() => Control.WakeAsync(Session, Card.PcId))">Nyalakan lagi</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="AskCancelWaiting">Batalkan &amp; kembalikan uang</MudButton>
+    </div>
+    @if (!Card.MacKnown)
+    {
+        <div class="muted small-note">Alamat MAC PC ini belum diketahui: tekan tombol power di PC. Sesi mulai otomatis saat PC tersambung.</div>
+    }
+}
+else if (!Card.Online && Card.SessionId is null)
+{
+    <div class="step-label">Nyalakan PC</div>
+    @if (Card.Waking && Card.TooLong)
+    {
+        <div class="refused">PC tidak merespons. Cek listrik, kabel LAN, atau Wake-on-LAN di BIOS.</div>
+    }
+    else if (Card.Waking)
+    {
+        <div class="note-orange">Sinyal dikirim. Tunggu PC tersambung (biasanya kurang dari 1 menit setelah Windows menyala).</div>
+    }
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Disabled="@(!Card.MacKnown)"
+               OnClick="() => RunAsync(() => Control.WakeAsync(Session, Card.PcId))">@(Card.Waking ? "NYALAKAN LAGI" : "NYALAKAN PC")</MudButton>
+    @if (!Card.MacKnown)
+    {
+        <div class="muted small-note">Alamat MAC PC ini belum diketahui. PC harus tersambung sekali dulu (nyalakan pakai tombol power).</div>
+    }
+}
 
 @if (running)
 {
@@ -61,6 +97,8 @@
     }
 }
 
+@if (!Card.Waiting)
+{
 <div class="step-label">Kendali</div>
 <div class="ctl-grid">
     @if (running)
@@ -75,8 +113,9 @@
     <MudButton Variant="Variant.Outlined" Disabled="@(!Card.Online || Card.Restarting)" OnClick="AskRestart">Restart</MudButton>
     <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@(!Card.Online)" OnClick="AskShutdown">Matikan</MudButton>
 </div>
+}
 
-@if (running)
+@if (running || Card.Waiting)
 {
     @if (_move is { } mv)
     {
@@ -281,6 +320,11 @@
             : $"PC sedang dipakai {Card.UserLabel}. Sesi selesai." + (Keeps ? " Sisa waktu disimpan." : ""),
         Card.SessionId is not null && !Keeps ? "Tamu tanpa tiket: sisa waktu hilang." : null,
         "Matikan", true, () => Control.ShutdownAsync(Session, Card.PcId));
+
+    private void AskCancelWaiting() => _confirm = new Confirm(
+        $"Batalkan sesi PC {Card.Number:00} & kembalikan uang?",
+        "PC belum menyala, waktu belum jalan. Uang dikembalikan TUNAI ke pelanggan (QRIS juga dikembalikan tunai dari laci). Tidak perlu PIN owner.",
+        null, "Batalkan & kembalikan uang", true, () => Control.CancelWaitingAsync(Session, Card.PcId));
 
     private void AskBlock(string app) => _confirm = new Confirm(
         $"Blokir {app}?",

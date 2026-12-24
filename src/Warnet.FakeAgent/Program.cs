@@ -7,8 +7,14 @@
 // Stop with Ctrl+C (the PCs go Offline on the dashboard after 15 s).
 //
 // Alur 6: each fake PC reports a few running apps, closes blocked apps, and acts out
-// Restart (offline ~12 s, then back) and Matikan (off; "power button" pressed again after 60 s).
+// Restart (offline ~12 s, then back) and Matikan (off until "NYALAKAN PC" in the operator app).
+//
+// Alur 6d "Nyalakan PC": each fake PC has a fake MAC (02-00-00-00-00-NN). A switched-off fake PC asks the server
+// (DEV endpoint) whether a wake signal was sent, then comes back ~15 s later. A real Wake-on-LAN packet cannot reach it.
+//   --off 7,8          start these PCs switched off
+//   --never-wake 7     these PCs never turn on (test "PC tidak merespons" / "Tidak menyala" after 3 minutes)
 using Microsoft.AspNetCore.SignalR.Client;
+using System.Net.Http.Json;
 using Warnet.Contracts;
 
 const string DevToken = "dev-agent-token"; // DEV ONLY. Real pairing = Alur 11.
@@ -20,6 +26,9 @@ string[][] appSets =
 
 var pcs = ParsePcs(Arg("--pcs") ?? "1-24");
 var server = Arg("--server") ?? "http://localhost:5000";
+var startOff = Arg("--off") is { } offList ? ParsePcs(offList).ToHashSet() : [];
+var neverWake = Arg("--never-wake") is { } nwList ? ParsePcs(nwList).ToHashSet() : [];
+using var http = new HttpClient { BaseAddress = new Uri(server), Timeout = TimeSpan.FromSeconds(5) };
 using var stop = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
 
@@ -33,7 +42,10 @@ async Task RunPcAsync(int number, CancellationToken ct)
     PcScreen? lastScreen = null;
     var apps = appSets[number % appSets.Length].ToList();
     var blocked = new HashSet<string>();
-    var offUntil = DateTimeOffset.MinValue;   // restarting / switched off: no connection until then
+    var offUntil = DateTimeOffset.MinValue;   // restarting: no connection until then
+    var off = startOff.Contains(number);      // switched off: no connection until woken
+    var mac = $"02-00-00-00-00-{number:X2}";
+    if (off) Console.WriteLine($"PC {number:00}: mati (MAC {mac})");
 
     void ApplyBlocklist(IEnumerable<string> names)
     {
@@ -51,11 +63,16 @@ async Task RunPcAsync(int number, CancellationToken ct)
     conn.On<List<string>>(nameof(IAgentClient.Blocklist), ApplyBlocklist);
     conn.On<AgentCommand>(nameof(IAgentClient.Command), cmd =>
     {
-        var seconds = cmd == AgentCommand.Restart ? 12 : 60;
-        offUntil = DateTimeOffset.UtcNow.AddSeconds(seconds);
-        Console.WriteLine(cmd == AgentCommand.Restart
-            ? $"PC {number:00}: RESTART (simulasi, hidup lagi ~{seconds} dtk)"
-            : $"PC {number:00}: DIMATIKAN operator (simulasi, dinyalakan lagi setelah {seconds} dtk)");
+        if (cmd == AgentCommand.Restart)
+        {
+            offUntil = DateTimeOffset.UtcNow.AddSeconds(12);
+            Console.WriteLine($"PC {number:00}: RESTART (simulasi, hidup lagi ~12 dtk)");
+        }
+        else
+        {
+            off = true;
+            Console.WriteLine($"PC {number:00}: DIMATIKAN operator (simulasi). Nyalakan dari aplikasi operator (NYALAKAN PC).");
+        }
         lock (apps) apps.Clear();
         _ = conn.StopAsync();
         return Task.CompletedTask;
@@ -71,7 +88,7 @@ async Task RunPcAsync(int number, CancellationToken ct)
 
     async Task HelloAsync()
     {
-        var r = await conn.InvokeAsync<HelloResult>("Hello", new AgentHello(number, DevToken), ct);
+        var r = await conn.InvokeAsync<HelloResult>("Hello", new AgentHello(number, DevToken, mac), ct);
         if (!r.Ok) Console.WriteLine($"PC {number:00}: ditolak: {r.Error}");
         if (r.Blocklist is { } list) ApplyBlocklist(list);
     }
@@ -80,7 +97,21 @@ async Task RunPcAsync(int number, CancellationToken ct)
     {
         try
         {
-            if (DateTimeOffset.UtcNow < offUntil) { /* restarting / off */ }
+            if (off)
+            {
+                // Switched off: was a Wake-on-LAN signal sent to my MAC? (DEV simulation of the network card)
+                if (await http.GetFromJsonAsync<bool>($"/api/dev/woken/{mac}", ct))
+                {
+                    if (neverWake.Contains(number)) Console.WriteLine($"PC {number:00}: sinyal nyala diterima, tapi PC tidak menyala (simulasi --never-wake)");
+                    else
+                    {
+                        Console.WriteLine($"PC {number:00}: sinyal nyala diterima, Windows menyala ~15 dtk");
+                        off = false;
+                        offUntil = DateTimeOffset.UtcNow.AddSeconds(15);
+                    }
+                }
+            }
+            else if (DateTimeOffset.UtcNow < offUntil) { /* restarting / booting */ }
             else
             {
                 if (conn.State == HubConnectionState.Disconnected)
@@ -102,7 +133,7 @@ async Task RunPcAsync(int number, CancellationToken ct)
         catch (OperationCanceledException) { break; }
         catch (Exception ex) { Console.WriteLine($"PC {number:00}: belum terhubung ({ex.GetBaseException().Message})"); }
 
-        try { await Task.Delay(TimeSpan.FromSeconds(DateTimeOffset.UtcNow < offUntil ? 1 : 5), ct); } catch (OperationCanceledException) { break; }
+        try { await Task.Delay(TimeSpan.FromSeconds(off ? 3 : DateTimeOffset.UtcNow < offUntil ? 1 : 5), ct); } catch (OperationCanceledException) { break; }
     }
     await conn.DisposeAsync();
 }
