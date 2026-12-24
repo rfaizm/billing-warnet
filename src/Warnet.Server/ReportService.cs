@@ -7,11 +7,13 @@ namespace Warnet.Server;
 
 public sealed record DailyReport(
     DateOnly Day, long Total, long Billing, long Fnb, int Count, int Voided, long CashDifference,
-    IReadOnlyDictionary<string, long> PerSource, IReadOnlyDictionary<string, long> PerOperator);
+    IReadOnlyDictionary<string, long> PerSource, IReadOnlyDictionary<string, long> PerOperator,
+    IReadOnlyList<CashMoveRow>? Moves = null);   // Alur 7: PERGERAKAN KAS of the day (voided ones too)
 
 public sealed record ShiftRow(
     string OperatorName, DateTime OpenedAtUtc, DateTime? ClosedAtUtc, long Income, long Expected,
-    long? Counted, long? Difference, string? Note);
+    long? Counted, long? Difference, string? Note,
+    long TopUp = 0, long Withdraw = 0, int WrongPins = 0);   // Alur 7: Tambah / Tarik Kas, wrong owner PINs
 
 public sealed record MonthRow(int Year, int Month, long Billing, long Fnb, bool OldData)
 {
@@ -40,7 +42,8 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
         return new DailyReport(day, income.Sum(l => l.Amount), income.Where(l => l.IsBilling).Sum(l => l.Amount),
             income.Where(l => !l.IsBilling).Sum(l => l.Amount), lines.Count(l => !l.IsRefund), voided.Count, difference,
             income.GroupBy(l => TransactionService.SourceText(l.Source)).ToDictionary(g => g.Key, g => g.Sum(l => l.Amount)),
-            income.GroupBy(l => names.GetValueOrDefault(l.OperatorId, "?")).ToDictionary(g => g.Key, g => g.Sum(l => l.Amount)));
+            income.GroupBy(l => names.GetValueOrDefault(l.OperatorId, "?")).ToDictionary(g => g.Key, g => g.Sum(l => l.Amount)),
+            await CashService.RowsAsync(db, await db.CashMoves.Where(m => m.AtUtc >= from && m.AtUtc < to).OrderBy(m => m.Id).ToListAsync()));
     }
 
     // Shifts opened on this day (Jakarta).
@@ -55,7 +58,7 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
         {
             var n = await TransactionService.NumbersAsync(db, s.Id);
             rows.Add(new ShiftRow(names.GetValueOrDefault(s.OperatorId, "?"), s.OpenedAtUtc, s.ClosedAtUtc, n.Total,
-                s.ExpectedCash ?? n.Expected, s.CountedCash, s.Difference, s.CloseNote));
+                s.ExpectedCash ?? n.Expected, s.CountedCash, s.Difference, s.CloseNote, n.CashTopUp, n.CashWithdraw, s.FailedPinAttempts));
         }
         return rows;
     }
@@ -173,14 +176,16 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
 
         // 3. Per shift: Selisih green (pas), red (kurang), orange (lebih).
         ws = NewSheet(wb, "Per Shift", $"Shift yang dibuka {dayText}", printed, "#16A34A");
-        Table(ws, HeadRow, 1, "TblShift", ["Operator", "Buka", "Tutup", "Pendapatan", "Kas seharusnya", "Dihitung", "Selisih", "Catatan"],
+        Table(ws, HeadRow, 1, "TblShift", ["Operator", "Buka", "Tutup", "Pendapatan", "Tambah Kas", "Tarik Kas", "Kas seharusnya", "Dihitung", "Selisih", "PIN salah", "Catatan"],
             [.. shifts.Select(s => new object?[]
             {
                 s.OperatorName, new Time(s.OpenedAtUtc, DateTimeFormat), s.ClosedAtUtc is { } c ? new Time(c, DateTimeFormat) : "Masih buka",
-                new Money(s.Income), new Money(s.Expected), s.Counted is { } x ? new Money(x) : null,
-                s.Difference is { } d ? new Diff(d) : null, s.Note
+                new Money(s.Income), new Money(s.TopUp), new Money(s.Withdraw), new Money(s.Expected), s.Counted is { } x ? new Money(x) : null,
+                s.Difference is { } d ? new Diff(d) : null, s.WrongPins, PinWarning.Text(s.WrongPins) is { } warn ? $"{warn} {s.Note}".Trim() : s.Note
             })],
-            sum: [3, 6], emptyNote: "Belum ada shift di tanggal ini.");
+            sum: [3, 4, 5, 8], emptyNote: "Belum ada shift di tanggal ini.");
+        for (var i = 0; i < shifts.Count; i++)
+            if (shifts[i].WrongPins >= Shift.PinWarningLimit) ws.Cell(HeadRow + 1 + i, 10).Style.Font.SetBold().Font.SetFontColor(Red);
         Fit(ws);
 
         // 4. Per paket (this month).
@@ -199,8 +204,18 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
 
         // 6. Pergerakan kas: empty until Tarik / Tambah Kas (Alur 7).
         ws = NewSheet(wb, "Pergerakan Kas", $"Tanggal {dayText}", printed, "#64748B");
-        Table(ws, HeadRow, 1, "TblKas", ["Waktu", "Jenis", "Jumlah", "Alasan", "Saksi"], [],
-            emptyNote: "Belum ada data — fitur Tarik/Tambah Kas ada di Alur 7");
+        var moves = daily.Moves ?? [];
+        Table(ws, HeadRow, 1, "TblKas", ["Waktu", "No", "Jenis", "Jumlah", "Alasan", "Saksi", "Status"],
+            [.. moves.Select(m => new object?[]
+            {
+                new Time(m.AtUtc), m.No, m.TypeName, new Money(m.Type == CashMovementType.Withdraw ? -m.Amount : m.Amount), m.ReasonText, m.Witness,
+                m.Void is { } v ? $"Dibatalkan {Fmt.Time(v.AtUtc)} · {v.OperatorName} · {CashRules.Text(v.Reason, v.Note)}" : "Sah"
+            })],
+            totalLabel: "Total (yang sah)",
+            formulas: moves.Count == 0 ? null : [(3, $"SUMIFS(D{HeadRow + 1}:D{HeadRow + moves.Count},G{HeadRow + 1}:G{HeadRow + moves.Count},\"Sah\")")],
+            emptyNote: "Belum ada Tarik / Tambah Kas di tanggal ini.");
+        for (var i = 0; i < moves.Count; i++)
+            if (moves[i].Void is not null) ws.Range(HeadRow + 1 + i, 1, HeadRow + 1 + i, 7).Style.Font.SetStrikethrough().Font.SetFontColor(Gray);
         Fit(ws);
 
         // 7. Ringkasan bulanan: "Data lama" months (from Data Awal) in gray italic.

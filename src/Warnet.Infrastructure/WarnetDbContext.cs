@@ -28,6 +28,8 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
     public DbSet<LedgerVoid> LedgerVoids => Set<LedgerVoid>();
     public DbSet<PcActionLog> PcActionLogs => Set<PcActionLog>();
     public DbSet<BlockedApp> BlockedApps => Set<BlockedApp>();
+    public DbSet<CashMove> CashMoves => Set<CashMove>();
+    public DbSet<CashMoveVoid> CashMoveVoids => Set<CashMoveVoid>();
 
     // Every context gets the guard that keeps AuditLog and LedgerEntry append-only.
     protected override void OnConfiguring(DbContextOptionsBuilder b) => b.AddInterceptors(AppendOnlyGuard.Instance);
@@ -101,6 +103,13 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             e.HasIndex(x => new { x.PcId, x.AtUtc });
             e.Property(x => x.Action).HasMaxLength(50);
         });
+        m.Entity<CashMove>(e =>
+        {
+            e.HasIndex(x => x.ShiftId);
+            e.HasIndex(x => x.RequestId).IsUnique();   // a double click cannot save twice
+            e.Property(x => x.Reason).HasMaxLength(50);
+        });
+        m.Entity<CashMoveVoid>(e => e.HasIndex(x => x.CashMoveId).IsUnique());   // cancelled only once
         m.Entity<BlockedApp>(e =>
         {
             e.HasIndex(x => x.ExeName).IsUnique();

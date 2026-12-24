@@ -89,7 +89,7 @@ public class ReportTests
             Assert.Contains("SUMIFS", tx.Cell(8, 6).FormulaA1);                     // totals row after 3 lines
             Assert.Single(tx.Tables);
 
-            Assert.Contains("Alur 7", wb.Worksheet("Pergerakan Kas").Cell(5, 1).GetString());
+            Assert.Contains("Belum ada Tarik / Tambah Kas", wb.Worksheet("Pergerakan Kas").Cell(5, 1).GetString());   // Alur 7: empty day
         }
         finally { Directory.Delete(folder, recursive: true); }
     }

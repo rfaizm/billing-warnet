@@ -56,5 +56,9 @@ public static class AuditActions
     public const string OwnerPinFailed = "OwnerPinFailed";
     public const string LedgerVoided = "LedgerVoided";
     public const string ShiftClosed = "ShiftClosed";
-    public const string PcControl = "PcControl";   // Alur 6: Detail = "PC 07: Kunci ..."
+    public const string PcControl = "PcControl";
+    public const string CashMoved = "CashMoved";            // Alur 7: Tarik / Tambah Kas
+    public const string CashMoveVoided = "CashMoveVoided";
+    public const string OwnerPinChanged = "OwnerPinChanged";
+    public const string CountLocked = "CountLocked";   // Alur 6: Detail = "PC 07: Kunci ..."
 }

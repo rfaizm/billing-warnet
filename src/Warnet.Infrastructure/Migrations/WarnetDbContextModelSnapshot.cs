@@ -69,6 +69,78 @@ namespace Warnet.Infrastructure.Migrations
                     b.ToTable("BlockedApps");
                 });
 
+            modelBuilder.Entity("Warnet.Core.CashMove", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ShiftId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("WitnessOperatorId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("ShiftId");
+
+                    b.ToTable("CashMoves");
+                });
+
+            modelBuilder.Entity("Warnet.Core.CashMoveVoid", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CashMoveId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("OperatorId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CashMoveId")
+                        .IsUnique();
+
+                    b.ToTable("CashMoveVoids");
+                });
+
             modelBuilder.Entity("Warnet.Core.GuestTicket", b =>
                 {
                     b.Property<int>("Id")
@@ -929,6 +1001,9 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<DateTime?>("ClosedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("CountLockedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<long?>("CountedCash")
                         .HasColumnType("INTEGER");
 
@@ -939,6 +1014,9 @@ namespace Warnet.Infrastructure.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("FailedPinAttempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("LockedCount")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("OpenedAtUtc")

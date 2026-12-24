@@ -39,6 +39,7 @@ public sealed class TestDb : IDisposable
     public PcLive Live { get; }
     public PcControlService Control { get; }
     public RecordingWake Wake { get; } = new();
+    public CashService Cash { get; }
     public const string Pin = "123456";
     // Own clock that never moves: all 24 PCs stay online unless a test says otherwise.
     public HeartbeatMonitor Heartbeats { get; } = new(new FakeTimeProvider());
@@ -69,6 +70,7 @@ public sealed class TestDb : IDisposable
         Dashboard = new DashboardService(Factory, Time, Heartbeats, Live);
         Control = new PcControlService(Factory, Time, writeLock, OwnerPin, Heartbeats, Live, Agents, Wake);
         Sales.Paid += p => Control.OnPaidAsync(p).GetAwaiter().GetResult();   // like AgentNotifier in the app
+        Cash = new CashService(Factory, Time, OwnerPin, writeLock);
     }
 
     public WarnetDbContext Db() => Factory.CreateDbContext();

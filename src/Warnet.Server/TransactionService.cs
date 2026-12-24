@@ -23,7 +23,8 @@ public sealed record VoidPreview(TxRow Row, string? Refused, IReadOnlyList<strin
 // Money of one shift (only for the shift close and the owner).
 public sealed record ShiftNumbers(
     long OpeningCash, long BillingCash, long BillingQris, long FnbCash, long FnbQris, long Total,
-    int Count, int VoidedCount, long CashIn, long CashOut, long CashMovements, long Expected);
+    int Count, int VoidedCount, long CashIn, long CashOut, long CashMovements, long Expected,
+    long CashTopUp = 0, long CashWithdraw = 0);   // Alur 7: Tambah Kas / Tarik Kas (not voided). CashMovements = TopUp - Withdraw
 
 // The cash book: list, shift numbers, cancel a line (void).
 public sealed class TransactionService(
@@ -70,12 +71,21 @@ public sealed class TransactionService(
         long Sum(LedgerSource s) => income.Where(l => l.Source == s).Sum(l => l.Amount);
         var cashIn = income.Where(l => l.IsCash).Sum(l => l.Amount);
         var cashOut = lines.Where(l => l.IsRefund).Sum(l => l.Amount);
-        const long movements = 0; // Tarik / Tambah Kas: Alur 7
+        // Alur 7: Tarik / Tambah Kas change the drawer, not the income.
+        var (topUp, withdraw) = await CashTotalsAsync(db, shiftId);
+        var movements = topUp - withdraw;
         return new ShiftNumbers(
             shift.OpeningCash, Sum(LedgerSource.BillingCash), Sum(LedgerSource.BillingQris),
             Sum(LedgerSource.FnbCash), Sum(LedgerSource.FnbQris), income.Sum(l => l.Amount),
             lines.Count(l => !l.IsRefund), lines.Count(l => voided.Contains(l.Id)),
-            cashIn, cashOut, movements, shift.OpeningCash + cashIn - cashOut + movements);
+            cashIn, cashOut, movements, shift.OpeningCash + cashIn - cashOut + movements, topUp, withdraw);
+    }
+
+    internal static async Task<(long TopUp, long Withdraw)> CashTotalsAsync(WarnetDbContext db, int shiftId)
+    {
+        var voidedMoves = db.CashMoveVoids.Select(v => v.CashMoveId);
+        var moves = await db.CashMoves.Where(m => m.ShiftId == shiftId && !voidedMoves.Contains(m.Id)).ToListAsync();
+        return (moves.Where(m => !m.IsWithdraw).Sum(m => m.Amount), moves.Where(m => m.IsWithdraw).Sum(m => m.Amount));
     }
 
     public async Task<VoidPreview> PreviewVoidAsync(long entryId)

@@ -27,7 +27,7 @@ public sealed class AppendOnlyGuard : SaveChangesInterceptor
     {
         if (db is null) return;
         var bad = db.ChangeTracker.Entries()
-            .Any(x => x.Entity is AuditLog or LedgerEntry or LedgerVoid or PcActionLog && x.State is EntityState.Modified or EntityState.Deleted);
+            .Any(x => x.Entity is AuditLog or LedgerEntry or LedgerVoid or PcActionLog or CashMove or CashMoveVoid && x.State is EntityState.Modified or EntityState.Deleted);
         if (bad) throw new InvalidOperationException("AuditLog, LedgerEntry, LedgerVoid and PcActionLog are append-only: rows cannot be changed or deleted.");
     }
 }

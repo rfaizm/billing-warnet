@@ -10,7 +10,15 @@ public sealed record CloseWarnings(int PendingCashOrders, int PcsPlaying, int Un
 // Printed / previewed after closing.
 public sealed record ShiftReport(
     string OperatorName, DateTime OpenedAtUtc, DateTime ClosedAtUtc, ShiftNumbers Numbers,
-    long Counted, long Difference, string? Note, int WrongOwnerPins, int PcsPlaying);
+    long Counted, long Difference, string? Note, int WrongOwnerPins, int PcsPlaying,
+    IReadOnlyList<CashMoveRow>? Moves = null);   // Alur 7: Tarik / Tambah Kas of the shift, voided ones too
+
+public static class PinWarning
+{
+    // 5 or more wrong owner PINs: red warning (Tutup Shift, shift report, Laporan Per shift).
+    public static string? Text(int wrongPins) =>
+        wrongPins >= Shift.PinWarningLimit ? $"Ada {wrongPins} percobaan PIN owner yang salah di shift ini." : null;
+}
 
 // "Tutup Shift" (FR-K16): blind count, difference note, report, logout. PCs keep running.
 public sealed class ShiftCloseService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time)
@@ -37,6 +45,30 @@ public sealed class ShiftCloseService(IDbContextFactory<WarnetDbContext> dbFacto
         return await TransactionService.NumbersAsync(db, shiftId);
     }
 
+    // "KUNCI HITUNGAN": saved on the server. After this no Tarik / Tambah Kas and no cash void in this shift.
+    public async Task<ShiftNumbers> LockCountAsync(OperatorSession op, long counted)
+    {
+        var who = op.Operator ?? throw new InvalidOperationException("Operator belum login.");
+        var open = op.Shift ?? throw new InvalidOperationException("Tidak ada shift yang buka.");
+        if (counted < 0) throw new InvalidOperationException("Uang dihitung tidak boleh minus.");
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var shift = await db.Shifts.SingleAsync(s => s.Id == open.Id);
+        if (!shift.IsCountLocked)
+        {
+            shift.LockCount(counted, time.GetUtcNow().UtcDateTime);
+            db.AuditLogs.Add(new AuditLog(time.GetUtcNow().UtcDateTime, who.Id, AuditActions.CountLocked, $"dihitung {counted}"));
+            await db.SaveChangesAsync();
+        }
+        return await TransactionService.NumbersAsync(db, shift.Id);
+    }
+
+    // The locked amount, or null when the count is not locked yet (the page reopens on the right step).
+    public async Task<long?> LockedCountAsync(int shiftId)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.Shifts.Where(s => s.Id == shiftId).Select(s => s.LockedCount).SingleAsync();
+    }
+
     // Close the operator's own open shift. Blocked while cash orders wait. Difference <> 0 needs a note.
     public async Task<ShiftReport> CloseAsync(OperatorSession op, long counted, string? note)
     {
@@ -53,6 +85,7 @@ public sealed class ShiftCloseService(IDbContextFactory<WarnetDbContext> dbFacto
         var pending = await db.PendingOrders.CountAsync(o => o.Status == OrderStatus.Pending && o.ExpiresAtUtc > now);
         if (pending > 0) throw new InvalidOperationException($"Masih ada {pending} pesanan tunai yang menunggu. Terima atau tolak dulu.");
 
+        if (shift.LockedCount is { } locked && locked != counted) throw new InvalidOperationException("Uang dihitung beda dengan yang sudah dikunci.");
         var numbers = await TransactionService.NumbersAsync(db, shift.Id);
         var difference = counted - numbers.Expected;
         if (difference != 0 && string.IsNullOrWhiteSpace(note))
@@ -63,8 +96,9 @@ public sealed class ShiftCloseService(IDbContextFactory<WarnetDbContext> dbFacto
             $"dihitung {counted}, seharusnya {numbers.Expected}, selisih {difference}"));
         await db.SaveChangesAsync();
 
+        var moves = await CashService.RowsAsync(db, await db.CashMoves.Where(m => m.ShiftId == shift.Id).OrderBy(m => m.Id).ToListAsync());
         return new ShiftReport(who.DisplayName, shift.OpenedAtUtc, now, numbers, counted, difference, shift.CloseNote,
-            shift.FailedPinAttempts, await db.Sessions.CountAsync(s => s.State != SessionState.Ended));
+            shift.FailedPinAttempts, await db.Sessions.CountAsync(s => s.State != SessionState.Ended), moves);
     }
 
     // Text of the shift report for a 58 mm (32 chars) or 80 mm (48 chars) printer.
@@ -89,12 +123,22 @@ public sealed class ShiftCloseService(IDbContextFactory<WarnetDbContext> dbFacto
         Row("Kas awal", Fmt.Rp(n.OpeningCash));
         Row("Tunai masuk", "+" + Fmt.Rp(n.CashIn));
         Row("Uang kembali", "-" + Fmt.Rp(n.CashOut));
-        Row("Tarik/Tambah Kas", Fmt.Rp(n.CashMovements));
+        Row("+ Tambah Kas", "+" + Fmt.Rp(n.CashTopUp));
+        Row("- Tarik Kas", "-" + Fmt.Rp(n.CashWithdraw));
         Row("Kas seharusnya", Fmt.Rp(n.Expected));
         Row("Uang dihitung", Fmt.Rp(r.Counted));
         Row("Selisih", r.Difference == 0 ? "PAS" : (r.Difference > 0 ? "LEBIH " : "KURANG ") + Fmt.Rp(Math.Abs(r.Difference)));
         if (r.Note is not null) { lines.Add("Catatan:"); lines.AddRange(Wrap(r.Note, w)); }
-        if (r.WrongOwnerPins > 0) lines.Add($"! PIN owner salah: {r.WrongOwnerPins}x");
+        if (r.Moves is { Count: > 0 } moves)
+        {
+            lines.Add(new string('-', w));
+            lines.Add("PERGERAKAN KAS");
+            foreach (var m in moves)
+                Row($"{m.No} {Fmt.Time(m.AtUtc)} {(m.Type == CashMovementType.Withdraw ? "Tarik" : "Tambah")}{(m.Void is null ? "" : " BATAL")}",
+                    (m.Type == CashMovementType.Withdraw ? "-" : "+") + Fmt.Rp(m.Amount));
+        }
+        if (PinWarning.Text(r.WrongOwnerPins) is { } warn) { lines.Add(new string('-', w)); lines.AddRange(Wrap("!! " + warn, w)); }
+        else if (r.WrongOwnerPins > 0) lines.Add($"! PIN owner salah: {r.WrongOwnerPins}x");
         lines.Add(new string('-', w));
         lines.Add(Center($"PC masih dipakai: {r.PcsPlaying}", w));
         return lines.SelectMany(l => l.Split('\n')).ToList();

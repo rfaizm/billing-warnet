@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Identity;
+﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Warnet.Core;
 using Warnet.Infrastructure;
@@ -24,6 +24,22 @@ public sealed class OwnerPinService(IDbContextFactory<WarnetDbContext> dbFactory
         else row.Set(hash);
         await db.SaveChangesAsync();
     }
+
+    // Alur 7 "GANTI PIN OWNER" in Pengaturan. A wrong old PIN counts as a failed PIN. The PIN is never written to the log.
+    public async Task ChangeAsync(OperatorSession op, string? oldPin, string? newPin, string? repeat)
+    {
+        if (!IsValidPin(newPin)) throw new InvalidOperationException("PIN baru harus 6 angka.");
+        if (newPin != repeat) throw new InvalidOperationException("Ulangi PIN baru tidak sama.");
+        if (newPin == oldPin) throw new InvalidOperationException("PIN baru harus beda dari PIN lama.");
+        if (IsWeak(newPin!)) throw new InvalidOperationException("PIN terlalu mudah ditebak (angka sama semua, 123456, atau 654321). Pilih yang lain.");
+        if (!await VerifyAsync(op, oldPin, "ganti PIN owner")) throw new InvalidOperationException("PIN lama salah.");
+        await SetAsync(newPin!);
+        await using var db = await dbFactory.CreateDbContextAsync();
+        db.AuditLogs.Add(new AuditLog(time.GetUtcNow().UtcDateTime, op.Operator?.Id, AuditActions.OwnerPinChanged, "PIN owner diganti"));
+        await db.SaveChangesAsync();
+    }
+
+    public static bool IsWeak(string pin) => pin.Distinct().Count() == 1 || pin is "123456" or "654321";
 
     // what = what the PIN is for, e.g. "buka Laporan", "batalkan T013".
     public async Task<bool> VerifyAsync(OperatorSession op, string? pin, string what)

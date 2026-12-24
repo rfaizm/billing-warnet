@@ -16,6 +16,8 @@ public sealed class Shift
     public long? Difference { get; private set; }     // counted - expected (minus = KURANG)
     public int FailedPinAttempts { get; private set; }
     public string? CloseNote { get; private set; }    // required when counted <> expected
+    public DateTime? CountLockedAtUtc { get; private set; } // "KUNCI HITUNGAN" pressed: no more cash movements / voids
+    public long? LockedCount { get; private set; }
 
     public bool IsOpen => ClosedAtUtc is null;
     public bool HasPinWarning => FailedPinAttempts >= PinWarningLimit;
@@ -39,6 +41,18 @@ public sealed class Shift
         foreach (var m in movements.Where(m => !m.Voided))
             total += m.Type == CashMovementType.TopUp ? m.Amount : -m.Amount;
         return total;
+    }
+
+    public bool IsCountLocked => CountLockedAtUtc is not null;
+
+    // Alur 7: the blind count is locked (Tutup Shift "KUNCI HITUNGAN"). Locking again keeps the first amount.
+    public void LockCount(long counted, DateTime nowUtc)
+    {
+        if (!IsOpen) throw new InvalidOperationException("Shift sudah ditutup.");
+        if (counted < 0) throw new ArgumentOutOfRangeException(nameof(counted), "Counted cash cannot be negative.");
+        if (IsCountLocked) return;
+        LockedCount = counted;
+        CountLockedAtUtc = nowUtc;
     }
 
     // Count one wrong owner PIN in this shift.
