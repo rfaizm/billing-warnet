@@ -17,6 +17,7 @@ public partial class WidgetWindow : Window
     private PcStateDto? _state;
 
     public event Action? TopUpRequested;
+    public event Action? FoodRequested;   // Alur 8
 
     public WidgetWindow(IAgentLink client)
     {
@@ -38,6 +39,10 @@ public partial class WidgetWindow : Window
 
         OrderBox.Visibility = s.PendingOrder is null ? Visibility.Collapsed : Visibility.Visible;
         if (s.PendingOrder is { } o) OrderText.Text = $"Pesanan {o.Code} menunggu di kasir ({o.Hours} jam, Rp{o.Amount.ToString("N0", Id)})";
+
+        // Alur 8: latest food order of this PC.
+        FoodBox.Visibility = s.Food is null ? Visibility.Collapsed : Visibility.Visible;
+        if (s.Food is { } f) FoodText.Text = $"🍜 {f.No} · {f.Status}{(f.Done ? "" : " · akan diantar")}\n{f.Items}";
     }
 
     // 10 / 5 / 1 minute warning: banner + bring the box to the front.
@@ -55,6 +60,7 @@ public partial class WidgetWindow : Window
     }
 
     private void TopUp_Click(object sender, RoutedEventArgs e) => TopUpRequested?.Invoke();
+    private void Food_Click(object sender, RoutedEventArgs e) => FoodRequested?.Invoke();
 
     private async void Logout_Click(object sender, RoutedEventArgs e)
     {

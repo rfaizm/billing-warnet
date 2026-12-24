@@ -28,6 +28,14 @@ public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats, P
     // Alur 6: apps running on the PC (for "Blokir" in the panel).
     public void ReportApps(List<string> exeNames) => live.SetApps(PcId, exeNames ?? []);
 
+    // Alur 8: food from the PC (QRIS only)
+    public Task<FoodMenuDto> GetFoodMenu() => agents.FoodMenuAsync(PcId);
+    public Task<FoodOrderResult> OrderFood(FoodOrderRequest req) => agents.OrderFoodAsync(PcId, req);
+    public Task CancelFood() => agents.CancelFoodAsync(PcId);
+#if DEBUG
+    public Task SimulateFoodPaid() => agents.SimulateFoodPaidAsync(PcId);
+#endif
+
     public void Heartbeat() => heartbeats.Beat(PcId);
     public Task<LoginResult> LoginTicket(TicketLogin login) => agents.LoginTicketAsync(PcId, login.Code, login.Pin);
     public Task<List<HourPrice>> GetPrices() => agents.GetPricesAsync(PcId);
@@ -51,7 +59,7 @@ public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats, P
 // Pushes news to the PCs: state every second, warnings, payment done / failed.
 public sealed class AgentNotifier(
     IHubContext<AgentHub, IAgentClient> hub, AgentService agents, HeartbeatMonitor heartbeats,
-    SessionTicker ticker, SaleService sales, OrderService orders, PcControlService control) : IHostedService
+    SessionTicker ticker, SaleService sales, OrderService orders, PcControlService control, FoodService food) : IHostedService
 {
     public Task StartAsync(CancellationToken ct)
     {
@@ -91,6 +99,18 @@ public sealed class AgentNotifier(
     private void OnPaid(Payment p)
     {
         _ = Safe(() => control.OnPaidAsync(p));   // Alur 6d: "sesi tunggu" -> wake the PC
+        if (p.Kind == SaleKind.Food && p.PcId is { } foodPc)   // Alur 8: "Pesanan diterima, akan diantar ke PC 07"
+        {
+            _ = Safe(async () =>
+            {
+                var r = await food.ResultAsync(p.Id);
+                var text = r.Order.StockShort
+                    ? $"Pembayaran {r.Order.No} diterima, tapi stok kurang. Operator akan menghubungi kamu."
+                    : $"Pesanan diterima, akan diantar ke {r.Order.Destination} · {r.Order.No}";
+                await hub.Clients.Group(AgentHub.Group(foodPc)).PurchaseCompleted(new PurchaseCompletedDto(0, p.Amount, text));
+            });
+            return;
+        }
         if (!AgentService.PcQrisKinds.Contains(p.Kind) || p.PcId is not { } pcId) return;
         var message = p.Kind switch
         {

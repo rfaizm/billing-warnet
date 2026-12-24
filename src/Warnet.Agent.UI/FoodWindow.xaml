@@ -1,0 +1,64 @@
+﻿<Window x:Class="Warnet.Agent.UI.FoodWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Title="Pesan Makanan" Width="1000" Height="640" WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize" Topmost="True" Background="{StaticResource Bg}" Foreground="{StaticResource Silver}">
+    <!-- Alur 8: food from the customer PC. QRIS only. The billing time keeps running. -->
+    <Grid Margin="20">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="320" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Menu -->
+        <DockPanel Margin="0,0,16,0">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                <TextBlock Text="PESAN MAKANAN" Style="{StaticResource Title}" VerticalAlignment="Center" />
+                <ui:TextBox x:Name="SearchBox" Width="220" HorizontalAlignment="Right" FontSize="14" TextChanged="Search_Changed"
+                         PlaceholderText="Cari menu…" />
+            </DockPanel>
+            <StackPanel x:Name="TabsPanel" DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10" />
+            <TextBlock x:Name="BlockedText" DockPanel.Dock="Top" Foreground="{StaticResource Gold}" FontWeight="SemiBold" TextWrapping="Wrap"
+                       Margin="0,0,0,10" Visibility="Collapsed" />
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <WrapPanel x:Name="MenuPanel" />
+            </ScrollViewer>
+        </DockPanel>
+
+        <!-- Cart / QR -->
+        <Border Grid.Column="1" Style="{StaticResource CardBorder}">
+            <Grid>
+                <DockPanel x:Name="CartView">
+                    <TextBlock DockPanel.Dock="Top" Text="KERANJANG" FontWeight="Bold" Foreground="White" Margin="0,0,0,8" />
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <TextBlock Text="CATATAN (maks 100 huruf)" Style="{StaticResource Label}" />
+                        <ui:TextBox x:Name="NoteBox" MaxLength="100" FontSize="14" PlaceholderText="contoh: tidak pedas" />
+                        <DockPanel Margin="0,12,0,0">
+                            <TextBlock Text="Total" FontSize="16" VerticalAlignment="Center" />
+                            <TextBlock x:Name="TotalText" FontSize="26" FontWeight="Bold" Foreground="{StaticResource Gold}" HorizontalAlignment="Right" />
+                        </DockPanel>
+                        <TextBlock x:Name="ErrorText" Foreground="{StaticResource Red}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
+                        <ui:Button x:Name="PayButton" Content="BAYAR QRIS" Appearance="Primary" Style="{StaticResource BigButton}" Margin="0,12,0,0" Click="Pay_Click" />
+                        <TextBlock Text="Hanya QRIS. Waktu main tetap berjalan." Foreground="{StaticResource Muted}" FontSize="12" Margin="0,6,0,0" />
+                        <ui:Button Content="Tutup" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="Close_Click" />
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="CartPanel" />
+                    </ScrollViewer>
+                </DockPanel>
+
+                <StackPanel x:Name="QrView" Visibility="Collapsed" HorizontalAlignment="Center">
+                    <TextBlock Text="SCAN QRIS" FontWeight="Bold" Foreground="White" FontSize="18" HorizontalAlignment="Center" />
+                    <Border Background="White" CornerRadius="12" Padding="10" Margin="0,10">
+                        <Image x:Name="QrImage" Width="230" Height="230" />
+                    </Border>
+                    <TextBlock x:Name="QrAmountText" FontSize="26" FontWeight="Bold" Foreground="{StaticResource Gold}" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="QrExpireText" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,4,0,10" />
+                    <ui:Button Content="Batalkan" HorizontalAlignment="Stretch" Click="CancelQr_Click" />
+                    <ui:Button x:Name="SimulateButton" Content="Simulasi bayar (dev)" Appearance="Caution" HorizontalAlignment="Stretch" Margin="0,8,0,0" Click="Simulate_Click" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

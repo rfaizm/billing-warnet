@@ -9,7 +9,7 @@ namespace Warnet.Agent.UI;
 
 // Kiosk mode: talk to the Windows Service on this PC through the named pipe.
 // The service holds the server connection; this window only shows things.
-public sealed class PipeLink(int pcNumber) : IAgentLink
+public sealed class PipeLink(int pcNumber, string serverUrl) : IAgentLink
 {
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentDictionary<int, TaskCompletionSource<PipeMessage>> _waiting = new();
@@ -123,6 +123,12 @@ public sealed class PipeLink(int pcNumber) : IAgentLink
     public async Task<PurchaseResult> RequestRegisterAsync(RegisterRequest request) =>
         (await CallAsync<PurchaseResult>("RequestRegister", request))!;
     public Task ReportAppsAsync(List<string> exeNames) => CallAsync<object>("ReportApps", exeNames);
+
+    public string ServerUrl => serverUrl;
+    public async Task<FoodMenuDto> GetFoodMenuAsync() => (await CallAsync<FoodMenuDto>("GetFoodMenu"))!;
+    public async Task<FoodOrderResult> OrderFoodAsync(FoodOrderRequest request) => (await CallAsync<FoodOrderResult>("OrderFood", request))!;
+    public Task CancelFoodAsync() => CallAsync("CancelFood");
+    public Task SimulateFoodPaidAsync() => CallAsync("SimulateFoodPaid");
 
     private void SetConnected(bool value)
     {

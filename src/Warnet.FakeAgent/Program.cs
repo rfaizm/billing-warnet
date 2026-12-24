@@ -13,6 +13,10 @@
 // (DEV endpoint) whether a wake signal was sent, then comes back ~15 s later. A real Wake-on-LAN packet cannot reach it.
 //   --off 7,8          start these PCs switched off
 //   --never-wake 7     these PCs never turn on (test "PC tidak merespons" / "Tidak menyala" after 3 minutes)
+//
+// Alur 8: type in this window while it runs (the PC must be playing):
+//   makan 7      PC 07 orders 1 of the first food in stock and pays it (QRIS simulation, Debug server)
+//   makan 7 qr   PC 07 orders but does NOT pay: the QR stays open (stock is held, until it expires)
 using Microsoft.AspNetCore.SignalR.Client;
 using System.Net.Http.Json;
 using Warnet.Contracts;
@@ -32,13 +36,38 @@ using var http = new HttpClient { BaseAddress = new Uri(server), Timeout = TimeS
 using var stop = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
 
-Console.WriteLine($"FakeAgent: {pcs.Count} PC ke {server}. Ctrl+C untuk berhenti.");
+Console.WriteLine($"FakeAgent: {pcs.Count} PC ke {server}. Ctrl+C untuk berhenti. Ketik \"makan 7\" untuk pesan makanan dari PC 07.");
+var conns = new System.Collections.Concurrent.ConcurrentDictionary<int, HubConnection>();
+_ = Task.Run(async () =>
+{
+    while (Console.ReadLine() is { } line)
+    {
+        var parts = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts is not ["makan", var pcText, ..] || !int.TryParse(pcText, out var n)) { if (line.Trim().Length > 0) Console.WriteLine("Perintah: makan <nomor PC> [qr]"); continue; }
+        if (!conns.TryGetValue(n, out var c) || c.State != HubConnectionState.Connected) { Console.WriteLine($"PC {n:00} tidak terhubung."); continue; }
+        try
+        {
+            var menu = await c.InvokeAsync<FoodMenuDto>("GetFoodMenu");
+            if (!menu.Enabled) { Console.WriteLine($"PC {n:00}: {menu.Reason}"); continue; }
+            var item = menu.Items.FirstOrDefault(i => i.Available > 0);
+            if (item is null) { Console.WriteLine($"PC {n:00}: semua menu habis."); continue; }
+            var r = await c.InvokeAsync<FoodOrderResult>("OrderFood", new FoodOrderRequest([new FoodCartLineDto(item.ProductId, 1)], "pesanan tes FakeAgent"));
+            if (!r.Ok) { Console.WriteLine($"PC {n:00}: {r.Error}"); continue; }
+            Console.WriteLine($"PC {n:00}: pesan {item.Name}, QRIS Rp{r.Qris!.Amount:N0}");
+            if (parts.Length > 2 && parts[2] == "qr") continue;
+            await c.InvokeAsync("SimulateFoodPaid");
+        }
+        catch (Exception ex) { Console.WriteLine($"PC {n:00}: gagal ({ex.GetBaseException().Message})"); }
+    }
+});
+
 await Task.WhenAll(pcs.Select(n => RunPcAsync(n, stop.Token)));
 Console.WriteLine("FakeAgent berhenti.");
 
 async Task RunPcAsync(int number, CancellationToken ct)
 {
     var conn = new HubConnectionBuilder().WithUrl($"{server}/hubs/agent").WithAutomaticReconnect().Build();
+    conns[number] = conn;
     PcScreen? lastScreen = null;
     var apps = appSets[number % appSets.Length].ToList();
     var blocked = new HashSet<string>();
@@ -84,6 +113,8 @@ async Task RunPcAsync(int number, CancellationToken ct)
         Console.WriteLine($"PC {number:00}: {s.Screen}" + (s.Screen == PcScreen.Locked ? "" : $" sisa {TimeSpan.FromSeconds(s.SecondsLeft)}"));
     });
     conn.On<int>(nameof(IAgentClient.ShowWarning), m => Console.WriteLine($"PC {number:00}: peringatan, sisa {m} menit"));
+    conn.On<PurchaseCompletedDto>(nameof(IAgentClient.PurchaseCompleted), p => { if (p.Message is { } msg) Console.WriteLine($"PC {number:00}: {msg}"); });
+    conn.On<string>(nameof(IAgentClient.PurchaseFailed), r => Console.WriteLine($"PC {number:00}: {r}"));
     conn.Reconnected += async _ => await HelloAsync();
 
     async Task HelloAsync()

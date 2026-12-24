@@ -38,4 +38,11 @@ public interface IAgentLink : IAsyncDisposable
 
     // Alur 6: apps with a window on this PC, for "Blokir" in the operator panel (kiosk mode only).
     Task ReportAppsAsync(List<string> exeNames);
+
+    // Alur 8: food (QRIS only). ServerUrl = where the product photos are ("/photos/...").
+    string ServerUrl { get; }
+    Task<FoodMenuDto> GetFoodMenuAsync();
+    Task<FoodOrderResult> OrderFoodAsync(FoodOrderRequest request);
+    Task CancelFoodAsync();
+    Task SimulateFoodPaidAsync();
 }

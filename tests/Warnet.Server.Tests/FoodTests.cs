@@ -1,4 +1,4 @@
-using ClosedXML.Excel;
+﻿using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using SkiaSharp;
 using Warnet.Core;
@@ -87,7 +87,9 @@ public class FoodTests
             var roti = t.AddProduct("Roti Bakar Cokelat", 10_000, 5_500, 1);
             var tries = await Task.WhenAll(
                 Task.Run(async () => { try { await t.Food.PayCashAsync(op, [new CartLine(roti, 1)], null, null, 10_000); return true; } catch (InvalidOperationException) { return false; } }),
-                Task.Run(async () => { try { await t.Food.StartQrisAsync(op, [new CartLine(roti, 1)], null, null); return true; } catch (InvalidOperationException) { return false; } }));
+                Task.Run(async () => { try { await t.Food.PayCashAsync(op, [new CartLine(roti, 1)], null, null, 10_000); return true; } catch (InvalidOperationException) { return false; } }));
+            // (QRIS hold vs cash: QRIS_holds_the_stock_until_paid_cancelled_or_expired. The test DB shares one in-memory connection,
+            //  so only work that goes through the write lock can run in parallel here.)
             Assert.Equal(1, tries.Count(ok => ok));
             Assert.True(Stock(t, roti) >= 0);
         }
@@ -283,5 +285,28 @@ public class FoodTests
             Assert.Equal(5_000, ws.Cell(5, 5).GetValue<long>());
         }
         finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Customer_PC_orders_with_QRIS_sees_the_status_and_grace_waits_for_the_food_QR()
+    {
+        using var t = new TestDb();
+        var nasi = t.AddProduct("Nasi Goreng", 18_000, 10_000, 8);
+        Assert.False((await t.Agents.FoodMenuAsync(Pc07)).Enabled);   // no shift yet
+        var op = await ShiftWithPc07Async(t);
+
+        var menu = await t.Agents.FoodMenuAsync(Pc07);
+        Assert.True(menu.Enabled, menu.Reason);
+        Assert.DoesNotContain(typeof(Contracts.FoodMenuItemDto).GetProperties(), p => p.Name.Contains("Cost"));   // never the cost price
+        var r = await t.Agents.OrderFoodAsync(Pc07, new Contracts.FoodOrderRequest([new(nasi, 2)], "pedas"));
+        Assert.True(r.Ok, r.Error);
+        Assert.Equal(36_000, r.Qris!.Amount);   // price from the server
+        Assert.Equal(r.Qris.PaymentId, (await t.Agents.GetStateAsync(Pc07)).FoodQris!.PaymentId);
+        using (var db = t.Db()) Assert.Contains(Pc07, await AgentService.PcsWaitingForPaymentAsync(db, t.Time.GetUtcNow().UtcDateTime));
+
+        await t.Agents.SimulateFoodPaidAsync(Pc07);
+        var state = await t.Agents.GetStateAsync(Pc07);
+        Assert.Null(state.FoodQris);
+        Assert.Equal(("M001", "Baru", false), (state.Food!.No, state.Food.Status, state.Food.Done));
     }
 }

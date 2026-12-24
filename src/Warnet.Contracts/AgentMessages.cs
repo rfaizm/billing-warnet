@@ -22,6 +22,11 @@
 //   RequestRegister(RegisterRequest)  -> PurchaseResult  account is made ONLY after payment
 //   Alur 6 (kendali PC):
 //   ReportApps(List<string>)                             apps running on the PC ("chrome.exe"), every 5 s
+//   Alur 8 (pesan makanan, QRIS only):
+//   GetFoodMenu()                     -> FoodMenuDto     menu + why ordering is off (no cost prices!)
+//   OrderFood(FoodOrderRequest)       -> FoodOrderResult QRIS for the food; the server decides price, stock and PC
+//   CancelFood()                                         close the food QR
+//   SimulateFoodPaid()                                   DEBUG only
 
 // ---- server -> PC (IAgentClient) ----
 //   PcState(PcStateDto)     every second and on change (covers SessionStarted / SessionTick / LockForGrace / SessionEnded)
@@ -64,7 +69,17 @@ public sealed record PcStateDto(
     QrisDto? OpenQris,
     MemberHomeDto? Member = null,   // saldo screen, or the member who is playing
     bool MemberFeature = true,      // false: hide everything about members
-    string? Promo = null);
+    string? Promo = null,
+    QrisDto? FoodQris = null,          // Alur 8: open food QR on this PC
+    FoodStatusDto? Food = null);       // Alur 8: latest food order of this PC (widget status)
+
+// Alur 8: food on the customer PC. Photo = "/photos/<file>.jpg" on the server (null = placeholder).
+public sealed record FoodMenuItemDto(int ProductId, string Name, string Category, long Price, int Available, bool Low, string? PhotoUrl);
+public sealed record FoodMenuDto(bool Enabled, string? Reason, List<FoodMenuItemDto> Items);
+public sealed record FoodCartLineDto(int ProductId, int Qty);
+public sealed record FoodOrderRequest(List<FoodCartLineDto> Items, string? Note);
+public sealed record FoodOrderResult(bool Ok, string? Error, QrisDto? Qris);
+public sealed record FoodStatusDto(string No, string Status, string Items, bool Done);
 
 // Member on this PC: name, balance of this PC's class, active packages (soonest expiry first).
 public sealed record MemberHomeDto(

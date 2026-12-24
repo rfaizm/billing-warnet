@@ -94,6 +94,12 @@ public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
         _conn.InvokeAsync<PurchaseResult>("RequestRegister", request);
     public Task ReportAppsAsync(List<string> exeNames) => Task.CompletedTask; // dev: the laptop's apps are not sent
 
+    public string ServerUrl => serverUrl;
+    public Task<FoodMenuDto> GetFoodMenuAsync() => _conn.InvokeAsync<FoodMenuDto>("GetFoodMenu");
+    public Task<FoodOrderResult> OrderFoodAsync(FoodOrderRequest request) => _conn.InvokeAsync<FoodOrderResult>("OrderFood", request);
+    public Task CancelFoodAsync() => _conn.InvokeAsync("CancelFood");
+    public Task SimulateFoodPaidAsync() => _conn.InvokeAsync("SimulateFoodPaid"); // DEV ONLY (Debug server)
+
     private void SetConnected(bool value)
     {
         if (Connected == value) return;

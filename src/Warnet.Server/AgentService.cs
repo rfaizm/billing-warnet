@@ -9,7 +9,7 @@ namespace Warnet.Server;
 // Everything a customer PC can ask the server (the hub only forwards to here).
 public sealed class AgentService(
     IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, SaleService sales,
-    OpenPayments openPayments, WriteLock writeLock, MemberService? memberService = null)
+    OpenPayments openPayments, WriteLock writeLock, MemberService? memberService = null, FoodService? food = null)
 {
     private readonly MemberService _members = memberService ?? new MemberService(dbFactory, time);
     private readonly Dictionary<int, int> _memberAtPc = []; // PC -> member on the saldo screen (not playing yet)
@@ -358,6 +358,41 @@ public sealed class AgentService(
     }
 #endif
 
+    // ================= Alur 8: pesan makanan (QRIS only) =================
+
+    public async Task<FoodMenuDto> FoodMenuAsync(int pcId)
+    {
+        if (food is null) return new FoodMenuDto(false, "Pesan makanan belum tersedia.", []);
+        var reason = await food.PcBlockedAsync(pcId);
+        var items = (await food.MenuAsync()).Select(m => new FoodMenuItemDto(m.ProductId, m.Name, m.Category.ToString(), m.Price,
+            Math.Max(0, m.Available), m.Low, m.PhotoFile is null ? null : $"/photos/{m.PhotoFile}")).ToList();   // never the cost price
+        return new FoodMenuDto(reason is null, reason, items);
+    }
+
+    public async Task<FoodOrderResult> OrderFoodAsync(int pcId, FoodOrderRequest req)
+    {
+        if (food is null) return new FoodOrderResult(false, "Pesan makanan belum tersedia.", null);
+        try
+        {
+            var lines = (req.Items ?? []).Select(i => new CartLine(i.ProductId, i.Qty)).ToList();
+            var p = await food.StartPcQrisAsync(pcId, lines, req.Note);   // price, stock and PC decided here
+            return new FoodOrderResult(true, null, new QrisDto(p.Id, p.QrString!, p.Amount, p.ExpiresAtUtc!.Value));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            return new FoodOrderResult(false, ex.Message, null);
+        }
+    }
+
+    public Task CancelFoodAsync(int pcId) => food?.CancelPcQrisAsync(pcId) ?? Task.CompletedTask;
+
+#if DEBUG
+    public async Task SimulateFoodPaidAsync(int pcId)
+    {
+        if (food is not null && await food.OpenPcQrisAsync(pcId) is { } p) await sales.SimulateQrisPaidAsync(p.Id, "");
+    }
+#endif
+
     // Everything the PC needs to show. Sent every second.
     public async Task<PcStateDto> GetStateAsync(int pcId)
     {
@@ -387,6 +422,14 @@ public sealed class AgentService(
 
         var batches = await SaleService.BatchesOfAsync(db, session, pc.PcClassId);
         var ticket = session.TicketId is { } tid ? await db.GuestTickets.SingleAsync(t => t.Id == tid) : null;
+        QrisDto? foodQris = null;
+        FoodStatusDto? foodStatus = null;
+        if (food is not null)
+        {
+            if (await food.OpenPcQrisAsync(pcId) is { } fq) foodQris = new QrisDto(fq.Id, fq.QrString!, fq.Amount, fq.ExpiresAtUtc!.Value);
+            if (await food.LatestForPcAsync(pcId) is { } fo)
+                foodStatus = new FoodStatusDto(fo.No!, fo.StatusText, fo.ItemsText, fo.Status is not (FoodStatus.New or FoodStatus.Cooking));
+        }
         var grace = session.State == SessionState.Grace;
 
         return new PcStateDto(
@@ -398,7 +441,7 @@ public sealed class AgentService(
             ticket?.Code, ticket?.ValidUntilUtc,
             orderDto, qrisDto,
             session.MemberId is { } mid ? await MemberHomeAsync(db, mid, cls, now) : null,
-            featureOn, promo);
+            featureOn, promo, foodQris, foodStatus);
     }
 
     // Saldo screen data: balance of this PC's class, packages (soonest expiry first = used first), other classes.

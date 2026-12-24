@@ -18,6 +18,7 @@ public partial class App : Application
     private MainWindow _main = null!;
     private WidgetWindow _widget = null!;
     private TopUpWindow? _topUp;
+    private FoodWindow? _food;   // Alur 8
     private PcScreen? _screen;
     private DateTime _commandUntil;   // restart / shutdown screen stays until then
     private DispatcherTimer? _appsTimer;
@@ -37,7 +38,7 @@ public partial class App : Application
         var kiosk = e.Args.Contains("--kiosk");
         UiLog.WatchCrashes(this, keepRunning: kiosk);
         UiLog.Write($"Start PC {pc} ({(kiosk ? "kiosk" : "dev")}), PID {Environment.ProcessId}");
-        _client = kiosk ? new PipeLink(pc) : new AgentClient(server, pc);
+        _client = kiosk ? new PipeLink(pc, server) : new AgentClient(server, pc);
         _main = new MainWindow(_client);
         if (kiosk)
         {
@@ -53,6 +54,12 @@ public partial class App : Application
         _client.Warning += _widget.ShowWarning;
         _client.PurchaseCompleted += p =>
         {
+            if (p.Hours == 0 && p.Message is { } foodText)   // Alur 8: food paid
+            {
+                _food?.Close();
+                _widget.ShowBanner(foodText, isWarning: false);
+                return;
+            }
             _topUp?.Close();
             var message = p.Message ?? $"Waktu ditambah {p.Hours} jam. Terima kasih!";
             if (_screen == PcScreen.MemberHome) _main.ShowMemberMessage(message);
@@ -60,11 +67,13 @@ public partial class App : Application
         };
         _client.PurchaseFailed += reason =>
         {
+            if (_food is not null && reason.StartsWith("Pesan makanan")) { _food.ShowError(reason); return; }
             if (_topUp is not null) _topUp.ShowError(reason);
             else if (_screen is PcScreen.Grace or PcScreen.MemberHome or PcScreen.Locked) _main.ShowError(reason);
             else _widget.ShowBanner(reason, isWarning: true);
         };
         _widget.TopUpRequested += OpenTopUp;
+        _widget.FoodRequested += OpenFood;
         _client.CommandReceived += OnCommand;
         if (kiosk)
         {
@@ -117,6 +126,7 @@ public partial class App : Application
             case PcScreen.Playing:
                 _widget.Update(s);
                 _topUp?.Sync(s);
+                _food?.Sync(s);
                 if (changed) { _main.Hide(); _widget.Show(); }
                 break;
             case PcScreen.MemberHome:
@@ -124,7 +134,7 @@ public partial class App : Application
                 _main.ShowMemberHome(s);
                 break;
             case PcScreen.Grace:
-                if (changed) { _topUp?.Close(); _widget.Hide(); _main.Show(); _main.Activate(); }
+                if (changed) { _topUp?.Close(); _widget.Hide(); _main.Show(); _main.Activate(); }   // a food QR stays open: grace waits for it
                 _main.ShowGrace(s);
                 break;
             default:
@@ -151,6 +161,15 @@ public partial class App : Application
         }
         names.RemoveWhere(n => n.StartsWith("warnet.") || n is "explorer.exe" or "applicationframehost.exe" or "textinputhost.exe");
         return [.. names.Order()];
+    }
+
+    // Alur 8: "Pesan Makanan" (only while playing: the widget is shown only then).
+    private void OpenFood()
+    {
+        if (_food is not null) { _food.Activate(); return; }
+        _food = new FoodWindow(_client);
+        _food.Closed += (_, _) => _food = null;
+        _food.Show();
     }
 
     private void OpenTopUp()

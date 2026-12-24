@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Warnet.Agent.Service;
@@ -24,7 +24,7 @@ public sealed class UiLauncher(IConfiguration config) : BackgroundService
             {
                 try
                 {
-                    _ui = SessionProcess.StartInUserSession(exe, $"--kiosk --pc {config["pc"]}");
+                    _ui = SessionProcess.StartInUserSession(exe, $"--kiosk --pc {config["pc"]} --server {config["server"] ?? "http://localhost:5000"}");
                     FileLog.Write($"Layar kunci dijalankan (PID {_ui.Id}).");
                 }
                 catch (Exception ex) { FileLog.Write($"Gagal menjalankan layar kunci: {ex.Message}"); }

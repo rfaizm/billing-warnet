@@ -63,7 +63,8 @@ public sealed class TestDb : IDisposable
         Orders = new OrderService(Factory, Time);
         Ticker = new SessionTicker(Factory, Time, OpenPayments, writeLock, Orders);
         Members = new MemberService(Factory, Time);
-        Agents = new AgentService(Factory, Time, Sales, OpenPayments, writeLock, Members);
+        Food = new FoodService(Factory, Time, writeLock, Sales);
+        Agents = new AgentService(Factory, Time, Sales, OpenPayments, writeLock, Members, Food);
         OwnerPin = new OwnerPinService(Factory, Time);
         OwnerPin.SetAsync(Pin).GetAwaiter().GetResult();
         Tx = new TransactionService(Factory, Time, OwnerPin, writeLock);
@@ -74,7 +75,6 @@ public sealed class TestDb : IDisposable
         Control = new PcControlService(Factory, Time, writeLock, OwnerPin, Heartbeats, Live, Agents, Wake);
         Sales.Paid += p => Control.OnPaidAsync(p).GetAwaiter().GetResult();   // like AgentNotifier in the app
         Cash = new CashService(Factory, Time, OwnerPin, writeLock);
-        Food = new FoodService(Factory, Time, writeLock, Sales);
         Stock = new StockService(Factory, Time, writeLock, Gate, Photos);
     }
 
