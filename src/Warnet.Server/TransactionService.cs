@@ -114,6 +114,14 @@ public sealed class TransactionService(
         db.LedgerVoids.Add(new LedgerVoid(entry.Id, now, who.Id, reason, note));
         foreach (var b in plan.Batches) b.VoidHours();
         plan.Ticket?.Void(now);
+        if (plan.Food is { } food)   // Alur 8: stock back, order out of the active list
+        {
+            food.MarkVoided(now);
+            var products = await db.Products.Where(p => food.Items.Select(i => i.ProductId).Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+            if (!food.StockShort)
+                foreach (var i in food.Items)
+                    db.StockMovements.Add(new StockMovement(products[i.ProductId], i.Qty, StockMoveType.VoidReturn, now, who.Id, reason, note, food.No));
+        }
         if (entry.Source is LedgerSource.BillingQris or LedgerSource.FnbQris)
             db.LedgerEntries.Add(LedgerEntry.Refund(entry, who.Id, entry.ShiftId, now));
         db.AuditLogs.Add(new AuditLog(now, who.Id, AuditActions.LedgerVoided,
@@ -123,7 +131,26 @@ public sealed class TransactionService(
 
     // ---- inside ----
 
-    private sealed record Plan(string? Refused, List<string> Effects, List<HourBatch> Batches, GuestTicket? Ticket);
+    private sealed record Plan(string? Refused, List<string> Effects, List<HourBatch> Batches, GuestTicket? Ticket, FoodOrder? Food = null);
+
+    // Alur 8: a counter order (P) can be cancelled like other sales (stock comes back). PC orders (M): "Tidak bisa disajikan".
+    private static async Task<Plan> FoodPlanAsync(WarnetDbContext db, LedgerEntry entry)
+    {
+        var order = await db.FoodOrders.Include(o => o.Items).SingleAsync(o => o.Id == entry.RefId);
+        if (order.Source == FoodSource.Pc)
+            return No("Pesanan makanan dari PC tidak bisa dibatalkan di sini. Pakai \"Tidak bisa disajikan\" di Pesanan Makanan.");
+        if (order.Status == FoodStatus.NotServed) return No("Pesanan ini sudah ditandai tidak bisa disajikan (uangnya sudah kembali).");
+        var effects = new List<string>
+        {
+            $"Stok kembali: {FnbRules.ItemsText(order.Items)}.",
+            "Kalau makanannya sudah dibuat, kurangi lagi lewat Stok → Sesuaikan (alasan Rusak).",
+            entry.Source == LedgerSource.FnbQris
+                ? $"Uang {Fmt.Rp(entry.Amount)} dikembalikan TUNAI ke pelanggan. Muncul baris \"Uang kembali\" (mengurangi kas, bukan pemasukan)."
+                : $"Uang {Fmt.Rp(entry.Amount)} dikembalikan ke pelanggan dari laci. Tidak dihitung sebagai pemasukan."
+        };
+        if (order.IsActive) effects.Add($"Pesanan {order.No} hilang dari daftar Pesanan Makanan.");
+        return new Plan(null, effects, [], null, order);
+    }
 
     private static Plan No(string reason) => new(reason, [], [], null);
 
@@ -134,7 +161,7 @@ public sealed class TransactionService(
         if (entry.IsRefund) return No("Baris uang kembali tidak bisa dibatalkan.");
         if (entry.IsFree) return No("Waktu gratis tidak bisa dibatalkan. Pakai Atur Waktu (kurangi) di panel PC.");
         if (!await db.Shifts.AnyAsync(s => s.Id == entry.ShiftId && s.ClosedAtUtc == null)) return No("Shift sudah ditutup.");
-        if (entry.RefType == "FnbOrder") return No("Pesanan makanan dari PC tidak bisa dibatalkan. Pakai \"Tidak bisa disajikan\".");
+        if (entry.RefType == "FoodOrder") return await FoodPlanAsync(db, entry);
 
         var payment = await db.Payments.SingleAsync(p => p.Id == entry.PaymentId);
         var batch = await db.HourBatches.SingleOrDefaultAsync(b => b.PaymentId == payment.Id);

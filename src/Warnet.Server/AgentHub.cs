@@ -122,17 +122,18 @@ public sealed class PaymentPoller(
             try
             {
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
+                // PC QRIS, and every food QRIS (counter too): after an app restart the hold is finished or released here.
                 var open = await db.Payments
                     .Where(p => p.Status == PaymentStatus.Pending && p.Method == PaymentMethod.Qris
-                        && AgentService.PcQrisKinds.Contains(p.Kind) && p.PcId != null)
-                    .Select(p => new { p.Id, PcId = p.PcId!.Value })
+                        && ((AgentService.PcQrisKinds.Contains(p.Kind) && p.PcId != null) || p.Kind == SaleKind.Food))
+                    .Select(p => new { p.Id, p.PcId, p.Kind })
                     .ToListAsync(ct);
 
                 foreach (var p in open)
                 {
                     var (status, _) = await sales.CheckQrisAsync(p.Id, "");
-                    if (status is PaymentStatus.Expired or PaymentStatus.Cancelled or PaymentStatus.Failed)
-                        notifier.OnFailed(p.PcId, status == PaymentStatus.Expired ? "QRIS kedaluwarsa." : "QRIS gagal / dibatalkan.");
+                    if (p.PcId is { } pcId && status is PaymentStatus.Expired or PaymentStatus.Cancelled or PaymentStatus.Failed)
+                        notifier.OnFailed(pcId, (p.Kind == SaleKind.Food ? "Pesan makanan: " : "") + (status == PaymentStatus.Expired ? "QRIS kedaluwarsa." : "QRIS gagal / dibatalkan."));
                 }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"PaymentPoller: {ex.Message}"); }

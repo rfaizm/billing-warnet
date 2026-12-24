@@ -60,5 +60,10 @@ public static class AuditActions
     public const string CashMoved = "CashMoved";            // Alur 7: Tarik / Tambah Kas
     public const string CashMoveVoided = "CashMoveVoided";
     public const string OwnerPinChanged = "OwnerPinChanged";
-    public const string CountLocked = "CountLocked";   // Alur 6: Detail = "PC 07: Kunci ..."
+    public const string CountLocked = "CountLocked";
+    public const string FoodPaid = "FoodPaid";              // Alur 8
+    public const string FoodStatus = "FoodStatus";
+    public const string FoodNotServed = "FoodNotServed";
+    public const string StockChanged = "StockChanged";
+    public const string ProductChanged = "ProductChanged";   // Alur 6: Detail = "PC 07: Kunci ..."
 }

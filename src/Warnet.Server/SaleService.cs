@@ -34,6 +34,45 @@ public sealed class SaleService(
 
     public bool QrisReady => midtrans.IsConfigured;
 
+#if DEBUG
+    public const bool IsDebug = true;
+#else
+    public const bool IsDebug = false;
+#endif
+    // QRIS can be used: real keys, or a Debug build (fake QR + "Simulasi bayar").
+    public bool QrisAvailable => midtrans.IsConfigured || IsDebug;
+
+    // Alur 8: a Pending payment already saved (with its food order and stock hold) gets its QR code now.
+    public async Task<Payment> AttachQrisAsync(int paymentId)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var payment = await db.Payments.SingleAsync(p => p.Id == paymentId);
+        var now = time.GetUtcNow().UtcDateTime;
+#if DEBUG
+        if (!midtrans.IsConfigured)
+        {
+            payment.SetQris($"DEV-{payment.Id}", "DEV-QRIS-TIDAK-BISA-DIBAYAR", now.AddMinutes(10));
+            await db.SaveChangesAsync();
+            return payment;
+        }
+#endif
+        var orderId = $"WRN-{Fmt.ToJakarta(now):yyyyMMdd}-{payment.Id}";
+        payment.SetOrderId(orderId);
+        try
+        {
+            var qr = await midtrans.CreateQrisAsync(orderId, payment.Amount);
+            payment.SetQris(orderId, qr, now.AddMinutes(10));
+        }
+        catch
+        {
+            payment.MarkNotPaid(PaymentStatus.Failed);   // the stock hold ends with it
+            await db.SaveChangesAsync();
+            throw;
+        }
+        await db.SaveChangesAsync();
+        return payment;
+    }
+
     // Prices of the packages of a class ("hours -> price"). Members also get the 100 h package.
     public async Task<IReadOnlyDictionary<int, long>> PricesAsync(int pcClassId, bool forMember = false)
     {
@@ -364,6 +403,13 @@ public sealed class SaleService(
     {
         var now = time.GetUtcNow().UtcDateTime;
         if (!payment.MarkPaid(now)) return new SaleResult(payment, null); // already done before
+
+        if (payment.Kind == SaleKind.Food)   // Alur 8: food order (stock, number, F&B income)
+        {
+            await FoodService.FulfilAsync(db, payment, now);
+            await db.SaveChangesAsync();
+            return new SaleResult(payment, null);
+        }
 
         var cls = await db.PcClasses.SingleAsync(c => c.Id == payment.PcClassId);
         var batch = HourBatch.Bought(payment.PcClassId, payment.Hours, now, payment.Id);

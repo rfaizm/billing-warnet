@@ -75,7 +75,7 @@ public class ReportTests
 
             using var wb = new XLWorkbook(path);
             Assert.Equal(
-                ["Ringkasan", "Transaksi", "Per Shift", "Per Paket", "Jam", "Pergerakan Kas", "Ringkasan Bulanan"],
+                ["Ringkasan", "Transaksi", "Per Shift", "Per Paket", "Jam", "Pergerakan Kas", "Laba F&B", "Ringkasan Bulanan"],
                 wb.Worksheets.Select(w => w.Name));
             Assert.True(wb.Worksheet("Ringkasan").TabActive);
             Assert.Equal(100_000, wb.Worksheet("Ringkasan").Cell(5, 1).GetValue<long>());   // "Total pendapatan" card

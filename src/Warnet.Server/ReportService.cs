@@ -23,6 +23,17 @@ public sealed record MonthRow(int Year, int Month, long Billing, long Fnb, bool 
 
 public sealed record PackageRow(string Package, int Count, long Income);
 
+// Alur 8 "Laba F&B": sales and cost at the time of sale. Without voided / unserved orders.
+public sealed record FnbProductProfit(string Name, int Qty, long Sales, long Cost)
+{
+    public long Profit => Sales - Cost;
+}
+public sealed record FnbAdjustmentRow(DateTime AtUtc, string Product, int Qty, string Reason, string? Operator, long CostValue);
+public sealed record FnbProfit(long Sales, long Cost, IReadOnlyList<FnbProductProfit> PerProduct, IReadOnlyList<FnbAdjustmentRow> Adjustments)
+{
+    public long Profit => Sales - Cost;
+}
+
 // Minutes of hours bought in a month: sold, used, expired ("hangus"), cancelled, carried over (Data Awal, Alur 12).
 public sealed record HoursRow(long SoldMinutes, long UsedMinutes, long ExpiredMinutes, long VoidedMinutes, long CarriedOverMinutes);
 
@@ -83,7 +94,8 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var (from, to) = MonthUtc(year, month);
-        var lines = await db.LedgerEntries.Where(l => l.AtUtc >= from && l.AtUtc < to && l.Source != LedgerSource.CashRefund && l.Source != LedgerSource.Free).ToListAsync();
+        var lines = await db.LedgerEntries.Where(l => l.AtUtc >= from && l.AtUtc < to
+            && (l.Source == LedgerSource.BillingCash || l.Source == LedgerSource.BillingQris)).ToListAsync();   // hour packages only (not F&B)
         var voided = await VoidedIdsAsync(db, lines);
         var paymentIds = lines.Where(l => !voided.Contains(l.Id)).Select(l => l.PaymentId).ToList();
         var payments = await db.Payments.Where(p => paymentIds.Contains(p.Id)).ToListAsync();
@@ -103,6 +115,25 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
         long sold = batches.Sum(b => (long)b.MinutesInitial), expired = batches.Sum(b => (long)b.MinutesExpired),
              voided = batches.Sum(b => (long)b.MinutesVoided), left = batches.Sum(b => (long)b.MinutesBalance);
         return new HoursRow(sold, sold - left - expired - voided, expired, voided, 0);
+    }
+
+    // Laba F&B of one Jakarta day: paid orders (not voided, not "tidak bisa disajikan"), cost at the time of sale; plus stock adjustments.
+    public async Task<FnbProfit> FnbProfitAsync(DateOnly day)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var (from, to) = TransactionService.DayUtc(day);
+        var items = await db.FoodOrders.Where(o => o.PaidAtUtc >= from && o.PaidAtUtc < to
+                && o.Status != FoodStatus.Voided && o.Status != FoodStatus.NotServed && o.Status != FoodStatus.AwaitingPayment)
+            .SelectMany(o => o.Items).ToListAsync();
+        var per = items.GroupBy(i => i.ProductId)
+            .Select(g => new FnbProductProfit(g.First().Name, g.Sum(i => i.Qty), g.Sum(i => i.Price * i.Qty), g.Sum(i => i.Cost * i.Qty)))
+            .OrderByDescending(p => p.Profit).ToList();
+        var products = await db.Products.ToDictionaryAsync(p => p.Id);
+        var ops = await db.Operators.ToDictionaryAsync(o => o.Id, o => o.DisplayName);
+        var adjustments = (await db.StockMovements.Where(m => m.Type == StockMoveType.Adjust && m.AtUtc >= from && m.AtUtc < to).OrderBy(m => m.Id).ToListAsync())
+            .Select(m => new FnbAdjustmentRow(m.AtUtc, products[m.ProductId].Name, m.Qty, FnbRules.Text(m.Reason ?? "", m.Note),
+                m.OperatorId is { } o ? ops.GetValueOrDefault(o) : null, m.Qty * products[m.ProductId].CostPrice)).ToList();
+        return new FnbProfit(per.Sum(p => p.Sales), per.Sum(p => p.Cost), per, adjustments);
     }
 
     // Excel for the owner: Documents\C3NeT\Laporan-yyyy-mm-dd.xlsx (or another folder). Returns the file path.
@@ -216,6 +247,22 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
             emptyNote: "Belum ada Tarik / Tambah Kas di tanggal ini.");
         for (var i = 0; i < moves.Count; i++)
             if (moves[i].Void is not null) ws.Range(HeadRow + 1 + i, 1, HeadRow + 1 + i, 7).Style.Font.SetStrikethrough().Font.SetFontColor(Gray);
+        Fit(ws);
+
+        // 8 (Alur 8). Laba F&B of the day: cost at the time of sale; stock adjustments below.
+        var fnb = await FnbProfitAsync(day);
+        ws = NewSheet(wb, "Laba F&B", $"Tanggal {dayText} · modal = harga modal saat jual · tanpa pesanan batal / tidak disajikan", printed, "#DB2777");
+        Table(ws, HeadRow, 1, "TblLaba", ["Produk", "Terjual", "Penjualan", "Modal", "Laba kotor"],
+            [.. fnb.PerProduct.Select(p => new object?[] { p.Name, p.Qty, new Money(p.Sales), new Money(p.Cost), new Money(p.Profit) })],
+            sum: [1, 2, 3, 4], emptyNote: "Belum ada penjualan F&B di tanggal ini.");
+        if (fnb.Adjustments.Count > 0)
+        {
+            var at = HeadRow + fnb.PerProduct.Count + (fnb.PerProduct.Count == 0 ? 3 : 3);
+            Caption(ws, at, 1, "Penyesuaian stok");
+            Table(ws, at + 1, 1, "TblPenyesuaian", ["Waktu", "Produk", "Jumlah", "Alasan", "Operator", "Nilai modal"],
+                [.. fnb.Adjustments.Select(a => new object?[] { new Time(a.AtUtc), a.Product, a.Qty, a.Reason, a.Operator, new Money(a.CostValue) })],
+                sum: [5]);
+        }
         Fit(ws);
 
         // 7. Ringkasan bulanan: "Data lama" months (from Data Awal) in gray italic.

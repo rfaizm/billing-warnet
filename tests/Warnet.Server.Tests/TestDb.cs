@@ -40,6 +40,9 @@ public sealed class TestDb : IDisposable
     public PcControlService Control { get; }
     public RecordingWake Wake { get; } = new();
     public CashService Cash { get; }
+    public PhotoStore Photos { get; } = new(Path.Combine(Path.GetTempPath(), "warnet-photos-" + Guid.NewGuid().ToString("N")));
+    public FoodService Food { get; }
+    public StockService Stock { get; }
     public const string Pin = "123456";
     // Own clock that never moves: all 24 PCs stay online unless a test says otherwise.
     public HeartbeatMonitor Heartbeats { get; } = new(new FakeTimeProvider());
@@ -71,6 +74,8 @@ public sealed class TestDb : IDisposable
         Control = new PcControlService(Factory, Time, writeLock, OwnerPin, Heartbeats, Live, Agents, Wake);
         Sales.Paid += p => Control.OnPaidAsync(p).GetAwaiter().GetResult();   // like AgentNotifier in the app
         Cash = new CashService(Factory, Time, OwnerPin, writeLock);
+        Food = new FoodService(Factory, Time, writeLock, Sales);
+        Stock = new StockService(Factory, Time, writeLock, Gate, Photos);
     }
 
     public WarnetDbContext Db() => Factory.CreateDbContext();
@@ -105,8 +110,21 @@ public sealed class TestDb : IDisposable
         return member.Id;
     }
 
+    // A product with stock (Alur 8).
+    public int AddProduct(string name, long price, long cost, int stock, FnbCategory category = FnbCategory.Makanan)
+    {
+        using var db = Db();
+        var p = new Product(name, category, price, cost, Product.DefaultLowLimit, Time.GetUtcNow().UtcDateTime);
+        db.Products.Add(p);
+        db.SaveChanges();
+        if (stock > 0) db.StockMovements.Add(new StockMovement(p, stock, StockMoveType.StockIn, Time.GetUtcNow().UtcDateTime, null));
+        db.SaveChanges();
+        return p.Id;
+    }
+
     public void Dispose()
     {
+        if (Directory.Exists(Photos.Folder)) Directory.Delete(Photos.Folder, recursive: true);
         _sp.Dispose();
         _conn.Dispose();
     }

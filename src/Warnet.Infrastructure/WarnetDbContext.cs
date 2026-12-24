@@ -30,6 +30,10 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
     public DbSet<BlockedApp> BlockedApps => Set<BlockedApp>();
     public DbSet<CashMove> CashMoves => Set<CashMove>();
     public DbSet<CashMoveVoid> CashMoveVoids => Set<CashMoveVoid>();
+    public DbSet<Product> Products => Set<Product>();
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+    public DbSet<FoodOrder> FoodOrders => Set<FoodOrder>();
+    public DbSet<FoodOrderItem> FoodOrderItems => Set<FoodOrderItem>();
 
     // Every context gets the guard that keeps AuditLog and LedgerEntry append-only.
     protected override void OnConfiguring(DbContextOptionsBuilder b) => b.AddInterceptors(AppendOnlyGuard.Instance);
@@ -110,6 +114,24 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             e.Property(x => x.Reason).HasMaxLength(50);
         });
         m.Entity<CashMoveVoid>(e => e.HasIndex(x => x.CashMoveId).IsUnique());   // cancelled only once
+        m.Entity<Product>(e =>
+        {
+            e.HasIndex(x => x.NameKey).IsUnique();   // unique name, ignoring case
+            e.Property(x => x.Name).HasMaxLength(30);
+            e.Property(x => x.NameKey).HasMaxLength(30);
+        });
+        m.Entity<StockMovement>(e =>
+        {
+            e.HasIndex(x => new { x.ProductId, x.AtUtc });
+            e.HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId);
+        });
+        m.Entity<FoodOrder>(e =>
+        {
+            e.HasIndex(x => x.No).IsUnique();         // P003 / M012 never twice (null while not paid)
+            e.HasIndex(x => x.PaymentId).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasMany(x => x.Items).WithOne().HasForeignKey(i => i.FoodOrderId);
+        });
         m.Entity<BlockedApp>(e =>
         {
             e.HasIndex(x => x.ExeName).IsUnique();

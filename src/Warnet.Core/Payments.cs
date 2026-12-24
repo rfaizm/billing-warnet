@@ -10,7 +10,8 @@ public enum SaleKind
     StartSession,  // operator starts a guest session on a free PC
     AddToSession,  // "Tambah Paket" for a PC that is playing
     MemberBuy,     // a member buys hours (PC or counter)
-    MemberRegister // new member account + first package (10 h or 100 h), created ONLY after payment
+    MemberRegister, // new member account + first package (10 h or 100 h), created ONLY after payment
+    Food            // Alur 8: food & drinks (FoodOrder), from the counter or a customer PC
 }
 
 // One payment (cash or QRIS) for one sale. It also remembers WHAT is bought,
@@ -160,10 +161,27 @@ public sealed class LedgerEntry
         Description = description
     };
 
+    // Alur 8 "Tidak bisa disajikan": money back in cash in the OPEN shift (the sale may be from an earlier shift).
+    public static LedgerEntry FoodRefund(LedgerEntry saleLine, int operatorId, int shiftId, DateTime nowUtc, string orderNo) => new()
+    {
+        AtUtc = nowUtc,
+        Source = LedgerSource.CashRefund,
+        Amount = saleLine.Amount,
+        PaymentId = saleLine.PaymentId,
+        OperatorId = operatorId,
+        ShiftId = shiftId,
+        RefType = saleLine.RefType,
+        RefId = saleLine.RefId,
+        RelatedEntryId = saleLine.Id,
+        Description = $"Uang kembali {orderNo} (tidak bisa disajikan)"
+    };
+
     public LedgerEntry(DateTime atUtc, Payment payment, string refType, int refId, string description)
     {
         AtUtc = atUtc;
-        Source = payment.Method == PaymentMethod.Cash ? LedgerSource.BillingCash : LedgerSource.BillingQris;
+        Source = payment.Kind == SaleKind.Food
+            ? (payment.Method == PaymentMethod.Cash ? LedgerSource.FnbCash : LedgerSource.FnbQris)
+            : (payment.Method == PaymentMethod.Cash ? LedgerSource.BillingCash : LedgerSource.BillingQris);
         Amount = payment.Amount;
         PaymentId = payment.Id;
         OperatorId = payment.OperatorId;
