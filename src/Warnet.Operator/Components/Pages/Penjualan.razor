@@ -79,7 +79,7 @@
     private async Task OpenDirectTabAsync()
     {
         _tab = 2;
-        _freePcs = (await Dashboard.GetCardsAsync()).Where(c => c.Status == PcStatus.Kosong).ToList();
+        _freePcs = (await Dashboard.GetCardsAsync()).Where(c => c.Status == PcStatus.Kosong && !c.NeedsCheck && !c.Restarting).ToList(); // "Perlu dicek" / restarting: not usable
     }
 
     private async Task DoneAsync()
