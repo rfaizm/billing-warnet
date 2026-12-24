@@ -28,12 +28,14 @@
             </div>
             @if (a.Reason == TimeAdjust.Other)
             {
-                <MudTextField @bind-Value="a.Note" Label="Tulis alasannya (min 3 huruf)" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="60" />
+                <div class="muted small-note">Catatan (minimal 3 huruf)</div>
+                <MudTextField @bind-Value="a.Note" Placeholder="Tulis alasannya…" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="60" />
             }
             @if (a.Add && TimeAdjust.NeedsPin(a.Minutes))
             {
-                <MudTextField @bind-Value="a.Pin" Label="PIN owner (lebih dari 30 menit)" InputType="InputType.Password" Variant="Variant.Outlined"
-                              Margin="Margin.Dense" Immediate="true" MaxLength="6" Style="max-width:220px" />
+                <div class="muted small-note">PIN owner (lebih dari 30 menit)</div>
+                <MudTextField @bind-Value="a.Pin" Placeholder="6 angka" InputType="InputType.Password" Variant="Variant.Outlined"
+                              Margin="Margin.Dense" Immediate="true" MaxLength="6" />
             }
             @if (!a.Add)
             {
@@ -102,7 +104,8 @@
                 </div>
                 @if (mv.Reason is MoveReasons.Other or MoveReasons.Broken)
                 {
-                    <MudTextField @bind-Value="mv.Note" Label="@(mv.Reason == MoveReasons.Broken ? "Rusaknya apa? (boleh kosong)" : "Tulis alasannya (min 3 huruf)")"
+                    <div class="muted small-note">@(mv.Reason == MoveReasons.Broken ? "Rusaknya apa? (boleh kosong)" : "Catatan (minimal 3 huruf)")</div>
+                    <MudTextField @bind-Value="mv.Note" Placeholder="@(mv.Reason == MoveReasons.Broken ? "contoh: layar mati" : "Tulis alasannya…")"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="60" />
                 }
                 @if (mv.Reason == MoveReasons.Broken)
