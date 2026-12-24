@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Warnet.Contracts;
 using Warnet.Core;
 
@@ -279,6 +279,8 @@ public class WaitingSessionTests
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => t.Control.CancelWaitingAsync(andi, Pc07));
         Assert.Contains("Shift yang menjual sesi ini sudah ditutup", ex.Message);
+        Assert.Contains("Pindah ke PC lain", ex.Message);   // tells the operator what to do
+        await Assert.ThrowsAsync<InvalidOperationException>(() => t.Control.CancelWaitingAsync(andi, Pc07));   // no PIN way around it (Faiz: "Tidak boleh")
         Assert.True(Running(t, Pc07)!.IsWaiting);   // still waiting: can be moved
     }
 }

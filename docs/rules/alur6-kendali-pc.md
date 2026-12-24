@@ -64,6 +64,8 @@ Data contoh hanya di build Debug. Git lokal saja.
     dikembalikan tunai seperti Alur 5. Kalau PC sudah tersambung sebelum konfirmasi: tolak "PC sudah menyala, sesi sudah
     mulai". Diatur di server: sesi tidak pernah bisa mulai DAN dikembalikan uangnya.
 14. Tutup shift: sesi tunggu sudah dibayar → masuk pemasukan shift itu seperti biasa. Batal setelah shift penjualnya
-    ditutup mengikuti aturan shift tertutup (ditolak).
+    ditutup: **TIDAK BOLEH**, juga tidak dengan PIN owner (keputusan Faiz 24 Des 2026, "Tidak boleh"). Pelanggan menunggu:
+    operator shift berikutnya tekan "Nyalakan lagi", atau "Pindah ke PC lain" saat ada PC kelas yang sama kosong.
+    Pesan penolakan menjelaskan ini.
 15. Semua langkah dicatat di RIWAYAT PC INI.
 16. FakeAgent: simulasi WoL (PC kembali ~15 dtk setelah sinyal) + pilihan PC yang tidak pernah menjawab (uji 3 menit).

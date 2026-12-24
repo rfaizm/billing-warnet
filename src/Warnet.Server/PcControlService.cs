@@ -317,7 +317,7 @@ public sealed class PcControlService(
             .Where(l => !voided.Contains(l.Id)).ToList();
         foreach (var l in lines)
             if (!await db.Shifts.AnyAsync(s => s.Id == l.ShiftId && s.ClosedAtUtc == null))
-                throw new InvalidOperationException("Shift yang menjual sesi ini sudah ditutup, jadi tidak bisa dibatalkan di sini. Pindahkan ke PC lain.");
+                throw new InvalidOperationException("Shift yang menjual sesi ini sudah ditutup, jadi sesi tidak bisa dibatalkan. Pelanggan menunggu: tekan Nyalakan lagi, atau Pindah ke PC lain saat ada PC kelas yang sama kosong.");
 
         long cash = 0, qris = 0;
         foreach (var l in lines)
