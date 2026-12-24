@@ -11,16 +11,22 @@
 <div class="card stack">
     <div class="title" style="font-size:1.4rem">PESANAN TUNAI DARI PC</div>
     <div class="muted">Tamu menyebut kode 4 angka dari layar PC. Terima uangnya, lalu tekan TERIMA. Pesanan hangus setelah 15 menit.</div>
+    <MudTextField @bind-Value="_search" Placeholder="Cari kode atau nomor PC (contoh: 4821, 7, PC 07)" Variant="Variant.Outlined" Immediate="true"
+                  Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width:420px" />
 
     @if (_orders.Count == 0)
     {
         <div class="muted" style="padding:24px 0">Belum ada pesanan.</div>
     }
+    else if (!Visible.Any())
+    {
+        <div class="muted" style="padding:24px 0">Tidak ada pesanan yang cocok dengan "@_search".</div>
+    }
     else
     {
         <table class="sales orders">
             <tr class="muted"><td>Kode</td><td>PC</td><td>Pesanan</td><td class="num">Harga</td><td>Sisa waktu</td><td></td></tr>
-            @foreach (var o in _orders)
+            @foreach (var o in Visible)
             {
                 <tr>
                     <td class="order-code">@o.Code</td>
@@ -87,6 +93,20 @@
     private string _reason = "";
     private bool _busy;
     private string? _error;
+    private string? _search;
+
+    // Search by order code ("4821"), PC number ("7", "07", "PC 07") or member name.
+    private IEnumerable<OrderLine> Visible
+    {
+        get
+        {
+            var q = (_search ?? "").Trim().ToLowerInvariant().Replace("pc", "").Trim();
+            if (q.Length == 0) return _orders;
+            return _orders.Where(o => o.Code.Contains(q)
+                || (int.TryParse(q, out var n) && o.PcNumber == n)
+                || (o.MemberName ?? "").Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
