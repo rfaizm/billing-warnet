@@ -1,0 +1,349 @@
+﻿@page "/stok"
+@implements IDisposable
+@inject StockService StockSvc
+@inject OperatorSession Session
+@inject OwnerGate Gate
+@inject PhotoStore Photos
+@inject ISnackbar Snackbar
+
+@* Alur 8 "Stok": Jumlah stok (operator), Riwayat stok (read only), Produk & harga (owner PIN). The operator never sees cost prices. *@
+<div class="card stack">
+    <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
+        <div class="chips">
+            <button class="chip @(_tab == Tab.Stock ? "on" : "")" @onclick="() => SetTab(Tab.Stock)">Jumlah stok</button>
+            <button class="chip @(_tab == Tab.History ? "on" : "")" @onclick="() => SetTab(Tab.History)">Riwayat stok</button>
+            <button class="chip @(_tab == Tab.Products ? "on" : "")" @onclick="() => SetTab(Tab.Products)">Produk &amp; harga</button>
+        </div>
+        <MudTextField @bind-Value="_search" Placeholder="@SearchHint" Variant="Variant.Outlined" Immediate="true" Margin="Margin.Dense"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width:320px" TextChanged="SearchAsync" />
+    </div>
+
+    @if (_tab == Tab.Stock)
+    {
+        @if (_rows.Where(r => r.NeedsBuying).ToList() is { Count: > 0 } buy)
+        {
+            <div class="note-orange">Perlu dibeli: @string.Join(", ", buy.Select(r => $"{r.Name} ({(r.Available <= 0 ? "habis" : $"sisa {r.Available}")})"))</div>
+        }
+        <table class="sales tx">
+            <tr class="muted"><td>PRODUK</td><td>KATEGORI</td><td class="num">STOK</td><td class="num">DITAHAN</td><td>STATUS</td><td></td></tr>
+            @foreach (var r in _rows)
+            {
+                <tr class="@(r.Active ? "" : "inactive")">
+                    <td><b>@r.Name</b>@if (!r.Active) { <span class="tag-red">nonaktif</span> }</td>
+                    <td>@r.Category</td>
+                    <td class="num">@r.Stock</td>
+                    <td class="num muted">@(r.Held > 0 ? r.Held : "—")</td>
+                    <td><span class="stock-status st-@r.Status.ToLower()">@r.Status</span></td>
+                    <td class="actions">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="() => _in = new StockIn(r)">+ Stok masuk</MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => _adj = new Adjust(r)">Sesuaikan</MudButton>
+                    </td>
+                </tr>
+            }
+        </table>
+    }
+    else if (_tab == Tab.History)
+    {
+        <table class="sales tx">
+            <tr class="muted"><td>WAKTU</td><td>PRODUK</td><td>JENIS</td><td class="num">JUMLAH</td><td class="num">STOK JADI</td><td>KETERANGAN</td><td>OPERATOR</td></tr>
+            @foreach (var h in _history)
+            {
+                <tr>
+                    <td class="muted">@Fmt.ToJakarta(h.AtUtc).ToString("dd-MM HH:mm")</td>
+                    <td>@h.Product</td>
+                    <td>@h.Type</td>
+                    <td class="num @(h.Qty < 0 ? "neg" : "")">@(h.Qty > 0 ? "+" : "")@h.Qty</td>
+                    <td class="num">@h.StockAfter</td>
+                    <td>@(string.Join(" · ", new[] { h.OrderNo, h.Reason, h.Note }.Where(x => x is not null)))</td>
+                    <td>@h.Operator</td>
+                </tr>
+            }
+        </table>
+        @if (_history.Count == 0) { <div class="muted">Tidak ada riwayat yang cocok.</div> }
+    }
+    else if (!Gate.IsOpen(StockService.ProductArea))
+    {
+        <OwnerGateBox Area="@StockService.ProductArea" What="Produk & harga (harga modal)" OnOpened="LoadAsync" />
+    }
+    else
+    {
+        <div class="row" style="justify-content:space-between;align-items:center">
+            <div class="muted">Produk tidak pernah dihapus. Kalau tidak dijual lagi, Nonaktifkan.</div>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => _edit = new Edit(null)">+ Produk baru</MudButton>
+        </div>
+        <table class="sales tx">
+            <tr class="muted"><td></td><td>PRODUK</td><td>KATEGORI</td><td class="num">JUAL</td><td class="num">MODAL</td><td class="num">LABA</td><td class="num">BATAS</td><td class="num">STOK</td><td></td></tr>
+            @foreach (var p in _products)
+            {
+                <tr class="@(p.Active ? "" : "inactive")">
+                    <td>@if (_photoUrls.GetValueOrDefault(p.Id) is { } src) { <img class="thumb" src="@src" alt="" /> } else { <span class="thumb placeholder">@Emoji(p.Category)</span> }</td>
+                    <td><b>@p.Name</b>@if (!p.Active) { <span class="tag-red">nonaktif</span> }</td>
+                    <td>@p.Category</td>
+                    <td class="num">@Fmt.Rp(p.Price)</td>
+                    <td class="num">@Fmt.Rp(p.Cost)</td>
+                    <td class="num @(p.Profit <= 0 ? "neg" : "")">@Fmt.Rp(p.Profit)</td>
+                    <td class="num">@p.LowLimit</td>
+                    <td class="num">@p.Stock</td>
+                    <td class="actions">
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => _edit = new Edit(p)">Ubah</MudButton>
+                        @if (p.Active)
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="() => _confirm = (p, false)">Nonaktifkan</MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" OnClick="() => _confirm = (p, true)">Aktifkan</MudButton>
+                        }
+                    </td>
+                </tr>
+            }
+        </table>
+    }
+</div>
+
+@if (_in is { } si)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:420px">
+            <div class="title" style="font-size:1.3rem;margin:0">STOK MASUK · @si.Row.Name</div>
+            <div class="muted">Stok sekarang: <b>@si.Row.Stock</b></div>
+            <div class="muted small-note">Jumlah masuk</div>
+            <MudNumericField T="int" @bind-Value="si.Qty" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
+            @if (StockSvc.OwnerOpen)
+            {
+                <div class="muted small-note">Harga modal per buah (mode owner, boleh kosong)</div>
+                <MudNumericField T="long?" @bind-Value="si.Cost" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0"
+                                 HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" />
+            }
+            @if (si.Error is not null) { <div class="error">@si.Error</div> }
+            <div class="row" style="justify-content:flex-end">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _in = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="StockInAsync">Simpan</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_adj is { } a)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:460px">
+            <div class="title" style="font-size:1.3rem;margin:0">SESUAIKAN · @a.Row.Name</div>
+            <div class="muted small-note">Jumlah NYATA sekarang (hitung barangnya)</div>
+            <MudNumericField T="int?" @bind-Value="a.Real" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
+            @if (a.Real is { } real && real != a.Row.Stock)
+            {
+                var d = real - a.Row.Stock;
+                <div class="preview">@a.Row.Stock → @real (@(d > 0 ? "+" : "−")@Math.Abs(d))</div>
+            }
+            <div class="muted small-note">Alasan</div>
+            <div class="chips">
+                @foreach (var r in FnbRules.AdjustReasons)
+                {
+                    <button class="chip @(a.Reason == r ? "on" : "")" @onclick="() => { a.Reason = r; a.Error = null; }">@r</button>
+                }
+            </div>
+            @if (a.Reason == FnbRules.Other)
+            {
+                <div class="muted small-note">Catatan (minimal 3 huruf)</div>
+                <MudTextField @bind-Value="a.Note" Placeholder="Tulis alasannya…" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="80" />
+            }
+            <div class="muted small-note">Dicatat atas nama <b>@Session.Operator?.DisplayName</b>. Tidak perlu PIN owner.</div>
+            @if (a.Error is not null) { <div class="error">@a.Error</div> }
+            <div class="row" style="justify-content:flex-end">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _adj = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AdjustAsync">Simpan</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_edit is { } e)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:480px">
+            <div class="title" style="font-size:1.3rem;margin:0">@(e.Id is null ? "PRODUK BARU" : "UBAH PRODUK")</div>
+            <div class="muted small-note">Nama (2–30 huruf)</div>
+            <MudTextField @bind-Value="e.Name" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="30" />
+            <div class="muted small-note">Kategori</div>
+            <div class="chips">
+                @foreach (var cat in Enum.GetValues<FnbCategory>())
+                {
+                    <button class="chip @(e.Category == cat ? "on" : "")" @onclick="() => e.Category = cat">@cat</button>
+                }
+            </div>
+            <div class="row">
+                <div style="flex:1"><div class="muted small-note">Harga jual</div>
+                    <MudNumericField T="long" @bind-Value="e.Price" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" /></div>
+                <div style="flex:1"><div class="muted small-note">Harga modal</div>
+                    <MudNumericField T="long" @bind-Value="e.Cost" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" /></div>
+            </div>
+            @if (FnbRules.CostWarning(e.Price, e.Cost) is { } warn && e.Price > 0)
+            {
+                <div class="note-orange">@warn</div>
+            }
+            <div class="muted small-note">Batas stok menipis</div>
+            <MudNumericField T="int" @bind-Value="e.Limit" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" Style="max-width:160px" />
+            <div class="muted small-note">Foto (JPG / PNG / WEBP, maks 5 MB)</div>
+            <InputFile OnChange="PickPhotoAsync" accept=".jpg,.jpeg,.png,.webp" />
+            @if (e.PhotoName is not null) { <div class="muted small-note">Dipilih: @e.PhotoName</div> }
+            @if (e.Id is null) { <div class="muted small-note">Produk baru mulai dengan stok 0. Isi stok lewat "+ Stok masuk".</div> }
+            @if (e.Error is not null) { <div class="error">@e.Error</div> }
+            <div class="row" style="justify-content:flex-end">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _edit = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="e.Busy" OnClick="SaveProductAsync">Simpan</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_confirm is { } c)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:420px">
+            <div class="title" style="font-size:1.3rem;margin:0">@(c.Active ? "Aktifkan" : "Nonaktifkan") @c.Product.Name?</div>
+            <div>@(c.Active ? "Produk muncul lagi di POS dan di PC pelanggan." : "Produk tidak muncul lagi di POS dan di PC pelanggan. Data dan riwayatnya tetap ada.")</div>
+            <div class="row" style="justify-content:flex-end">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _confirm = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="@(c.Active ? Color.Success : Color.Error)" OnClick="SetActiveAsync">@(c.Active ? "Aktifkan" : "Nonaktifkan")</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private enum Tab { Stock, History, Products }
+
+    private sealed class StockIn(StockRow row) { public StockRow Row { get; } = row; public int Qty; public long? Cost; public string? Error; }
+    private sealed class Adjust(StockRow row) { public StockRow Row { get; } = row; public int? Real; public string? Reason, Note, Error; }
+    private sealed class Edit
+    {
+        public Edit(ProductRow? p)
+        {
+            Id = p?.Id; Name = p?.Name ?? ""; Category = p?.Category ?? FnbCategory.Makanan;
+            Price = p?.Price ?? 0; Cost = p?.Cost ?? 0; Limit = p?.LowLimit ?? Product.DefaultLowLimit;
+        }
+        public int? Id; public string Name; public FnbCategory Category; public long Price, Cost; public int Limit;
+        public byte[]? Photo; public string? PhotoName, Error; public bool Busy;
+    }
+
+    private Tab _tab = Tab.Stock;
+    private string? _search;
+    private IReadOnlyList<StockRow> _rows = [];
+    private IReadOnlyList<StockHistoryRow> _history = [];
+    private IReadOnlyList<ProductRow> _products = [];
+    private readonly Dictionary<int, string?> _photoUrls = [];
+    private StockIn? _in;
+    private Adjust? _adj;
+    private Edit? _edit;
+    private (ProductRow Product, bool Active)? _confirm;
+
+    private string SearchHint => _tab == Tab.History ? "Cari produk, nomor pesanan, alasan, operator" : "Cari produk";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        Gate.Changed += OnGate;
+    }
+
+    private void OnGate() => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    private async Task SetTab(Tab t)
+    {
+        _tab = t;
+        await LoadAsync();
+    }
+
+    private async Task SearchAsync(string text)
+    {
+        _search = text;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        switch (_tab)
+        {
+            case Tab.Stock: _rows = await StockSvc.ListAsync(_search); break;
+            case Tab.History: _history = await StockSvc.HistoryAsync(_search); break;
+            case Tab.Products when Gate.IsOpen(StockService.ProductArea):
+                _products = await StockSvc.ProductsAsync(_search);
+                foreach (var p in _products) _photoUrls[p.Id] = Photos.DataUrl(p.PhotoFile);
+                break;
+        }
+    }
+
+    private static string Emoji(FnbCategory c) => c switch { FnbCategory.Makanan => "🍜", FnbCategory.Minuman => "🥤", _ => "🍟" };
+
+    private async Task StockInAsync()
+    {
+        var si = _in!;
+        try
+        {
+            var row = await StockSvc.StockInAsync(Session, si.Row.ProductId, si.Qty, StockSvc.OwnerOpen ? si.Cost : null);
+            Snackbar.Add($"{row.Name}: stok masuk +{si.Qty}. Stok sekarang {row.Stock}.", Severity.Success);
+            _in = null;
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex) { si.Error = ex.Message; }
+    }
+
+    private async Task AdjustAsync()
+    {
+        var a = _adj!;
+        if (a.Real is null) { a.Error = "Isi jumlah nyata."; return; }
+        try
+        {
+            var row = await StockSvc.AdjustAsync(Session, a.Row.ProductId, a.Real.Value, a.Reason, a.Note);
+            Snackbar.Add($"{row.Name}: stok disesuaikan {a.Row.Stock} → {row.Stock}.", Severity.Success);
+            _adj = null;
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex) { a.Error = ex.Message; }
+    }
+
+    private async Task PickPhotoAsync(InputFileChangeEventArgs args)
+    {
+        var e = _edit!;
+        try
+        {
+            await using var stream = args.File.OpenReadStream(PhotoStore.MaxBytes);
+            using var ms = new System.IO.MemoryStream();
+            await stream.CopyToAsync(ms);
+            e.Photo = ms.ToArray();
+            e.PhotoName = args.File.Name;   // shown only; never used as a path
+            e.Error = PhotoStore.IsImage(e.Photo) ? null : "File bukan foto JPG, PNG, atau WEBP.";
+        }
+        catch (System.IO.IOException) { e.Error = "Foto terlalu besar (maksimal 5 MB)."; e.Photo = null; }
+    }
+
+    private async Task SaveProductAsync()
+    {
+        var e = _edit!;
+        e.Busy = true;
+        try
+        {
+            var warn = await StockSvc.SaveProductAsync(Session, e.Id, e.Name, e.Category, e.Price, e.Cost, e.Limit, e.Photo);
+            Snackbar.Add(warn is null ? "Produk disimpan." : $"Produk disimpan. Perhatian: {warn}", warn is null ? Severity.Success : Severity.Warning);
+            _edit = null;
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex) { e.Error = ex.Message; }
+        finally { e.Busy = false; }
+    }
+
+    private async Task SetActiveAsync()
+    {
+        var (p, active) = _confirm!.Value;
+        try
+        {
+            await StockSvc.SetActiveAsync(Session, p.Id, active);
+            Snackbar.Add($"{p.Name} {(active ? "diaktifkan" : "dinonaktifkan")}.", Severity.Success);
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        _confirm = null;
+        await LoadAsync();
+    }
+
+    public void Dispose() => Gate.Changed -= OnGate;
+}

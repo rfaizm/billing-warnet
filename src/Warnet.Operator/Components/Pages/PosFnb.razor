@@ -1,0 +1,371 @@
+﻿@page "/pos"
+@using QRCoder
+@using Warnet.Infrastructure
+@implements IDisposable
+@inject FoodService Food
+@inject SaleService Sales
+@inject DashboardService Dashboard
+@inject OperatorSession Session
+@inject PhotoStore Photos
+@inject PreviewPrinter Printer
+@inject SessionTicker Ticker
+
+@* Alur 8 "POS F&B": photo menu left, cart right. Cash or QRIS (stock held while the QR is open). *@
+<div class="sell">
+    <div class="card stack sell-main">
+        <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
+            <div class="chips">
+                @foreach (var (label, cat) in Tabs)
+                {
+                    <button class="chip @(_cat == cat ? "on" : "")" @onclick="() => _cat = cat">@label</button>
+                }
+            </div>
+            <MudTextField @bind-Value="_search" Placeholder="Cari menu…" Variant="Variant.Outlined" Immediate="true" Margin="Margin.Dense"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width:260px" />
+        </div>
+        <div class="menu-grid">
+            @foreach (var m in Visible)
+            {
+                var inCart = Qty(m.ProductId);
+                <div class="menu-item @(m.SoldOut ? "out" : "") @(inCart > 0 ? "in" : "")">
+                    <div class="menu-photo">
+                        @if (_photoUrls.GetValueOrDefault(m.ProductId) is { } src)
+                        {
+                            <img src="@src" alt="@m.Name" />
+                        }
+                        else
+                        {
+                            <span class="placeholder">@Emoji(m.Category)</span>
+                        }
+                        @if (m.SoldOut) { <span class="badge-out">HABIS</span> }
+                        else if (m.Low) { <span class="badge-low">Sisa @m.Available</span> }
+                    </div>
+                    <div class="menu-name">@m.Name</div>
+                    <div class="menu-price">@Fmt.Rp(m.Price)</div>
+                    @if (inCart == 0)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Disabled="m.SoldOut" OnClick="() => Add(m)">+ Tambah</MudButton>
+                    }
+                    else
+                    {
+                        <div class="qty-row">
+                            <button class="qty-btn" @onclick="() => Change(m, -1)">−</button>
+                            <b>@inCart</b>
+                            <button class="qty-btn" @onclick="() => Change(m, 1)">+</button>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+        @if (!Visible.Any())
+        {
+            <div class="muted">Tidak ada menu yang cocok.</div>
+        }
+    </div>
+
+    <div class="card stack sell-list">
+        <div class="title" style="font-size:1.2rem;margin:0">Keranjang</div>
+        @if (_cart.Count == 0)
+        {
+            <div class="muted">Belum ada pesanan. Klik "+ Tambah" di menu.</div>
+        }
+        @foreach (var (id, qty) in _cart)
+        {
+            var m = _menu.FirstOrDefault(x => x.ProductId == id);
+            if (m is null) continue;
+            <div class="cart-line">
+                <span>@m.Name</span>
+                <span class="qty-row">
+                    <button class="qty-btn" @onclick="() => Change(m, -1)">−</button><b>@qty</b><button class="qty-btn" @onclick="() => Change(m, 1)">+</button>
+                </span>
+                <b>@Fmt.Rp(m.Price * qty)</b>
+            </div>
+        }
+        @if (_cartError is not null)
+        {
+            <div class="error">@_cartError</div>
+        }
+        <div class="muted small-note">Antar ke</div>
+        <MudSelect T="int?" @bind-Value="_pcId" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
+            <MudSelectItem T="int?" Value="@((int?)null)">Ambil di kasir</MudSelectItem>
+            @foreach (var pc in _busyPcs)
+            {
+                <MudSelectItem T="int?" Value="@pc.PcId">PC @pc.Number.ToString("00") · @pc.UserLabel</MudSelectItem>
+            }
+        </MudSelect>
+        <div class="muted small-note">Catatan (maks @FnbRules.MaxNote huruf)</div>
+        <MudTextField @bind-Value="_note" Placeholder="contoh: tidak pedas" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="100" />
+        <div class="sum-total"><span>Total</span><b>@Fmt.Rp(Total)</b></div>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" Disabled="@(_cart.Count == 0)" OnClick="OpenPay">BAYAR</MudButton>
+        <MudButton Variant="Variant.Text" Disabled="@(_cart.Count == 0)" OnClick="ClearCart">Kosongkan</MudButton>
+    </div>
+</div>
+
+@if (_paying)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:460px">
+            <div class="title" style="font-size:1.3rem;margin:0">BAYAR F&amp;B · @Fmt.Rp(Total)</div>
+            @if (_qris is null)
+            {
+                <div class="chips">
+                    <button class="chip @(!_useQris ? "on" : "")" @onclick="() => _useQris = false">Tunai</button>
+                    <button class="chip @(_useQris ? "on" : "")" disabled="@(!Food.QrisAvailable)" @onclick="() => _useQris = true">QRIS</button>
+                </div>
+                @if (!Food.QrisAvailable)
+                {
+                    <div class="muted small-note">QRIS belum diatur. Pakai Tunai.</div>
+                }
+                @if (!_useQris)
+                {
+                    <div class="muted small-note">Uang diterima</div>
+                    <MudNumericField T="long" @bind-Value="_received" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0"
+                                     HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Class="big-money" />
+                    <div class="chips small">
+                        <button class="chip" @onclick="() => _received = Total">Uang pas</button>
+                        @foreach (var q in new long[] { 20_000, 50_000, 100_000 })
+                        {
+                            <button class="chip" @onclick="() => _received = q">@Fmt.Rp(q).Replace("Rp", "").Replace(".000", "rb")</button>
+                        }
+                    </div>
+                    @if (_received >= Total)
+                    {
+                        <div class="change">Kembalian: <b>@Fmt.Rp(_received - Total)</b></div>
+                    }
+                    else if (_received > 0)
+                    {
+                        <div class="error">Uang kurang @Fmt.Rp(Total - _received).</div>
+                    }
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" Disabled="@(_busy || _received < Total)" OnClick="PayCashAsync">BAYAR TUNAI</MudButton>
+                }
+                else
+                {
+                    <div class="muted small-note">Stok ditahan selama QR terbuka.</div>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" Disabled="_busy" OnClick="StartQrisAsync">BUAT QRIS</MudButton>
+                }
+            }
+            else
+            {
+                <div class="qr-box"><img src="@_qrImage" alt="QRIS" /></div>
+                <div class="muted">Berlaku sampai @Fmt.Time(_qris.ExpiresAtUtc!.Value) · menunggu pembayaran…</div>
+                <div class="row">
+                    <MudButton Variant="Variant.Outlined" OnClick="() => CancelQrisAsync(toCash: false)">Batalkan</MudButton>
+                    <MudButton Variant="Variant.Outlined" OnClick="() => CancelQrisAsync(toCash: true)">Ganti ke Tunai</MudButton>
+                    @if (SaleService.IsDebug)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Warning" OnClick="SimulatePaidAsync">Simulasi bayar (dev)</MudButton>
+                    }
+                </div>
+            }
+            @if (_payError is not null)
+            {
+                <div class="error">@_payError</div>
+            }
+            @if (_qris is null)
+            {
+                <a class="quiet-link" @onclick="() => { _paying = false; _payError = null; }">Tutup</a>
+            }
+        </div>
+    </div>
+}
+
+@if (_done is { } d)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack done-card" style="width:460px">
+            <div class="done-check">✓</div>
+            <div class="title" style="font-size:1.4rem;margin:0;text-align:center">PEMBAYARAN BERHASIL</div>
+            <div class="done-amount">@Fmt.Rp(d.Order.Total)</div>
+            <div class="summary">
+                <div class="sum-row"><span class="muted">No</span><b>@d.Order.No</b></div>
+                <div class="sum-row"><span class="muted">Bayar</span><b>@d.Order.Method</b></div>
+                @if (d.Change > 0)
+                {
+                    <div class="sum-row"><span class="muted">Kembalian</span><b>@Fmt.Rp(d.Change)</b></div>
+                }
+                <div class="sum-row"><span class="muted">Antar ke</span><b>@d.Order.Destination</b></div>
+                <div class="sum-row"><span class="muted">Pesanan</span><b>@d.Order.ItemsText</b></div>
+            </div>
+            @if (d.Order.StockShort)
+            {
+                <div class="refused">Dibayar setelah QR habis dan stok tidak cukup. Cek di Pesanan Makanan.</div>
+            }
+            @if (d.LowStock.Count > 0)
+            {
+                <div class="note-orange">Stok menipis: @string.Join(", ", d.LowStock)</div>
+            }
+            @if (_receipt is not null)
+            {
+                <pre class="receipt">@string.Join("\n", _receipt)</pre>
+            }
+            <div class="row" style="justify-content:flex-end">
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">Cetak struk</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => { _done = null; _receipt = null; }">OK</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly (string, FnbCategory?)[] Tabs = [("Semua", null), ("Makanan", FnbCategory.Makanan), ("Minuman", FnbCategory.Minuman), ("Snack", FnbCategory.Snack)];
+
+    private IReadOnlyList<MenuItem> _menu = [];
+    private readonly Dictionary<int, string?> _photoUrls = [];
+    private readonly Dictionary<int, int> _cart = [];   // productId -> qty (in the order they were added)
+    private IReadOnlyList<PcCard> _busyPcs = [];
+    private FnbCategory? _cat;
+    private string? _search, _note, _cartError, _payError, _qrImage;
+    private int? _pcId;
+    private bool _paying, _useQris, _busy;
+    private long _received;
+    private Payment? _qris;
+    private FoodSaleResult? _done;
+    private IReadOnlyList<string>? _receipt;
+    private CancellationTokenSource? _poll;
+
+    private IEnumerable<MenuItem> Visible => _menu
+        .Where(m => _cat is null || m.Category == _cat)
+        .Where(m => string.IsNullOrWhiteSpace(_search) || m.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private long Total => _cart.Sum(kv => (_menu.FirstOrDefault(m => m.ProductId == kv.Key)?.Price ?? 0) * kv.Value);
+    private int Qty(int id) => _cart.GetValueOrDefault(id);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        Ticker.Ticked += OnTick;
+    }
+
+    private async Task LoadAsync()
+    {
+        _menu = await Food.MenuAsync();
+        foreach (var m in _menu.Where(m => !_photoUrls.ContainsKey(m.ProductId))) _photoUrls[m.ProductId] = Photos.DataUrl(m.PhotoFile);
+        _busyPcs = (await Dashboard.GetCardsAsync()).Where(c => c.SessionId is not null && !c.Waiting).ToList();
+        if (_pcId is { } id && _busyPcs.All(p => p.PcId != id)) _pcId = null;
+    }
+
+    private int _ticks;
+    private void OnTick() => InvokeAsync(async () =>
+    {
+        if (++_ticks % 5 != 0) return;   // stock and PC list every 5 s
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private static string Emoji(FnbCategory c) => c switch { FnbCategory.Makanan => "🍜", FnbCategory.Minuman => "🥤", _ => "🍟" };
+
+    private void Add(MenuItem m) => Change(m, 1);
+
+    // More than available is refused: "Stok X tinggal n."
+    private void Change(MenuItem m, int delta)
+    {
+        var next = Qty(m.ProductId) + delta;
+        if (next > m.Available) { _cartError = $"Stok {m.Name} tinggal {Math.Max(0, m.Available)}."; return; }
+        _cartError = null;
+        if (next <= 0) _cart.Remove(m.ProductId);
+        else _cart[m.ProductId] = next;
+    }
+
+    private void ClearCart()
+    {
+        _cart.Clear();
+        _note = null;
+        _cartError = null;
+    }
+
+    private List<CartLine> Lines => _cart.Select(kv => new CartLine(kv.Key, kv.Value)).ToList();
+
+    private void OpenPay()
+    {
+        _paying = true;
+        _useQris = false;
+        _received = 0;
+        _payError = null;
+    }
+
+    private async Task PayCashAsync()
+    {
+        _busy = true;
+        try { Finish(await Food.PayCashAsync(Session, Lines, _pcId, _note, _received)); }
+        catch (InvalidOperationException ex) { _payError = ex.Message; }
+        finally { _busy = false; }
+        await LoadAsync();
+    }
+
+    private async Task StartQrisAsync()
+    {
+        _busy = true;
+        try
+        {
+            (_, _qris) = await Food.StartQrisAsync(Session, Lines, _pcId, _note);
+            using var gen = new QRCodeGenerator();
+            using var data = gen.CreateQrCode(_qris.QrString!, QRCodeGenerator.ECCLevel.M);
+            _qrImage = "data:image/png;base64," + Convert.ToBase64String(new PngByteQRCode(data).GetGraphic(8));
+            _poll = new CancellationTokenSource();
+            _ = PollAsync(_qris.Id, _poll.Token);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Net.Http.HttpRequestException) { _payError = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    // Every 3 s: paid -> success pop-up. Expired / cancelled -> the hold ends, the cart stays.
+    private async Task PollAsync(int paymentId, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(3000, ct); } catch (OperationCanceledException) { return; }
+            var (status, _) = await Sales.CheckQrisAsync(paymentId, Session.Operator?.DisplayName ?? "");
+            if (status == PaymentStatus.Pending) continue;
+            await InvokeAsync(async () =>
+            {
+                if (status == PaymentStatus.Paid) Finish(await Food.ResultAsync(paymentId));
+                else { _qris = null; _payError = status == PaymentStatus.Expired ? "QRIS kedaluwarsa. Keranjang masih ada." : "QRIS gagal / dibatalkan."; }
+                await LoadAsync();
+                StateHasChanged();
+            });
+            return;
+        }
+    }
+
+    private async Task CancelQrisAsync(bool toCash)
+    {
+        _poll?.Cancel();
+        if (_qris is { } p) await Sales.CancelQrisAsync(p.Id);   // the hold ends, the cart stays
+        _qris = null;
+        _useQris = !toCash;
+        _payError = toCash ? null : "QRIS dibatalkan. Keranjang masih ada.";
+        if (!toCash) _paying = false;
+        await LoadAsync();
+    }
+
+    private async Task SimulatePaidAsync()
+    {
+        _poll?.Cancel();
+        var id = _qris!.Id;
+        await Sales.SimulateQrisPaidAsync(id, Session.Operator?.DisplayName ?? "");
+        Finish(await Food.ResultAsync(id));
+        await LoadAsync();
+    }
+
+    private void Finish(FoodSaleResult r)
+    {
+        _done = r;
+        _paying = false;
+        _qris = null;
+        _payError = null;
+        ClearCart();
+        _pcId = null;
+    }
+
+    private async Task PrintAsync()
+    {
+        _receipt = FoodService.ReceiptLines(_done!);
+        await Printer.PrintLinesAsync(_receipt);
+    }
+
+    public void Dispose()
+    {
+        Ticker.Ticked -= OnTick;
+        _poll?.Cancel();
+    }
+}

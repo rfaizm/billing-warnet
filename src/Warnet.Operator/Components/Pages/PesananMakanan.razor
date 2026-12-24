@@ -1,0 +1,160 @@
+@page "/pesanan-makanan"
+@implements IDisposable
+@inject FoodService Food
+@inject OperatorSession Session
+@inject SessionTicker Ticker
+@inject ISnackbar Snackbar
+
+@* Alur 8: paid food orders to deliver. Baru -> Diproses -> Diantar. "Tidak bisa disajikan" = money back in cash. *@
+<div class="card stack">
+    <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap">
+        <div class="title" style="font-size:1.3rem;margin:0">PESANAN MAKANAN</div>
+        <div class="chips">
+            <button class="chip @(!_all ? "on" : "")" @onclick="() => SetAll(false)">Belum diantar</button>
+            <button class="chip @(_all ? "on" : "")" @onclick="() => SetAll(true)">Semua hari ini</button>
+        </div>
+    </div>
+    <MudTextField @bind-Value="_search" Placeholder="Cari nomor pesanan atau nomor PC (contoh: M012, 7, PC 07)" Variant="Variant.Outlined" Immediate="true"
+                  Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width:440px"
+                  TextChanged="SearchAsync" />
+
+    @if (_orders.Count == 0)
+    {
+        <div class="muted" style="padding:24px 0">@(string.IsNullOrWhiteSpace(_search) ? (_all ? "Belum ada pesanan hari ini." : "Tidak ada pesanan yang menunggu diantar.") : $"Tidak ada pesanan yang cocok dengan \"{_search}\".")</div>
+    }
+    else
+    {
+        <div class="food-orders">
+            @foreach (var o in _orders)
+            {
+                <div class="card food-order st-@o.Status.ToString().ToLower()">
+                    <div class="row" style="justify-content:space-between;align-items:center">
+                        <span class="order-code">@o.No</span>
+                        <span class="food-status">@o.StatusText</span>
+                    </div>
+                    <div><b>@o.Destination</b> · <span class="muted">@(o.PaidAtUtc is { } t ? Fmt.Time(t) : "") · @o.Method · @Fmt.Rp(o.Total)</span></div>
+                    <div>@o.ItemsText</div>
+                    @if (o.Note is not null)
+                    {
+                        <div class="note-orange">Catatan: @o.Note</div>
+                    }
+                    @if (o.StockShort)
+                    {
+                        <div class="refused">Dibayar setelah QR habis dan stok tidak cukup. Siapkan kalau ada, atau "Tidak bisa disajikan".</div>
+                    }
+                    @if (o.NotServedReason is not null)
+                    {
+                        <div class="void-line">Tidak bisa disajikan: @o.NotServedReason · uang dikembalikan tunai</div>
+                    }
+                    @if (o.Status is FoodStatus.New or FoodStatus.Cooking)
+                    {
+                        <div class="row">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="() => AdvanceAsync(o)">
+                                @(o.Status == FoodStatus.New ? "Proses" : "Sudah diantar")
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="() => _notServed = new NotServed(o)">Tidak bisa disajikan</MudButton>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@if (_notServed is { } ns)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:460px">
+            <div class="title" style="font-size:1.3rem;margin:0">TIDAK BISA DISAJIKAN · @ns.Order.No</div>
+            <div>@ns.Order.ItemsText · <b>@Fmt.Rp(ns.Order.Total)</b> · @ns.Order.Destination</div>
+            <div class="note-orange">Uang @Fmt.Rp(ns.Order.Total) dikembalikan TUNAI dari laci. Stok tidak kembali otomatis (kalau barangnya masih bagus, tambah lewat Stok).</div>
+            <div class="muted small-note">Alasan</div>
+            <div class="chips">
+                @foreach (var r in FnbRules.NotServedReasons)
+                {
+                    <button class="chip @(ns.Reason == r ? "on" : "")" @onclick="() => { ns.Reason = r; ns.Error = null; }">@r</button>
+                }
+            </div>
+            @if (ns.Reason == FnbRules.Other)
+            {
+                <div class="muted small-note">Catatan (minimal 3 huruf)</div>
+                <MudTextField @bind-Value="ns.Note" Placeholder="Tulis alasannya…" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="80" />
+            }
+            @if (ns.Error is not null)
+            {
+                <div class="error">@ns.Error</div>
+            }
+            <div class="row" style="justify-content:flex-end">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _notServed = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="NotServedAsync">Kembalikan uang</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private sealed class NotServed(FoodOrderView order)
+    {
+        public FoodOrderView Order { get; } = order;
+        public string? Reason, Note, Error;
+    }
+
+    private IReadOnlyList<FoodOrderView> _orders = [];
+    private bool _all;
+    private string? _search;
+    private NotServed? _notServed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        Ticker.Ticked += OnTick;
+    }
+
+    private async Task LoadAsync() => _orders = await Food.ListAsync(!_all, _search);
+
+    private int _ticks;
+    private void OnTick() => InvokeAsync(async () =>
+    {
+        if (++_ticks % 3 != 0) return;
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task SetAll(bool all)
+    {
+        _all = all;
+        await LoadAsync();
+    }
+
+    private async Task SearchAsync(string text)
+    {
+        _search = text;
+        await LoadAsync();
+    }
+
+    private async Task AdvanceAsync(FoodOrderView o)
+    {
+        try
+        {
+            var v = await Food.AdvanceAsync(Session, o.Id);
+            Snackbar.Add($"{v.No}: {v.StatusText}.", Severity.Success);
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        await LoadAsync();
+    }
+
+    private async Task NotServedAsync()
+    {
+        var ns = _notServed!;
+        try
+        {
+            var v = await Food.NotServedAsync(Session, ns.Order.Id, ns.Reason, ns.Note);
+            Snackbar.Add($"{v.No}: tidak bisa disajikan. Kembalikan {Fmt.Rp(v.Total)} tunai ke pelanggan.", Severity.Success);
+            _notServed = null;
+        }
+        catch (InvalidOperationException ex) { ns.Error = ex.Message; }
+        await LoadAsync();
+    }
+
+    public void Dispose() => Ticker.Ticked -= OnTick;
+}

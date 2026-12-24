@@ -122,6 +122,33 @@ else
                 <div class="muted small-note">Bulan lama (data manual, abu-abu "Data lama") muncul setelah Data Awal diisi (Alur 12).</div>
                 break;
 
+            case Tab.Fnb when _fnb is { } f:
+                <div class="tiles">
+                    <div class="tile"><span>Penjualan F&amp;B</span><b>@Fmt.Rp(f.Sales)</b></div>
+                    <div class="tile"><span>Modal (saat jual)</span><b>@Fmt.Rp(f.Cost)</b></div>
+                    <div class="tile"><span>Laba kotor</span><b class="@(f.Profit < 0 ? "neg" : "")">@Fmt.Rp(f.Profit)</b></div>
+                </div>
+                <div class="card stack">
+                    <div class="step-label">Per produk (tanpa pesanan batal / tidak disajikan)</div>
+                    <table class="sales">
+                        <tr class="muted"><td>PRODUK</td><td class="num">TERJUAL</td><td class="num">PENJUALAN</td><td class="num">MODAL</td><td class="num">LABA</td></tr>
+                        @foreach (var p in f.PerProduct)
+                        {
+                            <tr><td>@p.Name</td><td class="num">@p.Qty</td><td class="num">@Fmt.Rp(p.Sales)</td><td class="num">@Fmt.Rp(p.Cost)</td><td class="num @(p.Profit < 0 ? "neg" : "")">@Fmt.Rp(p.Profit)</td></tr>
+                        }
+                    </table>
+                    @if (f.PerProduct.Count == 0) { <div class="muted">Belum ada penjualan F&amp;B di tanggal ini.</div> }
+                </div>
+                <div class="card stack">
+                    <div class="step-label">Penyesuaian stok</div>
+                    @foreach (var a in f.Adjustments)
+                    {
+                        <div class="sum-row"><span>@Fmt.Time(a.AtUtc) · @a.Product @(a.Qty > 0 ? "+" : "")@a.Qty · @a.Reason · @a.Operator</span><b class="@(a.CostValue < 0 ? "neg" : "")">@Fmt.Rp(a.CostValue)</b></div>
+                    }
+                    @if (f.Adjustments.Count == 0) { <div class="muted">Tidak ada penyesuaian stok.</div> }
+                </div>
+                break;
+
             case Tab.Packages:
                 <div class="sell">
                     <div class="card stack sell-main">
@@ -149,9 +176,10 @@ else
 }
 
 @code {
-    private enum Tab { Daily, Shifts, Months, Packages }
+    private enum Tab { Daily, Shifts, Months, Packages, Fnb }
+    private FnbProfit? _fnb;
     private const string Area = "laporan";
-    private static readonly (string, Tab)[] Tabs = [("Harian", Tab.Daily), ("Per shift", Tab.Shifts), ("Bulanan", Tab.Months), ("Per paket & jam", Tab.Packages)];
+    private static readonly (string, Tab)[] Tabs = [("Harian", Tab.Daily), ("Per shift", Tab.Shifts), ("Bulanan", Tab.Months), ("Per paket & jam", Tab.Packages), ("Laba F&B", Tab.Fnb)];
 
     private Tab _tab = Tab.Daily;
     private DateOnly _day = DateOnly.FromDateTime(Fmt.ToJakarta(DateTime.UtcNow));
@@ -188,6 +216,7 @@ else
             case Tab.Daily: _daily = await Reports.DailyAsync(_day); break;
             case Tab.Shifts: _shifts = await Reports.ShiftsAsync(_day); break;
             case Tab.Months: _months = await Reports.MonthsAsync(_day.Year); break;
+            case Tab.Fnb: _fnb = await Reports.FnbProfitAsync(_day); break;
             case Tab.Packages:
                 _packages = await Reports.PackagesAsync(_day.Year, _day.Month);
                 _hours = await Reports.HoursAsync(_day.Year, _day.Month);

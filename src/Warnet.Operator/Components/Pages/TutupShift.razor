@@ -35,6 +35,10 @@ else if (_warnings is { } w && Session.Shift is { } shift)
         {
             <div class="note-yellow">@w.PcsPlaying PC masih dipakai. Tidak apa-apa: PC tetap jalan, operator berikutnya melanjutkan.</div>
         }
+        @if (w.UndeliveredFood > 0)
+        {
+            <div class="note-yellow">@w.UndeliveredFood pesanan makanan belum diantar. Tetap di daftar Pesanan Makanan untuk shift berikutnya.</div>
+        }
         @if (PinWarning.Text(w.WrongOwnerPins) is { } pinWarn)
         {
             <div class="pin-warning">⚠ @pinWarn</div>

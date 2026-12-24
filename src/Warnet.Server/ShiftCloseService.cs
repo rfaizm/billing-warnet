@@ -31,7 +31,7 @@ public sealed class ShiftCloseService(IDbContextFactory<WarnetDbContext> dbFacto
         return new CloseWarnings(
             await db.PendingOrders.CountAsync(o => o.Status == OrderStatus.Pending && o.ExpiresAtUtc > now),
             await db.Sessions.CountAsync(s => s.State != SessionState.Ended),
-            0, // food orders: Alur 8
+            await db.FoodOrders.CountAsync(o => o.Status == FoodStatus.New || o.Status == FoodStatus.Cooking),   // Alur 8
             shift.FailedPinAttempts,
             await db.LedgerEntries.CountAsync(l => l.ShiftId == shiftId && l.Source != LedgerSource.CashRefund));
     }

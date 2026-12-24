@@ -8,6 +8,8 @@
 @inject SessionTicker Ticker
 @inject MemberService Members
 @inject OwnerGate Gate
+@inject FoodService Food
+@inject StockService StockSvc
 
 @* Layout after login: sidebar on the left, top bar, page in the middle. *@
 @if (Session.Operator is { } op && Session.Shift is { } shift)
@@ -25,6 +27,13 @@
                 {
                     <NavLink class="menu" ActiveClass="active" href="member">Member</NavLink>
                 }
+                <NavLink class="menu" ActiveClass="active" href="pos">POS F&amp;B</NavLink>
+                <NavLink class="menu" ActiveClass="active" href="pesanan-makanan">
+                    Pesanan Makanan @if (_foodOrders > 0) { <span class="badge">@_foodOrders</span> }
+                </NavLink>
+                <NavLink class="menu" ActiveClass="active" href="stok">
+                    Stok @if (_lowStock > 0) { <span class="badge badge-gold" title="Produk menipis / habis">@_lowStock</span> }
+                </NavLink>
                 <NavLink class="menu" ActiveClass="active" href="transaksi">Transaksi</NavLink>
                 <NavLink class="menu" ActiveClass="active" href="kas">Tarik / Tambah Kas</NavLink>
                 <NavLink class="menu" ActiveClass="active" href="tutup-shift">Tutup Shift</NavLink>
@@ -57,6 +66,7 @@
                     }
                     <div class="muted">Operator: <b>@op.DisplayName</b> · Shift sejak @Fmt.DateAndTime(shift.OpenedAtUtc)</div>
                     <a class="bell @(_openOrders > 0 ? "on" : "")" href="pesanan" title="Pesanan tunai dari PC">🔔 <b>@_openOrders</b></a>
+                    <a class="bell @(_foodOrders > 0 ? "on" : "")" href="pesanan-makanan" title="Pesanan makanan belum diantar">🍜 <b>@_foodOrders</b></a>
                 </div>
             </header>
             <section class="content">@Body</section>
@@ -65,16 +75,19 @@
 }
 
 @code {
-    private static readonly string[] LaterMenu = ["POS F&B", "Stok", "Antrean"];
+    private static readonly string[] LaterMenu = ["Antrean"];
 
     // Owner area -> its page. Going to any other page locks owner mode again.
     private static readonly Dictionary<string, string> AreaPage = new()
     {
         ["laporan"] = "laporan", ["data-awal"] = "data-awal", ["pengaturan"] = "pengaturan",
-        ["transaksi-hari-ini"] = "transaksi", ["fitur-member"] = "member"
+        ["transaksi-hari-ini"] = "transaksi", ["fitur-member"] = "member", [StockService.ProductArea] = "stok"
     };
 
     private int _openOrders; // cash orders waiting at the counter
+    private int _foodOrders; // food orders not delivered yet (Alur 8)
+    private int _lowStock;   // active products low / empty
+    private int _newPcFood = -1;
     private bool _memberFeature = true;
     private string? _gateWasOpen;
 
@@ -93,6 +106,12 @@
     {
         _openOrders = await Orders.CountOpenAsync();
         _memberFeature = await Members.FeatureOnAsync();
+        _foodOrders = await Food.CountNewAsync();
+        _lowStock = await StockSvc.LowCountAsync();
+        // A new food order from a customer PC: play a sound (the operator may be looking away).
+        var newPc = (await Food.ListAsync(activeOnly: true)).Count(o => o.Source == FoodSource.Pc && o.Status == FoodStatus.New);
+        if (_newPcFood >= 0 && newPc > _newPcFood) System.Media.SystemSounds.Exclamation.Play();
+        _newPcFood = newPc;
         // The 5 minutes ran out: tell the page (it shows the PIN box again).
         if (_gateWasOpen is not null && Gate.OpenArea is null) Gate.Lock();
         _gateWasOpen = Gate.OpenArea;
