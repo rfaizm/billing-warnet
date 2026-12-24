@@ -9,6 +9,17 @@ namespace Warnet.Server;
 
 public static class ServerSetup
 {
+#if DEBUG
+    // DEV ONLY: <repo>\f&b (the folder next to Warnet.sln), found from the running app's folder. WARNET_DEV_PHOTOS overrides it.
+    private static string? DevPhotoFolder()
+    {
+        if (Environment.GetEnvironmentVariable("WARNET_DEV_PHOTOS") is { Length: > 0 } env) return env;
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "Warnet.sln"))) return Path.Combine(dir.FullName, "f&b");
+        return null;
+    }
+#endif
+
     // Register the database and all server services.
     public static IServiceCollection AddWarnetServer(this IServiceCollection services, string dbPath, MidtransOptions midtrans)
     {
@@ -88,6 +99,7 @@ public static class ServerSetup
         MemberService.AddDemoMembers(factory, DateTime.UtcNow); // dev data only (Debug build)
         OwnerPinService.AddDevPin(factory);                       // dev owner PIN 123456 (Debug build only)
         FoodService.AddDemoProducts(factory, DateTime.UtcNow);    // sample food & drinks (Debug build only)
+        FoodService.ImportDevPhotos(factory, sp.GetRequiredService<PhotoStore>(), DevPhotoFolder());   // Faiz's photos in <repo>\f&b (Debug only)
 #endif
     }
 }

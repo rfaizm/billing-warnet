@@ -92,9 +92,7 @@ public partial class FoodWindow : Window
     private Border Card(FoodMenuItemDto m)
     {
         var soldOut = m.Available <= 0;
-        var photo = new Grid { Height = 90, Background = new SolidColorBrush(Color.FromRgb(0x1F, 0x28, 0x40)) };
-        if (Photo(m.PhotoUrl) is { } img) photo.Children.Add(new Image { Source = img, Stretch = Stretch.UniformToFill });
-        else photo.Children.Add(new TextBlock { Text = Emoji(m.Category), FontSize = 36, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        var photo = PhotoBox(m, 134, 90, 36);
         if (soldOut || m.Low)
             photo.Children.Add(new Border
             {
@@ -135,6 +133,10 @@ public partial class FoodWindow : Window
             qtyPanel.Children.Add(plus);
             DockPanel.SetDock(qtyPanel, Dock.Right);
             row.Children.Add(qtyPanel);
+            var thumb = PhotoBox(m, 36, 36, 18);
+            thumb.Margin = new Thickness(0, 0, 8, 0);
+            DockPanel.SetDock(thumb, Dock.Left);
+            row.Children.Add(thumb);
             row.Children.Add(new TextBlock { Text = $"{m.Name}\n{Rp(m.Price * qty)}", Foreground = Res("Silver"), TextWrapping = TextWrapping.Wrap });
             CartPanel.Children.Add(row);
         }
@@ -207,20 +209,37 @@ public partial class FoodWindow : Window
     private void Search_Changed(object sender, TextChangedEventArgs e) => DrawMenu();
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-    private ImageSource? Photo(string? url)
+    // Product photo from the Operator's server: cover crop, centred, rounded. No photo / cannot load -> the icon.
+    // A new photo has a new file name (URL), so the old one is never shown from the cache.
+    private Grid PhotoBox(FoodMenuItemDto m, double width, double height, double iconSize)
     {
-        if (url is null) return null;
+        var box = new Grid
+        {
+            Width = width, Height = height, Background = new SolidColorBrush(Color.FromRgb(0x1F, 0x28, 0x40)),
+            Clip = new RectangleGeometry(new Rect(0, 0, width, height), 8, 8)
+        };
+        var icon = new TextBlock { Text = Emoji(m.Category), FontSize = iconSize, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        box.Children.Add(icon);
+        if (m.PhotoUrl is null) return box;
         try
         {
-            var img = new BitmapImage();
-            img.BeginInit();
-            img.UriSource = new Uri(_link.ServerUrl.TrimEnd('/') + url);
-            img.CacheOption = BitmapCacheOption.OnLoad;
-            img.DecodePixelWidth = 300;
-            img.EndInit();
-            return img;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.UriSource = new Uri(_link.ServerUrl.TrimEnd('/') + m.PhotoUrl);
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.DecodePixelWidth = 480;
+            bmp.EndInit();
+            var img = new Image { Source = bmp, Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, ToolTip = m.Name };
+            void Fail() { box.Children.Remove(img); icon.Visibility = Visibility.Visible; }
+            bmp.DownloadFailed += (_, _) => Fail();
+            bmp.DecodeFailed += (_, _) => Fail();
+            img.ImageFailed += (_, _) => Fail();
+            bmp.DownloadCompleted += (_, _) => icon.Visibility = Visibility.Collapsed;
+            if (!bmp.IsDownloading) icon.Visibility = Visibility.Collapsed;
+            box.Children.Add(img);
         }
-        catch { return null; }
+        catch { /* bad URL: keep the icon */ }
+        return box;
     }
 
     private static string Emoji(string category) => category switch { "Makanan" => "🍜", "Minuman" => "🥤", _ => "🍟" };

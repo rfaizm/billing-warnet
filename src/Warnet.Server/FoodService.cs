@@ -340,6 +340,51 @@ public sealed class FoodService(IDbContextFactory<WarnetDbContext> dbFactory, Ti
     }
 
 #if DEBUG
+    // DEV ONLY (Debug build): photos from the repo folder "f&b" (read only) for products WITHOUT a photo that the owner never
+    // chose or removed ("Hapus foto" stays removed). Matched by file name. Backup of the database before the first write.
+    // Returns "file -> product" for the log.
+    public static IReadOnlyList<string> ImportDevPhotos(IDbContextFactory<WarnetDbContext> factory, PhotoStore photos, string? folder)
+    {
+        if (folder is null || !Directory.Exists(folder)) return [];
+        string[] exts = [".jpg", ".jpeg", ".png", ".webp"];
+        var files = Directory.GetFiles(folder).Where(f => exts.Contains(Path.GetExtension(f).ToLowerInvariant())).ToList();
+        using var db = factory.CreateDbContext();
+        var todo = db.Products.Where(p => p.PhotoFile == null && !p.PhotoChosen).ToList();
+        if (files.Count == 0 || todo.Count == 0) return [];
+        // Match against ALL products: a file only goes to its own best product (never to a "second best" one).
+        var all = db.Products.Select(p => new { p.Id, p.Name }).ToList().Select(p => (p.Id, p.Name));
+        var picks = FnbRules.MatchPhotos(files.Select(f => Path.GetFileName(f)), all)
+            .Where(kv => kv.Value is { } id && todo.Any(p => p.Id == id)).ToList();
+        if (picks.Count == 0) return [];
+
+        BackupDatabase(db);
+        var done = new List<string>();
+        foreach (var (file, id) in picks)
+        {
+            try
+            {
+                var product = todo.Single(p => p.Id == id);
+                product.SetPhoto(photos.Save(File.ReadAllBytes(Path.Combine(folder, file))), byOwner: false);
+                done.Add($"{file} -> {product.Name}");
+            }
+            catch (InvalidOperationException) { /* not a usable image: keep the icon */ }
+        }
+        db.SaveChanges();
+        return done;
+    }
+
+    private static void BackupDatabase(WarnetDbContext db)
+    {
+        var cs = db.Database.GetConnectionString();
+        var path = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(cs).DataSource;
+        if (string.IsNullOrEmpty(path) || path == ":memory:" || !File.Exists(path)) return;
+        using var src = new Microsoft.Data.Sqlite.SqliteConnection(cs);
+        using var dst = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}.sebelum-foto-{DateTime.Now:yyyyMMdd-HHmmss}.bak");
+        src.Open();
+        dst.Open();
+        src.BackupDatabase(dst);
+    }
+
     // DEV DATA ONLY (Debug build): sample products when there are none (selling / cost, stock).
     public static void AddDemoProducts(IDbContextFactory<WarnetDbContext> factory, DateTime nowUtc)
     {

@@ -1,4 +1,4 @@
-namespace Warnet.Core;
+﻿namespace Warnet.Core;
 
 // Alur 8: food & drinks (F&B), stock, food orders.
 
@@ -18,6 +18,7 @@ public sealed class Product
     public int LowStockLimit { get; private set; } = DefaultLowLimit;
     public bool Active { get; private set; } = true;
     public string? PhotoFile { get; private set; }      // "<32 hex>.jpg" in the photo folder; null = placeholder
+    public bool PhotoChosen { get; private set; }       // the owner picked or removed a photo: never auto-imported again (Debug dev photos)
     public int Stock { get; private set; }               // pieces in the shop (kept equal to the sum of its StockMovements)
     public DateTime CreatedAtUtc { get; private set; }
 
@@ -47,7 +48,12 @@ public sealed class Product
     }
 
     public void SetActive(bool active) => Active = active;
-    public void SetPhoto(string? file) => PhotoFile = file;
+    // byOwner: "Pilih / Ganti / Hapus foto" in Produk & harga. Auto (Debug dev photos) only fills an empty, never-chosen photo.
+    public void SetPhoto(string? file, bool byOwner = true)
+    {
+        PhotoFile = file;
+        if (byOwner) PhotoChosen = true;
+    }
 
     // Only through a StockMovement (both saved together).
     public void ChangeStock(int delta) => Stock += delta;
@@ -252,6 +258,28 @@ public static class FnbRules
     };
 
     public static string ItemsText(IEnumerable<FoodOrderItem> items) => string.Join(", ", items.Select(i => $"{i.Name} ×{i.Qty}"));
+
+    // Photo file -> product, from the file name ("Mie goreng.png" -> "Indomie Goreng Telur"). Best score first; each product once.
+    // Score: same words (1 each) + a file word inside a product word ("mie" in "indomie", 0.5). No shared word = no match.
+    public static Dictionary<string, int?> MatchPhotos(IEnumerable<string> fileNames, IEnumerable<(int Id, string Name)> products)
+    {
+        static string[] Words(string s) => s.ToLowerInvariant().Split([' ', '-', '_', '.'], StringSplitOptions.RemoveEmptyEntries);
+        var files = fileNames.ToList();
+        var list = products.ToList();
+        var scores = (from f in files
+                      let fw = Words(Path.GetFileNameWithoutExtension(f))
+                      from p in list
+                      let pw = Words(p.Name)
+                      let score = fw.Count(pw.Contains) + 0.5 * fw.Count(w => w.Length >= 3 && pw.Any(x => x != w && x.Contains(w)))
+                      where score >= 1
+                      orderby score descending, Math.Abs(fw.Length - pw.Length)
+                      select (File: f, p.Id, Score: score)).ToList();
+        var result = files.ToDictionary(f => f, _ => (int?)null);
+        var used = new HashSet<int>();
+        foreach (var (file, id, _) in scores)
+            if (result[file] is null && used.Add(id)) result[file] = id;
+        return result;
+    }
 
     // "7", "07", "PC 7", "pc07" -> 7; "M012" -> null
     public static int? PcNumber(string? search)

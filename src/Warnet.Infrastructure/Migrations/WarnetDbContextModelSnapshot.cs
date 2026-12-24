@@ -1092,6 +1092,9 @@ namespace Warnet.Infrastructure.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("PhotoChosen")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("PhotoFile")
                         .HasColumnType("TEXT");
 

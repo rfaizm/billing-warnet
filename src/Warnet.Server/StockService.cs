@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Warnet.Core;
 using Warnet.Infrastructure;
 
@@ -11,7 +11,8 @@ public sealed record StockRow(int ProductId, string Name, FnbCategory Category, 
     public bool NeedsBuying => Active && Status != "Aman";
 }
 
-public sealed record StockHistoryRow(DateTime AtUtc, string Product, int Qty, string Type, string? Reason, string? Note, string? Operator, string? OrderNo, int StockAfter);
+public sealed record StockHistoryRow(DateTime AtUtc, string Product, int Qty, string Type, string? Reason, string? Note, string? Operator, string? OrderNo, int StockAfter,
+    string? PhotoFile = null, FnbCategory Category = FnbCategory.Makanan);
 
 // Owner view of a product: with the cost price and profit.
 public sealed record ProductRow(int Id, string Name, FnbCategory Category, long Price, long Cost, int LowLimit, bool Active, int Stock, string? PhotoFile)
@@ -80,11 +81,11 @@ public sealed class StockService(IDbContextFactory<WarnetDbContext> dbFactory, T
     public async Task<IReadOnlyList<StockHistoryRow>> HistoryAsync(string? search = null, int take = 300)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        var names = await db.Products.ToDictionaryAsync(p => p.Id, p => p.Name);
+        var products = await db.Products.ToDictionaryAsync(p => p.Id);
         var ops = await db.Operators.ToDictionaryAsync(o => o.Id, o => o.DisplayName);
         var rows = (await db.StockMovements.OrderByDescending(m => m.Id).Take(take).ToListAsync())
-            .Select(m => new StockHistoryRow(m.AtUtc, names[m.ProductId], m.Qty, m.TypeText, m.Reason, m.Note,
-                m.OperatorId is { } o ? ops.GetValueOrDefault(o) : null, m.OrderNo, m.StockAfter));
+            .Select(m => new StockHistoryRow(m.AtUtc, products[m.ProductId].Name, m.Qty, m.TypeText, m.Reason, m.Note,
+                m.OperatorId is { } o ? ops.GetValueOrDefault(o) : null, m.OrderNo, m.StockAfter, products[m.ProductId].PhotoFile, products[m.ProductId].Category));
         var s = (search ?? "").Trim();
         return s.Length == 0 ? rows.ToList()
             : rows.Where(r => new[] { r.Product, r.OrderNo, r.Reason, r.Note, r.Operator, r.Type }
@@ -104,7 +105,8 @@ public sealed class StockService(IDbContextFactory<WarnetDbContext> dbFactory, T
     }
 
     // New (id null, stock 0) or change. photo = new photo bytes (null = keep). Returns a warning (cost >= price) or null.
-    public async Task<string?> SaveProductAsync(OperatorSession op, int? id, string name, FnbCategory category, long price, long cost, int lowLimit, byte[]? photo = null)
+    public async Task<string?> SaveProductAsync(OperatorSession op, int? id, string name, FnbCategory category, long price, long cost, int lowLimit,
+        byte[]? photo = null, bool removePhoto = false)
     {
         Owner();
         var who = op.Operator ?? throw new InvalidOperationException("Login dulu.");
@@ -122,9 +124,24 @@ public sealed class StockService(IDbContextFactory<WarnetDbContext> dbFactory, T
         }
         else db.Products.Add(p = new Product(name, category, price, cost, lowLimit, Now));
         if (file is not null) p.SetPhoto(file);
+        else if (removePhoto) p.SetPhoto(null);
         db.AuditLogs.Add(new AuditLog(Now, who.Id, AuditActions.ProductChanged, $"{(id is null ? "produk baru" : "ubah produk")}: {p.Name}, jual {price}, modal {cost}"));
         await db.SaveChangesAsync();
         return FnbRules.CostWarning(price, cost);
+    }
+
+    // "Pilih / Ganti foto" (bytes) or "Hapus foto" (null = back to the icon). Owner only.
+    public async Task SetPhotoAsync(OperatorSession op, int id, byte[]? photo)
+    {
+        Owner();
+        var who = op.Operator ?? throw new InvalidOperationException("Login dulu.");
+        var file = photo is null ? null : photos.Save(photo);   // checks type / size, resizes, upright
+        using var _ = await writeLock.EnterAsync();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var p = await db.Products.SingleAsync(x => x.Id == id);
+        p.SetPhoto(file);
+        db.AuditLogs.Add(new AuditLog(Now, who.Id, AuditActions.ProductChanged, $"{p.Name}: {(file is null ? "foto dihapus" : "foto diganti")}"));
+        await db.SaveChangesAsync();
     }
 
     // "Nonaktifkan" / "Aktifkan". Refused while the product is held by an open QRIS.

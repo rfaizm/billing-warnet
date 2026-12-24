@@ -6,7 +6,7 @@
 @inject SaleService Sales
 @inject DashboardService Dashboard
 @inject OperatorSession Session
-@inject PhotoStore Photos
+
 @inject PreviewPrinter Printer
 @inject SessionTicker Ticker
 
@@ -29,14 +29,7 @@
                 var inCart = Qty(m.ProductId);
                 <div class="menu-item @(m.SoldOut ? "out" : "") @(inCart > 0 ? "in" : "")">
                     <div class="menu-photo">
-                        @if (_photoUrls.GetValueOrDefault(m.ProductId) is { } src)
-                        {
-                            <img src="@src" alt="@m.Name" />
-                        }
-                        else
-                        {
-                            <span class="placeholder">@Emoji(m.Category)</span>
-                        }
+                        <ProductPhoto File="@m.PhotoFile" Category="m.Category" Alt="@m.Name" Fill="true" />
                         @if (m.SoldOut) { <span class="badge-out">HABIS</span> }
                         else if (m.Low) { <span class="badge-low">Sisa @m.Available</span> }
                     </div>
@@ -74,7 +67,7 @@
             var m = _menu.FirstOrDefault(x => x.ProductId == id);
             if (m is null) continue;
             <div class="cart-line">
-                <span>@m.Name</span>
+                <span class="row" style="align-items:center;gap:8px"><ProductPhoto File="@m.PhotoFile" Category="m.Category" Alt="@m.Name" Size="32" /> @m.Name</span>
                 <span class="qty-row">
                     <button class="qty-btn" @onclick="() => Change(m, -1)">−</button><b>@qty</b><button class="qty-btn" @onclick="() => Change(m, 1)">+</button>
                 </span>
@@ -210,7 +203,7 @@
     private static readonly (string, FnbCategory?)[] Tabs = [("Semua", null), ("Makanan", FnbCategory.Makanan), ("Minuman", FnbCategory.Minuman), ("Snack", FnbCategory.Snack)];
 
     private IReadOnlyList<MenuItem> _menu = [];
-    private readonly Dictionary<int, string?> _photoUrls = [];
+
     private readonly Dictionary<int, int> _cart = [];   // productId -> qty (in the order they were added)
     private IReadOnlyList<PcCard> _busyPcs = [];
     private FnbCategory? _cat;
@@ -238,8 +231,7 @@
 
     private async Task LoadAsync()
     {
-        _menu = await Food.MenuAsync();
-        foreach (var m in _menu.Where(m => !_photoUrls.ContainsKey(m.ProductId))) _photoUrls[m.ProductId] = Photos.DataUrl(m.PhotoFile);
+        _menu = await Food.MenuAsync();   // photos follow the product's current photo file (new photo -> shown at once)
         _busyPcs = (await Dashboard.GetCardsAsync()).Where(c => c.SessionId is not null && !c.Waiting).ToList();
         if (_pcId is { } id && _busyPcs.All(p => p.PcId != id)) _pcId = null;
     }
@@ -252,7 +244,7 @@
         StateHasChanged();
     });
 
-    private static string Emoji(FnbCategory c) => c switch { FnbCategory.Makanan => "🍜", FnbCategory.Minuman => "🥤", _ => "🍟" };
+
 
     private void Add(MenuItem m) => Change(m, 1);
 

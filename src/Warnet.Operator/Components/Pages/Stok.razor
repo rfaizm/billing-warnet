@@ -3,7 +3,7 @@
 @inject StockService StockSvc
 @inject OperatorSession Session
 @inject OwnerGate Gate
-@inject PhotoStore Photos
+
 @inject ISnackbar Snackbar
 
 @* Alur 8 "Stok": Jumlah stok (operator), Riwayat stok (read only), Produk & harga (owner PIN). The operator never sees cost prices. *@
@@ -25,10 +25,11 @@
             <div class="note-orange">Perlu dibeli: @string.Join(", ", buy.Select(r => $"{r.Name} ({(r.Available <= 0 ? "habis" : $"sisa {r.Available}")})"))</div>
         }
         <table class="sales tx">
-            <tr class="muted"><td>PRODUK</td><td>KATEGORI</td><td class="num">STOK</td><td class="num">DITAHAN</td><td>STATUS</td><td></td></tr>
+            <tr class="muted"><td></td><td>PRODUK</td><td>KATEGORI</td><td class="num">STOK</td><td class="num">DITAHAN</td><td>STATUS</td><td></td></tr>
             @foreach (var r in _rows)
             {
                 <tr class="@(r.Active ? "" : "inactive")">
+                    <td class="photo-cell"><ProductPhoto File="@r.PhotoFile" Category="r.Category" Alt="@r.Name" /></td>
                     <td><b>@r.Name</b>@if (!r.Active) { <span class="tag-red">nonaktif</span> }</td>
                     <td>@r.Category</td>
                     <td class="num">@r.Stock</td>
@@ -45,11 +46,12 @@
     else if (_tab == Tab.History)
     {
         <table class="sales tx">
-            <tr class="muted"><td>WAKTU</td><td>PRODUK</td><td>JENIS</td><td class="num">JUMLAH</td><td class="num">STOK JADI</td><td>KETERANGAN</td><td>OPERATOR</td></tr>
+            <tr class="muted"><td>WAKTU</td><td></td><td>PRODUK</td><td>JENIS</td><td class="num">JUMLAH</td><td class="num">STOK JADI</td><td>KETERANGAN</td><td>OPERATOR</td></tr>
             @foreach (var h in _history)
             {
                 <tr>
                     <td class="muted">@Fmt.ToJakarta(h.AtUtc).ToString("dd-MM HH:mm")</td>
+                    <td class="photo-cell"><ProductPhoto File="@h.PhotoFile" Category="h.Category" Alt="@h.Product" Size="36" /></td>
                     <td>@h.Product</td>
                     <td>@h.Type</td>
                     <td class="num @(h.Qty < 0 ? "neg" : "")">@(h.Qty > 0 ? "+" : "")@h.Qty</td>
@@ -76,7 +78,13 @@
             @foreach (var p in _products)
             {
                 <tr class="@(p.Active ? "" : "inactive")">
-                    <td>@if (_photoUrls.GetValueOrDefault(p.Id) is { } src) { <img class="thumb" src="@src" alt="" /> } else { <span class="thumb placeholder">@Emoji(p.Category)</span> }</td>
+                    <td class="photo-cell">
+                        <ProductPhoto File="@p.PhotoFile" Category="p.Category" Alt="@p.Name" />
+                        @if (p.PhotoFile is null)
+                        {
+                            <label class="add-photo" title="Tambah foto @p.Name">+ Foto<InputFile class="hidden-file" accept=".jpg,.jpeg,.png,.webp" OnChange="e => QuickPhotoAsync(p, e)" /></label>
+                        }
+                    </td>
                     <td><b>@p.Name</b>@if (!p.Active) { <span class="tag-red">nonaktif</span> }</td>
                     <td>@p.Category</td>
                     <td class="num">@Fmt.Rp(p.Price)</td>
@@ -105,7 +113,8 @@
 {
     <div class="overlay pay-overlay">
         <div class="card pay-card stack" style="width:420px">
-            <div class="title" style="font-size:1.3rem;margin:0">STOK MASUK · @si.Row.Name</div>
+            <div class="row" style="align-items:center;gap:12px"><ProductPhoto File="@si.Row.PhotoFile" Category="si.Row.Category" Alt="@si.Row.Name" Size="48" />
+                <div class="title" style="font-size:1.3rem;margin:0">STOK MASUK · @si.Row.Name</div></div>
             <div class="muted">Stok sekarang: <b>@si.Row.Stock</b></div>
             <div class="muted small-note">Jumlah masuk</div>
             <MudNumericField T="int" @bind-Value="si.Qty" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
@@ -128,7 +137,8 @@
 {
     <div class="overlay pay-overlay">
         <div class="card pay-card stack" style="width:460px">
-            <div class="title" style="font-size:1.3rem;margin:0">SESUAIKAN · @a.Row.Name</div>
+            <div class="row" style="align-items:center;gap:12px"><ProductPhoto File="@a.Row.PhotoFile" Category="a.Row.Category" Alt="@a.Row.Name" Size="48" />
+                <div class="title" style="font-size:1.3rem;margin:0">SESUAIKAN · @a.Row.Name</div></div>
             <div class="muted small-note">Jumlah NYATA sekarang (hitung barangnya)</div>
             <MudNumericField T="int?" @bind-Value="a.Real" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
             @if (a.Real is { } real && real != a.Row.Stock)
@@ -185,8 +195,28 @@
             <div class="muted small-note">Batas stok menipis</div>
             <MudNumericField T="int" @bind-Value="e.Limit" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" Style="max-width:160px" />
             <div class="muted small-note">Foto (JPG / PNG / WEBP, maks 5 MB)</div>
-            <InputFile OnChange="PickPhotoAsync" accept=".jpg,.jpeg,.png,.webp" />
-            @if (e.PhotoName is not null) { <div class="muted small-note">Dipilih: @e.PhotoName</div> }
+            <div class="row" style="align-items:center;gap:12px">
+                @if (e.Photo is not null)
+                {
+                    <img class="pp" src="@e.PreviewUrl" alt="Foto baru" style="width:96px;height:96px" />
+                }
+                else
+                {
+                    <ProductPhoto File="@(e.RemovePhoto ? null : e.CurrentPhoto)" Category="e.Category" Alt="@e.Name" Size="96" />
+                }
+                <div class="stack" style="gap:6px">
+                    <label class="mud-button-root mud-button mud-button-outlined mud-button-outlined-primary mud-button-outlined-size-small file-btn">
+                        @(HasPhoto(e) ? "Ganti foto" : "Pilih foto")
+                        <InputFile class="hidden-file" OnChange="PickPhotoAsync" accept=".jpg,.jpeg,.png,.webp" />
+                    </label>
+                    @if (HasPhoto(e))
+                    {
+                        <MudButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" OnClick="() => { e.Photo = null; e.PhotoName = null; e.RemovePhoto = true; }">Hapus foto</MudButton>
+                    }
+                    @if (e.PhotoName is not null) { <span class="muted small-note">Dipilih: @e.PhotoName</span> }
+                    @if (e.RemovePhoto && e.Photo is null) { <span class="muted small-note">Foto dihapus: kembali ke ikon (setelah Simpan).</span> }
+                </div>
+            </div>
             @if (e.Id is null) { <div class="muted small-note">Produk baru mulai dengan stok 0. Isi stok lewat "+ Stok masuk".</div> }
             @if (e.Error is not null) { <div class="error">@e.Error</div> }
             <div class="row" style="justify-content:flex-end">
@@ -221,10 +251,10 @@
         public Edit(ProductRow? p)
         {
             Id = p?.Id; Name = p?.Name ?? ""; Category = p?.Category ?? FnbCategory.Makanan;
-            Price = p?.Price ?? 0; Cost = p?.Cost ?? 0; Limit = p?.LowLimit ?? Product.DefaultLowLimit;
+            Price = p?.Price ?? 0; Cost = p?.Cost ?? 0; Limit = p?.LowLimit ?? Product.DefaultLowLimit; CurrentPhoto = p?.PhotoFile;
         }
         public int? Id; public string Name; public FnbCategory Category; public long Price, Cost; public int Limit;
-        public byte[]? Photo; public string? PhotoName, Error; public bool Busy;
+        public byte[]? Photo; public string? PhotoName, Error, CurrentPhoto, PreviewUrl; public bool Busy, RemovePhoto;
     }
 
     private Tab _tab = Tab.Stock;
@@ -232,7 +262,7 @@
     private IReadOnlyList<StockRow> _rows = [];
     private IReadOnlyList<StockHistoryRow> _history = [];
     private IReadOnlyList<ProductRow> _products = [];
-    private readonly Dictionary<int, string?> _photoUrls = [];
+
     private StockIn? _in;
     private Adjust? _adj;
     private Edit? _edit;
@@ -268,12 +298,11 @@
             case Tab.History: _history = await StockSvc.HistoryAsync(_search); break;
             case Tab.Products when Gate.IsOpen(StockService.ProductArea):
                 _products = await StockSvc.ProductsAsync(_search);
-                foreach (var p in _products) _photoUrls[p.Id] = Photos.DataUrl(p.PhotoFile);
                 break;
         }
     }
 
-    private static string Emoji(FnbCategory c) => c switch { FnbCategory.Makanan => "🍜", FnbCategory.Minuman => "🥤", _ => "🍟" };
+
 
     private async Task StockInAsync()
     {
@@ -310,11 +339,15 @@
             await using var stream = args.File.OpenReadStream(PhotoStore.MaxBytes);
             using var ms = new System.IO.MemoryStream();
             await stream.CopyToAsync(ms);
-            e.Photo = ms.ToArray();
+            var bytes = ms.ToArray();
+            if (!PhotoStore.IsImage(bytes)) { e.Error = "File bukan foto JPG, PNG, atau WEBP."; return; }   // keep the old photo
+            e.Photo = bytes;
             e.PhotoName = args.File.Name;   // shown only; never used as a path
-            e.Error = PhotoStore.IsImage(e.Photo) ? null : "File bukan foto JPG, PNG, atau WEBP.";
+            e.RemovePhoto = false;
+            e.PreviewUrl = $"data:{(bytes[0] == 0x89 ? "image/png" : bytes[0] == 'R' ? "image/webp" : "image/jpeg")};base64,{Convert.ToBase64String(bytes)}";
+            e.Error = null;
         }
-        catch (System.IO.IOException) { e.Error = "Foto terlalu besar (maksimal 5 MB)."; e.Photo = null; }
+        catch (System.IO.IOException) { e.Error = "Foto terlalu besar (maksimal 5 MB)."; }
     }
 
     private async Task SaveProductAsync()
@@ -323,13 +356,31 @@
         e.Busy = true;
         try
         {
-            var warn = await StockSvc.SaveProductAsync(Session, e.Id, e.Name, e.Category, e.Price, e.Cost, e.Limit, e.Photo);
+            var warn = await StockSvc.SaveProductAsync(Session, e.Id, e.Name, e.Category, e.Price, e.Cost, e.Limit, e.Photo, e.RemovePhoto);
             Snackbar.Add(warn is null ? "Produk disimpan." : $"Produk disimpan. Perhatian: {warn}", warn is null ? Severity.Success : Severity.Warning);
             _edit = null;
             await LoadAsync();
         }
         catch (InvalidOperationException ex) { e.Error = ex.Message; }
         finally { e.Busy = false; }
+    }
+
+    private static bool HasPhoto(Edit e) => e.Photo is not null || (e.CurrentPhoto is not null && !e.RemovePhoto);
+
+    // "+ Foto" in the table: pick a photo and save it right away.
+    private async Task QuickPhotoAsync(ProductRow p, InputFileChangeEventArgs args)
+    {
+        try
+        {
+            await using var stream = args.File.OpenReadStream(PhotoStore.MaxBytes);
+            using var ms = new System.IO.MemoryStream();
+            await stream.CopyToAsync(ms);
+            await StockSvc.SetPhotoAsync(Session, p.Id, ms.ToArray());
+            Snackbar.Add($"Foto {p.Name} disimpan.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (System.IO.IOException) { Snackbar.Add("Foto terlalu besar (maksimal 5 MB).", Severity.Error); }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
     }
 
     private async Task SetActiveAsync()

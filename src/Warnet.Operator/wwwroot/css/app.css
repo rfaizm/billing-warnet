@@ -354,3 +354,15 @@ tr.inactive td { opacity: .5; }
 .thumb { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-size: 1.4rem !important; }
 .preview { font-size: 1.3rem; font-weight: 700; color: #fff; }
 .badge-gold { background: var(--gold) !important; color: #0B0F1A !important; }
+
+/* Alur 8: product photos (same crop everywhere) */
+.pp { border-radius: 8px; object-fit: cover; object-position: center; flex-shrink: 0; display: inline-block; vertical-align: middle; background: #1f2840; }
+.pp-icon { display: inline-flex; align-items: center; justify-content: center; opacity: .85; }
+.pp-fill { width: 100% !important; height: 100% !important; border-radius: 8px; }
+.menu-photo .pp-fill { position: absolute; inset: 0; }
+.menu-item.out .pp { filter: grayscale(1); }
+tr.inactive .pp { filter: grayscale(1); }
+.photo-cell { width: 48px; white-space: nowrap; }
+.add-photo { display: inline-block; margin-left: 6px; font-size: .75rem; color: var(--blue); border: 1px dashed var(--blue); border-radius: 6px; padding: 2px 6px; cursor: pointer; vertical-align: middle; }
+.hidden-file { display: none; }
+.file-btn { cursor: pointer; }
