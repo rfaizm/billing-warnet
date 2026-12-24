@@ -46,7 +46,7 @@ public sealed class ServerLink(IConfiguration config, AppBlocker blocker) : Back
                 if (_conn.State == HubConnectionState.Disconnected)
                 {
                     await _conn.StartAsync(ct);
-                    var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(_pcNumber, DevToken), ct);
+                    var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(_pcNumber, DevToken, WiredMac()), ct);
                     if (!hello.Ok) throw new InvalidOperationException(hello.Error);
                     FileLog.Write($"Terhubung ke {server} sebagai PC {_pcNumber:00}.");
                     if (hello.Blocklist is { } list) blocker.SetBlocked(list);
@@ -81,6 +81,16 @@ public sealed class ServerLink(IConfiguration config, AppBlocker blocker) : Back
         FileLog.Write($"{cmd} dari operator: putus dari server {seconds} detik (simulasi).");
         _offUntil = DateTimeOffset.UtcNow.AddSeconds(seconds);
         _ = _conn?.StopAsync();
+    }
+
+    // Alur 6d "Nyalakan PC": MAC of the wired (Ethernet) adapter that is up, e.g. "AA-BB-CC-DD-EE-FF". null if none.
+    private static string? WiredMac()
+    {
+        var nic = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+            .FirstOrDefault(n => n.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Ethernet
+                && n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up);
+        var bytes = nic?.GetPhysicalAddress().GetAddressBytes();
+        return bytes is { Length: 6 } ? string.Join("-", bytes.Select(b => b.ToString("X2"))) : null;
     }
 
     // A call from the lock screen, e.g. "LoginTicket" with its arguments.
