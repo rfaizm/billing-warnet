@@ -309,4 +309,91 @@ public class FoodTests
         Assert.Null(state.FoodQris);
         Assert.Equal(("M001", "Baru", false), (state.Food!.No, state.Food.Status, state.Food.Done));
     }
+
+    // Faiz (24 Des): "Tidak bisa disajikan" is NOT income any more. Drawer: cash order net 0, QRIS order −29.000.
+    [Fact]
+    public async Task Unserved_cash_order_is_not_income_and_the_drawer_nets_to_zero()
+    {
+        using var t = new TestDb();
+        var op = await ShiftWithPc07Async(t);   // Rp100.000 opening + 8.000 session
+        var paket = t.AddProduct("Paket Nasi Ayam", 29_000, 15_000, 5);
+        var before = await t.Tx.NumbersAsync(op.Shift!.Id);
+        var r = await t.Food.PayCashAsync(op, [new CartLine(paket, 1)], Pc07, null, 29_000);
+
+        await t.Food.NotServedAsync(op, r.Order.Id, "Barang rusak", null);
+
+        var n = await t.Tx.NumbersAsync(op.Shift.Id);
+        Assert.Equal((before.Expected, before.Total, 0L), (n.Expected, n.Total, n.FnbCash));
+        var row = (await t.Tx.ListAsync(op.Shift.Id)).Single(x => x.Description.Contains(r.Order.No!));
+        Assert.Equal((VoidReasons.NotServedPrefix, "Barang rusak"), (row.Void!.Reason, row.Void.Note));   // still visible, marked
+        var daily = await new ReportService(t.Factory, t.Tx).DailyAsync(Today(t));
+        Assert.Equal(0, daily.Fnb);
+    }
+
+    [Fact]
+    public async Task Unserved_QRIS_order_is_not_income_and_the_cash_back_lowers_the_drawer()
+    {
+        using var t = new TestDb();
+        var op = await ShiftWithPc07Async(t);
+        var paket = t.AddProduct("Paket Nasi Ayam", 29_000, 15_000, 5);
+        var before = await t.Tx.NumbersAsync(op.Shift!.Id);
+        var p = await t.Food.StartPcQrisAsync(Pc07, [new CartLine(paket, 1)], null);
+        await t.Sales.SimulateQrisPaidAsync(p.Id, "");
+
+        await t.Food.NotServedAsync(op, (await t.Food.ListAsync(true)).Single().Id, "Stok habis", null);
+
+        var n = await t.Tx.NumbersAsync(op.Shift.Id);
+        Assert.Equal((before.Expected - 29_000, before.Total, 0L, 29_000L), (n.Expected, n.Total, n.FnbQris, n.CashOut));
+        var rows = await t.Tx.ListAsync(op.Shift.Id);
+        Assert.Contains(rows, x => x.IsRefund && x.Description.Contains("tidak disajikan"));
+        Assert.Contains(rows, x => x.Void?.Reason == VoidReasons.NotServedPrefix);
+    }
+
+    [Fact]
+    public async Task Unserved_order_from_a_closed_shift_leaves_that_shift_as_saved_and_lowers_today()
+    {
+        using var t = new TestDb();
+        var budi = await ShiftWithPc07Async(t);
+        var paket = t.AddProduct("Paket Nasi Ayam", 29_000, 15_000, 5);
+        var r = await t.Food.PayCashAsync(budi, [new CartLine(paket, 1)], Pc07, null, 29_000);
+        var closed = await t.ShiftClose.CloseAsync(budi, 137_000, null);   // 100.000 + 8.000 + 29.000
+        var reports = new ReportService(t.Factory, t.Tx);
+        var budiBefore = (await reports.ShiftsAsync(Today(t))).Single();
+
+        var andi = new OperatorSession(t.Time);
+        var a = (await t.Operators.LoginAsync("andi", "1234"))!;
+        andi.SignIn(a, (await t.Shifts.OpenAsync(a.Id, 137_000, zeroConfirmed: false)).Shift!);
+        await t.Food.NotServedAsync(andi, r.Order.Id, "Barang rusak", null);
+
+        var shifts = await reports.ShiftsAsync(Today(t));
+        Assert.Equal(budiBefore, shifts.Single(s => s.OperatorName == "Budi"));            // closed shift unchanged
+        var n = await t.Tx.NumbersAsync(andi.Shift!.Id);
+        Assert.Equal((137_000L - 29_000, -29_000L, 29_000L), (n.Expected, n.Total, n.FnbRefund));   // today's drawer and income
+        Assert.Equal(0, closed.Difference);
+        var daily = await reports.DailyAsync(Today(t));
+        Assert.Equal((0L, 8_000L), (daily.Fnb, daily.Total));                               // the day nets to zero F&B
+        Assert.Contains(ShiftCloseService.ReportLines(await t.ShiftClose.CloseAsync(andi, 108_000, null)), l => l.StartsWith("F&B kembali"));
+    }
+
+    [Fact]
+    public async Task FnB_income_minus_cost_matches_Laba_FnB()
+    {
+        using var t = new TestDb();
+        var op = await ShiftWithPc07Async(t);
+        var paket = t.AddProduct("Paket Nasi Ayam", 29_000, 15_000, 10);
+        var teh = t.AddProduct("Es Teh Manis", 5_000, 1_500, 10, FnbCategory.Minuman);
+        await t.Food.PayCashAsync(op, [new CartLine(paket, 2), new CartLine(teh, 1)], null, null, 63_000);   // served
+        var unserved = await t.Food.PayCashAsync(op, [new CartLine(paket, 1)], Pc07, null, 29_000);
+        await t.Food.NotServedAsync(op, unserved.Order.Id, "Stok habis", null);
+        var voided = await t.Food.PayCashAsync(op, [new CartLine(teh, 2)], null, null, 10_000);
+        var line = (await t.Tx.ListAsync(op.Shift!.Id)).Single(x => x.Description.Contains(voided.Order.No!));
+        await t.Tx.VoidAsync(op, line.Id, VoidReasons.CustomerCancelled, null, TestDb.Pin);
+
+        var reports = new ReportService(t.Factory, t.Tx);
+        var laba = await reports.FnbProfitAsync(Today(t));
+        var daily = await reports.DailyAsync(Today(t));
+        Assert.Equal(63_000, daily.Fnb);
+        Assert.Equal(laba.Sales, daily.Fnb);
+        Assert.Equal(63_000 - 31_500, laba.Profit);
+    }
 }

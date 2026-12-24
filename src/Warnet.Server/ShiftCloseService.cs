@@ -117,6 +117,7 @@ public sealed class ShiftCloseService(IDbContextFactory<WarnetDbContext> dbFacto
         Row("Billing QRIS", Fmt.Rp(n.BillingQris));
         Row("F&B Tunai", Fmt.Rp(n.FnbCash));
         Row("F&B QRIS", Fmt.Rp(n.FnbQris));
+        if (n.FnbRefund > 0) Row("F&B kembali (shift lalu)", "-" + Fmt.Rp(n.FnbRefund));
         Row("Total pemasukan", Fmt.Rp(n.Total));
         Row("Transaksi", $"{n.Count} ({n.VoidedCount} batal)");
         lines.Add(new string('-', w));

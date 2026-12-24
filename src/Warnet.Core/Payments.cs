@@ -107,7 +107,9 @@ public sealed class Payment
 
 // CashRefund = "Uang kembali" after a QRIS line was cancelled: cash OUT of the drawer, not income.
 // Free = "Atur Waktu" by the operator: Rp0, never income, cannot be cancelled.
-public enum LedgerSource { BillingCash, BillingQris, FnbCash, FnbQris, CashRefund, Free }
+// FnbRefund = Alur 8 "Tidak bisa disajikan" of a food order sold in an EARLIER (closed) shift: cash out of today's drawer
+//             AND minus income of today's shift (the closed shift stays as it was saved).
+public enum LedgerSource { BillingCash, BillingQris, FnbCash, FnbQris, CashRefund, Free, FnbRefund }
 
 // One line of income in the cash book. Never changed or deleted (Infrastructure blocks it).
 public sealed class LedgerEntry
@@ -126,7 +128,8 @@ public sealed class LedgerEntry
 
     // Number shown on screens and reports: "T013".
     public string DisplayNo => $"T{Id:000}";
-    public bool IsRefund => Source == LedgerSource.CashRefund;
+    public bool IsRefund => Source is LedgerSource.CashRefund or LedgerSource.FnbRefund;
+    public bool LowersIncome => Source == LedgerSource.FnbRefund;   // Alur 8: unserved food from a closed shift
     public bool IsCash => Source is LedgerSource.BillingCash or LedgerSource.FnbCash;
     public bool IsBilling => Source is LedgerSource.BillingCash or LedgerSource.BillingQris;
     public bool IsFree => Source == LedgerSource.Free;
@@ -162,10 +165,11 @@ public sealed class LedgerEntry
     };
 
     // Alur 8 "Tidak bisa disajikan": money back in cash in the OPEN shift (the sale may be from an earlier shift).
-    public static LedgerEntry FoodRefund(LedgerEntry saleLine, int operatorId, int shiftId, DateTime nowUtc, string orderNo) => new()
+    // closedShift = the sale is from an earlier, closed shift: then this line also lowers today's income.
+    public static LedgerEntry FoodRefund(LedgerEntry saleLine, int operatorId, int shiftId, DateTime nowUtc, string orderNo, bool closedShift) => new()
     {
         AtUtc = nowUtc,
-        Source = LedgerSource.CashRefund,
+        Source = closedShift ? LedgerSource.FnbRefund : LedgerSource.CashRefund,
         Amount = saleLine.Amount,
         PaymentId = saleLine.PaymentId,
         OperatorId = operatorId,
@@ -173,7 +177,7 @@ public sealed class LedgerEntry
         RefType = saleLine.RefType,
         RefId = saleLine.RefId,
         RelatedEntryId = saleLine.Id,
-        Description = $"Uang kembali {orderNo} (tidak bisa disajikan)"
+        Description = $"Uang kembali {orderNo} (tidak disajikan{(closedShift ? ", dijual di shift lalu" : "")})"
     };
 
     public LedgerEntry(DateTime atUtc, Payment payment, string refType, int refId, string description)
@@ -223,6 +227,7 @@ public static class VoidReasons
     public const string Other = "Lainnya";
     public static readonly string[] All = [WrongPackage, WrongClass, CustomerCancelled, Other];
     public const string PcDidNotStart = "PC tidak menyala";   // Alur 6d: waiting session cancelled (no owner PIN)
+    public const string NotServedPrefix = "Tidak disajikan";   // Alur 8: food order not served (not income, shown with this mark)
 
     // null = OK. "Lainnya" needs a note of at least 3 letters.
     public static string? Error(string? reason, string? note)

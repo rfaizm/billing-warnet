@@ -50,10 +50,14 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
         var names = await db.Operators.ToDictionaryAsync(o => o.Id, o => o.DisplayName);
         var difference = await db.Shifts.Where(s => s.ClosedAtUtc >= from && s.ClosedAtUtc < to).SumAsync(s => s.Difference ?? 0);
 
-        return new DailyReport(day, income.Sum(l => l.Amount), income.Where(l => l.IsBilling).Sum(l => l.Amount),
-            income.Where(l => !l.IsBilling).Sum(l => l.Amount), lines.Count(l => !l.IsRefund), voided.Count, difference,
-            income.GroupBy(l => TransactionService.SourceText(l.Source)).ToDictionary(g => g.Key, g => g.Sum(l => l.Amount)),
-            income.GroupBy(l => names.GetValueOrDefault(l.OperatorId, "?")).ToDictionary(g => g.Key, g => g.Sum(l => l.Amount)),
+        // Alur 8: unserved food sold in an earlier shift = minus income on the day of the refund (negative line).
+        var lowers = lines.Where(l => l.LowersIncome).ToList();
+        var signed = income.Concat(lowers).ToList();
+        long Value(LedgerEntry l) => l.LowersIncome ? -l.Amount : l.Amount;
+        return new DailyReport(day, signed.Sum(Value), income.Where(l => l.IsBilling).Sum(l => l.Amount),
+            signed.Where(l => !l.IsBilling).Sum(Value), lines.Count(l => !l.IsRefund), voided.Count, difference,
+            signed.GroupBy(l => TransactionService.SourceText(l.Source)).ToDictionary(g => g.Key, g => g.Sum(Value)),
+            signed.GroupBy(l => names.GetValueOrDefault(l.OperatorId, "?")).ToDictionary(g => g.Key, g => g.Sum(Value)),
             await CashService.RowsAsync(db, await db.CashMoves.Where(m => m.AtUtc >= from && m.AtUtc < to).OrderBy(m => m.Id).ToListAsync()));
     }
 
@@ -85,7 +89,8 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
         return lines.Where(l => !voided.Contains(l.Id))
             .GroupBy(l => Fmt.ToJakarta(l.AtUtc).Month)
             .OrderBy(g => g.Key)
-            .Select(g => new MonthRow(year, g.Key, g.Where(l => l.IsBilling).Sum(l => l.Amount), g.Where(l => !l.IsBilling).Sum(l => l.Amount), false))
+            .Select(g => new MonthRow(year, g.Key, g.Where(l => l.IsBilling).Sum(l => l.Amount),
+                g.Where(l => !l.IsBilling).Sum(l => l.LowersIncome ? -l.Amount : l.Amount), false))   // FnbRefund = minus F&B
             .ToList();
     }
 
@@ -190,8 +195,8 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
             [.. txRows.Select(r => new object?[]
             {
                 new Time(r.AtUtc), r.No, r.Description, r.SourceText, r.OperatorName, new Money(r.IsRefund ? -r.Amount : r.Amount),
-                r.Void is not null ? "Dibatalkan" : r.IsRefund ? "Uang kembali" : r.IsFree ? "Gratis" : "Masuk",
-                r.Void is { } v ? new Time(v.AtUtc) : null, r.Void?.OperatorName,
+                r.Void is { } vv ? (vv.Reason == VoidReasons.NotServedPrefix ? "Tidak disajikan" : "Dibatalkan") : r.IsRefund ? "Uang kembali" : r.IsFree ? "Gratis" : "Masuk",
+                r.Void is { } v ? new Time(v.AtUtc) : null, r.Void?.OperatorName,   // "Waktu batal" also for "Tidak disajikan"
                 r.Void is { } w ? w.Reason + (w.Note is null ? "" : $" ({w.Note})") : null
             })],
             totalLabel: "Total pemasukan (status Masuk)",

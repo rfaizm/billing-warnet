@@ -27,8 +27,14 @@
 
 ## Pesanan Makanan
 - Baru → Diproses → Diantar, badge di bar atas + suara untuk pesanan baru dari PC. Tampil nomor, PC, item, catatan, jam bayar, cara bayar.
-- "Tidak bisa disajikan" + alasan (Stok habis / Barang rusak / Lainnya): uang kembali tunai, dicatat sebagai baris uang kembali
-  shift yang buka, menurunkan kas seharusnya, stok TIDAK kembali otomatis. Hanya sekali.
+- "Tidak bisa disajikan" + alasan (Stok habis / Barang rusak / Lainnya): uang kembali tunai, stok TIDAK kembali otomatis. Hanya sekali.
+  **Tidak dihitung sebagai pemasukan** (keputusan Faiz 24 Des 2026, "Tidak dihitung"), seperti batal di Alur 5:
+  - Dijual di shift yang masih buka: baris penjualan ditandai "Tidak disajikan" (tetap terlihat, tidak dihapus).
+    Tunai 29.000 lalu tidak disajikan → laci bersih 0. QRIS 29.000 lalu tidak disajikan → baris "Uang kembali", laci −29.000.
+  - Dijual di shift lalu yang sudah ditutup: shift itu tidak diubah (laporannya tetap). Shift yang buka dapat baris
+    "F&B – Uang kembali (shift lalu)": laci −29.000 DAN pemasukan shift ini −29.000. Laporan harian / bulanan: penjualan tetap di
+    hari jual, pengurangan di hari uang dikembalikan (kalau di hari yang sama, hasilnya 0).
+  - Laba F&B tidak menghitung pesanan yang tidak disajikan.
 - Cari by nomor pesanan atau nomor PC ("7", "07", "PC 7").
 
 ## Batal di Transaksi

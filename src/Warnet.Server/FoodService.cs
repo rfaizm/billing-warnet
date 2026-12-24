@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Warnet.Core;
 using Warnet.Infrastructure;
 
@@ -195,7 +195,10 @@ public sealed class FoodService(IDbContextFactory<WarnetDbContext> dbFactory, Ti
         return await ViewAsync(db, order);
     }
 
-    // "Tidak bisa disajikan": money back in CASH from the open shift's drawer. Stock is NOT returned (it may be spoiled).
+    // "Tidak bisa disajikan": money back in CASH, and NOT income any more (Faiz, 24 Des: "Tidak dihitung"). Stock is NOT returned.
+    // Sold in this open shift -> like a void (Alur 5): the sale line is marked; QRIS also gets an "Uang kembali" line.
+    //   (cash 29.000 then unserved: drawer net 0; QRIS 29.000 then unserved: drawer -29.000)
+    // Sold in an earlier, closed shift -> that shift stays as saved; today's shift gets an FnbRefund line (drawer and income -29.000).
     public async Task<FoodOrderView> NotServedAsync(OperatorSession op, int orderId, string? reason, string? note)
     {
         var (who, shift) = Who(op);
@@ -207,7 +210,13 @@ public sealed class FoodService(IDbContextFactory<WarnetDbContext> dbFactory, Ti
         order.MarkNotServed(why, Now);   // only once (only from Baru / Diproses)
         var sale = await db.LedgerEntries.SingleAsync(l => l.RefType == "FoodOrder" && l.RefId == order.Id
             && (l.Source == LedgerSource.FnbCash || l.Source == LedgerSource.FnbQris));
-        db.LedgerEntries.Add(LedgerEntry.FoodRefund(sale, who.Id, shift.Id, Now, order.No!));
+        var saleShiftOpen = await db.Shifts.AnyAsync(s => s.Id == sale.ShiftId && s.ClosedAtUtc == null);
+        if (saleShiftOpen)
+        {
+            db.LedgerVoids.Add(new LedgerVoid(sale.Id, Now, who.Id, VoidReasons.NotServedPrefix, why));
+            if (sale.Source == LedgerSource.FnbQris) db.LedgerEntries.Add(LedgerEntry.FoodRefund(sale, who.Id, shift.Id, Now, order.No!, closedShift: false));
+        }
+        else db.LedgerEntries.Add(LedgerEntry.FoodRefund(sale, who.Id, shift.Id, Now, order.No!, closedShift: true));
         db.AuditLogs.Add(new AuditLog(Now, who.Id, AuditActions.FoodNotServed, $"{order.No}: {why}, uang kembali {order.Total}"));
         await db.SaveChangesAsync();
         Changed?.Invoke();

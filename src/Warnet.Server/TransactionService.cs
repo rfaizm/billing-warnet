@@ -24,7 +24,8 @@ public sealed record VoidPreview(TxRow Row, string? Refused, IReadOnlyList<strin
 public sealed record ShiftNumbers(
     long OpeningCash, long BillingCash, long BillingQris, long FnbCash, long FnbQris, long Total,
     int Count, int VoidedCount, long CashIn, long CashOut, long CashMovements, long Expected,
-    long CashTopUp = 0, long CashWithdraw = 0);   // Alur 7: Tambah Kas / Tarik Kas (not voided). CashMovements = TopUp - Withdraw
+    long CashTopUp = 0, long CashWithdraw = 0,   // Alur 7: Tambah Kas / Tarik Kas (not voided). CashMovements = TopUp - Withdraw
+    long FnbRefund = 0);                         // Alur 8: unserved food sold in an earlier shift (already taken off Total)
 
 // The cash book: list, shift numbers, cancel a line (void).
 public sealed class TransactionService(
@@ -37,6 +38,7 @@ public sealed class TransactionService(
         LedgerSource.FnbCash => "F&B – Tunai",
         LedgerSource.FnbQris => "F&B – QRIS",
         LedgerSource.Free => "Gratis",
+        LedgerSource.FnbRefund => "F&B – Uang kembali (shift lalu)",
         _ => "Uang kembali"
     };
 
@@ -76,9 +78,10 @@ public sealed class TransactionService(
         var movements = topUp - withdraw;
         return new ShiftNumbers(
             shift.OpeningCash, Sum(LedgerSource.BillingCash), Sum(LedgerSource.BillingQris),
-            Sum(LedgerSource.FnbCash), Sum(LedgerSource.FnbQris), income.Sum(l => l.Amount),
+            Sum(LedgerSource.FnbCash), Sum(LedgerSource.FnbQris), income.Sum(l => l.Amount) - lines.Where(l => l.LowersIncome).Sum(l => l.Amount),
             lines.Count(l => !l.IsRefund), lines.Count(l => voided.Contains(l.Id)),
-            cashIn, cashOut, movements, shift.OpeningCash + cashIn - cashOut + movements, topUp, withdraw);
+            cashIn, cashOut, movements, shift.OpeningCash + cashIn - cashOut + movements, topUp, withdraw,
+            lines.Where(l => l.LowersIncome).Sum(l => l.Amount));
     }
 
     internal static async Task<(long TopUp, long Withdraw)> CashTotalsAsync(WarnetDbContext db, int shiftId)
