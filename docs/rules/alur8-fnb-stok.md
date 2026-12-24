@@ -46,8 +46,8 @@
 ## Stok
 - Tab Jumlah stok: stok, ditahan, status Aman / Menipis / Habis, daftar barang yang perlu dibeli, tombol "+ Stok masuk" dan
   "Sesuaikan". Badge menu = jumlah produk aktif yang menipis / habis.
-- Stok masuk: operator isi jumlah saja dan tidak pernah melihat / mengirim harga modal; di mode owner harga modal per buah bisa
-  diisi dan menjadi harga modal produk.
+- Stok masuk: hanya jumlah, untuk semua (juga mode owner). Harga modal hanya diubah di Produk & harga (keputusan Faiz).
+  Kolom lama "modal" di riwayat stok tetap ada supaya database lama tetap terbaca.
 - Sesuaikan: isi jumlah NYATA, pratinjau "20 → 18 (−2)", alasan wajib (Rusak / Kedaluwarsa / Salah hitung / Dipakai sendiri /
   Lainnya + catatan min 3 huruf). Tanpa PIN owner; dicatat dengan nama operator. Angka sama ditolak; di bawah jumlah ditahan ditolak.
 - Tab Riwayat stok: hanya baca.

@@ -118,12 +118,6 @@
             <div class="muted">Stok sekarang: <b>@si.Row.Stock</b></div>
             <div class="muted small-note">Jumlah masuk</div>
             <MudNumericField T="int" @bind-Value="si.Qty" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
-            @if (StockSvc.OwnerOpen)
-            {
-                <div class="muted small-note">Harga modal per buah (mode owner, boleh kosong)</div>
-                <MudNumericField T="long?" @bind-Value="si.Cost" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0"
-                                 HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" />
-            }
             @if (si.Error is not null) { <div class="error">@si.Error</div> }
             <div class="row" style="justify-content:flex-end">
                 <MudButton Variant="Variant.Outlined" OnClick="() => _in = null">Batal</MudButton>
@@ -244,7 +238,7 @@
 @code {
     private enum Tab { Stock, History, Products }
 
-    private sealed class StockIn(StockRow row) { public StockRow Row { get; } = row; public int Qty; public long? Cost; public string? Error; }
+    private sealed class StockIn(StockRow row) { public StockRow Row { get; } = row; public int Qty; public string? Error; }
     private sealed class Adjust(StockRow row) { public StockRow Row { get; } = row; public int? Real; public string? Reason, Note, Error; }
     private sealed class Edit
     {
@@ -309,7 +303,7 @@
         var si = _in!;
         try
         {
-            var row = await StockSvc.StockInAsync(Session, si.Row.ProductId, si.Qty, StockSvc.OwnerOpen ? si.Cost : null);
+            var row = await StockSvc.StockInAsync(Session, si.Row.ProductId, si.Qty);
             Snackbar.Add($"{row.Name}: stok masuk +{si.Qty}. Stok sekarang {row.Stock}.", Severity.Success);
             _in = null;
             await LoadAsync();

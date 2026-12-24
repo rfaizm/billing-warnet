@@ -41,19 +41,16 @@ public sealed class StockService(IDbContextFactory<WarnetDbContext> dbFactory, T
     // Menu badge: active products that are low or empty.
     public async Task<int> LowCountAsync() => (await ListAsync()).Count(r => r.NeedsBuying);
 
-    // "+ Stok masuk". The operator gives the quantity only; the cost per piece only in owner mode (it becomes the product's cost).
-    public async Task<StockRow> StockInAsync(OperatorSession op, int productId, int qty, long? unitCost = null)
+    // "+ Stok masuk": quantity only, for everyone. The cost price is changed only in Produk & harga (Faiz's choice).
+    public async Task<StockRow> StockInAsync(OperatorSession op, int productId, int qty)
     {
         var who = op.Operator ?? throw new InvalidOperationException("Login dulu.");
         if (qty <= 0) throw new InvalidOperationException("Jumlah stok masuk harus lebih dari 0.");
-        if (unitCost is not null && !OwnerOpen) throw new InvalidOperationException("Harga modal hanya bisa diisi di mode owner.");
-        if (unitCost < 0) throw new InvalidOperationException("Harga modal tidak boleh minus.");
         using var _ = await writeLock.EnterAsync();
         await using var db = await dbFactory.CreateDbContextAsync();
         var p = await db.Products.SingleAsync(x => x.Id == productId);
-        if (unitCost is { } cost) p.SetCost(cost);
-        db.StockMovements.Add(new StockMovement(p, qty, StockMoveType.StockIn, Now, who.Id, unitCost: unitCost));
-        db.AuditLogs.Add(new AuditLog(Now, who.Id, AuditActions.StockChanged, $"{p.Name}: stok masuk +{qty}{(unitCost is null ? "" : ", modal baru")}"));
+        db.StockMovements.Add(new StockMovement(p, qty, StockMoveType.StockIn, Now, who.Id));
+        db.AuditLogs.Add(new AuditLog(Now, who.Id, AuditActions.StockChanged, $"{p.Name}: stok masuk +{qty}"));
         await db.SaveChangesAsync();
         return await RowAsync(db, p);
     }

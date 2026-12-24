@@ -73,7 +73,7 @@ public sealed class StockMovement
     public string? Note { get; private set; }
     public int? OperatorId { get; private set; }
     public string? OrderNo { get; private set; }        // "P003" / "M012"
-    public long? UnitCost { get; private set; }         // Stok masuk in owner mode
+    public long? UnitCost { get; private set; }         // old rows only: Stok masuk no longer sets a cost (kept so old databases still read)
     public int StockAfter { get; private set; }
 
     private StockMovement() { } // for EF Core

@@ -207,11 +207,10 @@ public class FoodTests
         var op = await t.BudiOnShiftAsync();
         var air = t.AddProduct("Air Mineral", 4_000, 2_200, 20, FnbCategory.Minuman);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => t.Stock.StockInAsync(op, air, 10, unitCost: 2_000));   // operator: no cost
         Assert.Equal(30, (await t.Stock.StockInAsync(op, air, 10)).Stock);
         t.Gate.Open(StockService.ProductArea);
-        await t.Stock.StockInAsync(op, air, 5, unitCost: 2_500);
-        Assert.Equal(2_500, (await t.Stock.ProductsAsync()).Single().Cost);
+        await t.Stock.StockInAsync(op, air, 5);   // quantity only, also in owner mode
+        Assert.Equal(2_200, (await t.Stock.ProductsAsync()).Single().Cost);   // cost only changes in Produk & harga
 
         Assert.Contains("sama", (await Assert.ThrowsAsync<InvalidOperationException>(() => t.Stock.AdjustAsync(op, air, 35, "Rusak", null))).Message);
         await Assert.ThrowsAsync<InvalidOperationException>(() => t.Stock.AdjustAsync(op, air, 33, null, null));
