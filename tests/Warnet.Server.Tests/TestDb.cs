@@ -38,6 +38,7 @@ public sealed class TestDb : IDisposable
     public OwnerGate Gate { get; }
     public PcLive Live { get; }
     public PcControlService Control { get; }
+    public RecordingWake Wake { get; } = new();
     public const string Pin = "123456";
     // Own clock that never moves: all 24 PCs stay online unless a test says otherwise.
     public HeartbeatMonitor Heartbeats { get; } = new(new FakeTimeProvider());
@@ -66,7 +67,8 @@ public sealed class TestDb : IDisposable
         Gate = new OwnerGate(Time);
         Live = new PcLive(Time);
         Dashboard = new DashboardService(Factory, Time, Heartbeats, Live);
-        Control = new PcControlService(Factory, Time, writeLock, OwnerPin, Heartbeats, Live, Agents);
+        Control = new PcControlService(Factory, Time, writeLock, OwnerPin, Heartbeats, Live, Agents, Wake);
+        Sales.Paid += p => Control.OnPaidAsync(p).GetAwaiter().GetResult();   // like AgentNotifier in the app
     }
 
     public WarnetDbContext Db() => Factory.CreateDbContext();
@@ -131,5 +133,16 @@ public sealed class FakeMidtrans : HttpMessageHandler
         else json = """{"status_code":"200","transaction_status":"cancel"}""";
 
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+    }
+}
+
+// Records Wake-on-LAN signals instead of sending UDP packets.
+public sealed class RecordingWake : WakeOnLan
+{
+    public List<string> Sent { get; } = [];
+    public override Task SendAsync(string mac)
+    {
+        Sent.Add(mac);
+        return Task.CompletedTask;
     }
 }

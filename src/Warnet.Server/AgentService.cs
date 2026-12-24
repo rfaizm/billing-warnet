@@ -33,7 +33,15 @@ public sealed class AgentService(
         return null; // no real pairing yet (Alur 11)
 #endif
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await db.Pcs.Where(p => p.Number == hello.PcNumber).Select(p => (int?)p.Id).SingleOrDefaultAsync();
+        var pc = await db.Pcs.SingleOrDefaultAsync(p => p.Number == hello.PcNumber);
+        if (pc is null) return null;
+        // Alur 6d: remember the wired MAC for "Nyalakan PC".
+        if (WakeOnLanPacket.Normalize(hello.Mac) is { } mac && pc.MacAddress != mac)
+        {
+            pc.SetMac(mac);
+            await db.SaveChangesAsync();
+        }
+        return pc.Id;
     }
 
     // Ticket login on the PC. Wrong code/PIN 5 times -> wait 60 s.

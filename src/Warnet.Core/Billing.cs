@@ -143,7 +143,8 @@ public sealed class HourBatch
 public enum SessionState { Active, Grace, Ended }
 
 // Why the clock of a session is stopped. Operator = "Kunci" in the panel; Restart = the PC is restarting.
-public enum PauseKind { None, Operator, Restart }
+// WaitingPower = Alur 6d "sesi tunggu": sold on an Offline PC, the time starts when the PC connects.
+public enum PauseKind { None, Operator, Restart, WaitingPower }
 
 // Someone playing on a PC. Server-side clock: every 60 s of active time = 1 minute taken.
 public sealed class PcSession
@@ -272,6 +273,20 @@ public sealed class PcSession
     }
 
     public void Pause(PauseKind kind) => Paused = kind;
+
+    // Sold on an Offline PC and the PC has not connected yet: the time never ran.
+    public bool IsWaiting => Paused == PauseKind.WaitingPower;
+
+    // The PC connected: the waiting session starts now (only once).
+    public bool StartWaiting(DateTime nowUtc)
+    {
+        if (!IsWaiting) return false;
+        Paused = PauseKind.None;
+        StartedAtUtc = nowUtc;
+        LastTickUtc = nowUtc;
+        ActiveMsCarry = 0;
+        return true;
+    }
     public void Unpause() => Paused = PauseKind.None;
 
     // "Pindah PC": the same session continues on another PC (time, ticket / member go with it).

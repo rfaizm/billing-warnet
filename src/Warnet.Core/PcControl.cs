@@ -1,4 +1,4 @@
-namespace Warnet.Core;
+﻿namespace Warnet.Core;
 
 // Alur 6: one remote action on one PC ("RIWAYAT PC INI"). Never changed or deleted.
 public sealed class PcActionLog
@@ -37,6 +37,10 @@ public static class PcActions
     public const string MarkedOk = "Tandai OK";
     public const string BlockApp = "Blokir aplikasi";
     public const string UnblockApp = "Buka blokir";
+    public const string Wake = "Nyalakan PC";
+    public const string WaitingSold = "Sesi tunggu dijual";
+    public const string WaitingStarted = "PC menyala, sesi mulai";
+    public const string WaitingCancelled = "Batal, uang kembali";
 }
 
 // An app that is closed on ALL customer PCs, e.g. "steam.exe".
@@ -126,4 +130,26 @@ public static class MoveReasons
 
     public static string? Error(string? reason, string? note) =>
         TimeAdjust.ReasonError(All, Other, reason, note, "Pilih alasan pindah.");
+}
+
+// Alur 6d "Nyalakan PC": the standard Wake-on-LAN magic packet.
+public static class WakeOnLanPacket
+{
+    public static readonly TimeSpan WaitLimit = TimeSpan.FromMinutes(3);   // after this: "PC tidak merespons" / "Tidak menyala"
+
+    // "aa:bb:cc:dd:ee:ff" / "AA-BB-CC-DD-EE-FF" / "AABBCCDDEEFF" -> "AA-BB-CC-DD-EE-FF". null when not a MAC.
+    public static string? Normalize(string? mac)
+    {
+        var hex = new string((mac ?? "").Where(Uri.IsHexDigit).ToArray()).ToUpperInvariant();
+        if (hex.Length != 12 || hex == "000000000000") return null;
+        return string.Join("-", Enumerable.Range(0, 6).Select(i => hex.Substring(i * 2, 2)));
+    }
+
+    // 6 bytes 0xFF, then the 6-byte MAC 16 times = 102 bytes.
+    public static byte[] Build(string mac)
+    {
+        var m = Normalize(mac) ?? throw new ArgumentException("Bukan alamat MAC.", nameof(mac));
+        var bytes = m.Split('-').Select(h => Convert.ToByte(h, 16)).ToArray();
+        return [.. Enumerable.Repeat((byte)0xFF, 6), .. Enumerable.Range(0, 16).SelectMany(_ => bytes)];
+    }
 }

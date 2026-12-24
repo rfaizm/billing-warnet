@@ -10,10 +10,16 @@ public enum PcStatus { Kosong, Dipakai, MasaTenggang, Offline }
 public sealed record PcCard(
     int PcId, int Number, int PcClassId, string ClassName, SeatClass Kind, PcStatus Status,
     string? UserLabel, long SecondsLeft, int GraceSecondsLeft, int? SessionId, bool Online = true,
-    bool Paused = false, bool Restarting = false, bool NeedsCheck = false, bool PoweredOff = false)
+    bool Paused = false, bool Restarting = false, bool NeedsCheck = false, bool PoweredOff = false,
+    bool Waiting = false, bool Waking = false, bool TooLong = false, bool MacKnown = false)
 {
-    // Extra word on the card (Alur 6): "Restart…", "Dijeda", "Perlu dicek", "Dimatikan" (by the operator).
-    public string? Flag => Restarting ? "Restart…" : Paused ? "Dijeda" : NeedsCheck ? "Perlu dicek" : PoweredOff ? "Dimatikan" : null;
+    // Extra word on the card (Alur 6): "Restart…", "Dijeda", "Perlu dicek", "Dimatikan" (by the operator),
+    // Alur 6d: "Menunggu menyala" / "Tidak menyala" (sesi tunggu), "Menyala…" / "Tidak merespons" (Nyalakan PC).
+    public string? Flag =>
+        Waiting ? (TooLong ? "Tidak menyala" : "Menunggu menyala")
+        : Restarting ? "Restart…" : Paused ? "Dijeda" : NeedsCheck ? "Perlu dicek"
+        : Waking ? (TooLong ? "Tidak merespons" : "Menyala…")
+        : PoweredOff ? "Dimatikan" : null;
 }
 
 // Dashboard filter: does a PC card match status + class + search? (null = "Semua")
@@ -63,8 +69,10 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
             var online = heartbeats.IsOnline(pc.Id) && !off;
             if (!sessions.TryGetValue(pc.Id, out var s))
             {
+                var waking = !online && live?.IsWaking(pc.Id) == true;
                 cards.Add(new PcCard(pc.Id, pc.Number, cls.Id, cls.Name, cls.Kind, online ? PcStatus.Kosong : PcStatus.Offline,
-                    null, 0, 0, null, online, false, restarting, pc.NeedsCheck, off));
+                    null, 0, 0, null, online, false, restarting, pc.NeedsCheck, off,
+                    Waking: waking, TooLong: waking && live!.WakeTooLong(pc.Id), MacKnown: pc.MacAddress is not null));
                 continue;
             }
 
@@ -77,7 +85,9 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
             var status = s.State == SessionState.Grace ? PcStatus.MasaTenggang : PcStatus.Dipakai;
             cards.Add(new PcCard(pc.Id, pc.Number, cls.Id, cls.Name, cls.Kind, status, label,
                 s.SecondsLeft(batches, now), s.GraceSecondsLeft(now), s.Id, online,
-                s.Paused == PauseKind.Operator, restarting, pc.NeedsCheck, off));
+                s.Paused == PauseKind.Operator, restarting, pc.NeedsCheck, off,
+                Waiting: s.IsWaiting, TooLong: s.IsWaiting && now - s.StartedAtUtc >= WakeOnLanPacket.WaitLimit,
+                MacKnown: pc.MacAddress is not null));
         }
         return cards;
     }

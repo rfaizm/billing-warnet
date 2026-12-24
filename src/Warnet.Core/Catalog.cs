@@ -18,6 +18,9 @@ public sealed class Pc
     public int PcClassId { get; private set; }
     public bool NeedsCheck { get; private set; }        // "Perlu dicek": login refused until the operator taps "Tandai OK"
     public string? NeedsCheckNote { get; private set; }
+    public string? MacAddress { get; private set; }     // wired adapter, "AA-BB-CC-DD-EE-FF": reported by the agent, used by "Nyalakan PC"
+
+    public void SetMac(string mac) => MacAddress = mac;
 
     private Pc() { } // for EF Core
 

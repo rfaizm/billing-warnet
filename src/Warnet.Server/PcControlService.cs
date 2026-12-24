@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Warnet.Contracts;
 using Warnet.Core;
 using Warnet.Infrastructure;
@@ -16,6 +16,8 @@ public sealed class PcLive(TimeProvider time)
     private readonly Dictionary<int, DateTimeOffset> _restarting = [];
     private readonly HashSet<int> _off = [];
     private readonly Dictionary<int, List<string>> _apps = [];
+    private readonly Dictionary<int, DateTimeOffset> _waking = [];   // "Nyalakan PC" sent, PC not connected yet
+    private readonly Dictionary<string, DateTimeOffset> _wokenMacs = [];   // DEV: FakeAgent asks "was I woken?"
 
     public void MarkRestarting(int pcId)
     {
@@ -40,7 +42,36 @@ public sealed class PcLive(TimeProvider time)
     // The agent said Hello: the PC is on again.
     public void Connected(int pcId)
     {
-        lock (_gate) { _off.Remove(pcId); _restarting.Remove(pcId); }
+        lock (_gate) { _off.Remove(pcId); _restarting.Remove(pcId); _waking.Remove(pcId); }
+    }
+
+    // Alur 6d: a wake signal was sent to this PC.
+    public void MarkWaking(int pcId, string mac)
+    {
+        lock (_gate) { _waking[pcId] = time.GetUtcNow(); _wokenMacs[mac] = time.GetUtcNow(); }
+    }
+
+    public void StopWaking(int pcId)
+    {
+        lock (_gate) _waking.Remove(pcId);
+    }
+
+    public bool IsWaking(int pcId)
+    {
+        lock (_gate) return _waking.ContainsKey(pcId);
+    }
+
+    // No answer 3 minutes after the wake signal.
+    public bool WakeTooLong(int pcId)
+    {
+        lock (_gate) return _waking.TryGetValue(pcId, out var at) && time.GetUtcNow() - at >= WakeOnLanPacket.WaitLimit;
+    }
+
+    // DEV (FakeAgent simulation only): true once if a wake signal was sent to this MAC in the last 5 minutes.
+    public bool TakeWoken(string mac)
+    {
+        lock (_gate)
+            return _wokenMacs.Remove(WakeOnLanPacket.Normalize(mac) ?? "", out var at) && time.GetUtcNow() - at < TimeSpan.FromMinutes(5);
     }
 
     public void SetApps(int pcId, IEnumerable<string> exeNames)
@@ -59,7 +90,7 @@ public sealed class PcLive(TimeProvider time)
 // Every action needs a logged-in operator with an open shift and is written to "RIWAYAT PC INI" + the audit log.
 public sealed class PcControlService(
     IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, WriteLock writeLock, OwnerPinService ownerPin,
-    HeartbeatMonitor heartbeats, PcLive live, AgentService agents)
+    HeartbeatMonitor heartbeats, PcLive live, AgentService agents, WakeOnLan wake)
 {
     public event Action<int, AgentCommand>? CommandRequested;   // pcId, restart / shut down
     public event Action<List<string>>? BlocklistChanged;        // all PCs
@@ -94,6 +125,7 @@ public sealed class PcControlService(
         var now = Now;
         var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
         var session = await RunningAsync(db, pc);
+        NotWaiting(session);
         var batches = await SaleService.BatchesOfAsync(db, session, pc.PcClassId);
         string text;
 
@@ -147,6 +179,7 @@ public sealed class PcControlService(
         await using var db = await dbFactory.CreateDbContextAsync();
         var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
         var session = await RunningAsync(db, pc);
+        NotWaiting(session);
         if (pause)
         {
             if (session.Paused == PauseKind.Operator) throw new InvalidOperationException("PC ini sudah dikunci.");
@@ -211,16 +244,103 @@ public sealed class PcControlService(
     }
 
     // The PC (agent) connected: it is on again. A session stopped for a restart continues.
+    // Alur 6d: a waiting session ("sesi tunggu") starts now, once.
     public async Task AgentConnectedAsync(int pcId)
     {
         live.Connected(pcId);
         using var _ = await writeLock.EnterAsync();
         await using var db = await dbFactory.CreateDbContextAsync();
         var session = await db.Sessions.SingleOrDefaultAsync(s => s.PcId == pcId && s.State != SessionState.Ended);
-        if (session is not { Paused: PauseKind.Restart }) return;
-        session.Unpause();
+        if (session is { Paused: PauseKind.Restart }) session.Unpause();
+        else if (session is not null && session.StartWaiting(Now))
+            Log(db, await db.Pcs.SingleAsync(p => p.Id == pcId), await SellerOfAsync(db, session.Id), PcActions.WaitingStarted, "waktu mulai jalan");
+        else return;
         await db.SaveChangesAsync();
     }
+
+    // ---- Alur 6d: Nyalakan PC + sesi tunggu ----
+
+    // "NYALAKAN PC" on an Offline PC.
+    public async Task<string> WakeAsync(OperatorSession op, int pcId)
+    {
+        var (who, _) = Who(op);
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        if (heartbeats.IsOnline(pcId) && !live.IsOff(pcId)) throw new InvalidOperationException($"PC {pc.Number:00} sudah menyala.");
+        if (pc.MacAddress is null)
+            throw new InvalidOperationException($"Alamat MAC PC {pc.Number:00} belum diketahui. PC harus tersambung sekali dulu (nyalakan pakai tombol power).");
+        await wake.SendAsync(pc.MacAddress);
+        live.MarkWaking(pcId, pc.MacAddress);
+        Log(db, pc, who.Id, PcActions.Wake, $"sinyal Wake-on-LAN ke {pc.MacAddress}");
+        await db.SaveChangesAsync();
+        return $"Sinyal nyala dikirim ke PC {pc.Number:00}. Tunggu PC tersambung.";
+    }
+
+    // Called after every paid sale: a "sesi tunggu" sends the wake signal by itself.
+    public async Task OnPaidAsync(Payment payment)
+    {
+        if (payment.Kind != SaleKind.StartSession || payment.SessionId is not { } sessionId) return;
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var session = await db.Sessions.SingleAsync(s => s.Id == sessionId);
+        if (!session.IsWaiting) return;
+        var pc = await db.Pcs.SingleAsync(p => p.Id == session.PcId);
+        Log(db, pc, payment.OperatorId, PcActions.WaitingSold, "waktu belum jalan sampai PC menyala");
+        if (pc.MacAddress is { } mac)
+        {
+            try
+            {
+                await wake.SendAsync(mac);
+                live.MarkWaking(pc.Id, mac);
+                Log(db, pc, payment.OperatorId, PcActions.Wake, $"otomatis setelah bayar, ke {mac}");
+            }
+            catch (Exception ex) { Log(db, pc, payment.OperatorId, PcActions.Wake, $"gagal kirim sinyal ({ex.Message}): tekan tombol power di PC"); }
+        }
+        else Log(db, pc, payment.OperatorId, PcActions.Wake, "MAC belum diketahui: tekan tombol power di PC");
+        await db.SaveChangesAsync();
+    }
+
+    // "Batalkan & kembalikan uang": only while the waiting session never started. No owner PIN (Alur 6d exception).
+    public async Task<string> CancelWaitingAsync(OperatorSession op, int pcId)
+    {
+        var (who, _) = Who(op);
+        using var _lock = await writeLock.EnterAsync();   // same lock as AgentConnectedAsync: never both started and refunded
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var now = Now;
+        var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        var session = await db.Sessions.SingleOrDefaultAsync(s => s.PcId == pcId && s.State != SessionState.Ended)
+            ?? throw new InvalidOperationException($"PC {pc.Number:00} tidak punya sesi tunggu.");
+        if (!session.IsWaiting) throw new InvalidOperationException("PC sudah menyala, sesi sudah mulai.");
+
+        var voided = (await db.LedgerVoids.Select(v => v.LedgerEntryId).ToListAsync()).ToHashSet();
+        var lines = (await db.LedgerEntries.Where(l => l.RefType == "Session" && l.RefId == session.Id
+                && (l.Source == LedgerSource.BillingCash || l.Source == LedgerSource.BillingQris)).ToListAsync())
+            .Where(l => !voided.Contains(l.Id)).ToList();
+        foreach (var l in lines)
+            if (!await db.Shifts.AnyAsync(s => s.Id == l.ShiftId && s.ClosedAtUtc == null))
+                throw new InvalidOperationException("Shift yang menjual sesi ini sudah ditutup, jadi tidak bisa dibatalkan di sini. Pindahkan ke PC lain.");
+
+        long cash = 0, qris = 0;
+        foreach (var l in lines)
+        {
+            db.LedgerVoids.Add(new LedgerVoid(l.Id, now, who.Id, VoidReasons.PcDidNotStart, null));
+            if (l.Source == LedgerSource.BillingQris) { db.LedgerEntries.Add(LedgerEntry.Refund(l, who.Id, l.ShiftId, now)); qris += l.Amount; }
+            else cash += l.Amount;
+            db.AuditLogs.Add(new AuditLog(now, who.Id, AuditActions.LedgerVoided, $"{l.DisplayNo} {l.Description}, {VoidReasons.PcDidNotStart}"));
+        }
+        var batches = await SaleService.BatchesOfAsync(db, session, pc.PcClassId);
+        foreach (var b in batches) b.VoidHours();
+        session.End(batches, now);
+        live.StopWaking(pcId);
+        var total = cash + qris;
+        Log(db, pc, who.Id, PcActions.WaitingCancelled, $"{Fmt.Rp(total)} dikembalikan tunai · {VoidReasons.PcDidNotStart}");
+        await db.SaveChangesAsync();
+        return $"Sesi PC {pc.Number:00} dibatalkan. Kembalikan {Fmt.Rp(total)} tunai ke pelanggan"
+            + (qris > 0 ? " (QRIS dikembalikan tunai dari laci)." : ".");
+    }
+
+    // Who sold this session (for the history line when the PC starts it by connecting).
+    private static async Task<int> SellerOfAsync(WarnetDbContext db, int sessionId) =>
+        await db.Payments.Where(p => p.SessionId == sessionId).OrderBy(p => p.Id).Select(p => (int?)p.OperatorId).FirstOrDefaultAsync() ?? 0;
 
     // ---- Pindah PC ----
 
@@ -248,6 +368,8 @@ public sealed class PcControlService(
 
         session.MoveTo(to.Id);
         if (session.Paused == PauseKind.Restart) session.Unpause();   // the new PC is not restarting
+        var startsNow = session.StartWaiting(Now);                     // "sesi tunggu": the time starts on the new PC
+        if (startsNow) live.StopWaking(from.Id);
         foreach (var o in await db.PendingOrders.Where(o => o.PcId == from.Id && o.Status == OrderStatus.Pending).ToListAsync())
             o.MoveToPc(to.Id);
 
@@ -324,6 +446,11 @@ public sealed class PcControlService(
     private static (Operator Who, Shift Shift) Who(OperatorSession op) =>
         op is { Operator: { } o, Shift: { } s } ? (o, s) : throw new InvalidOperationException("Login dan buka shift dulu.");
 
+    private static void NotWaiting(PcSession s)
+    {
+        if (s.IsWaiting) throw new InvalidOperationException("Sesi belum mulai (PC belum menyala). Pakai Nyalakan lagi, Pindah ke PC lain, atau Batalkan & kembalikan uang.");
+    }
+
     private static async Task<PcSession> RunningAsync(WarnetDbContext db, Pc pc) =>
         await db.Sessions.SingleOrDefaultAsync(s => s.PcId == pc.Id && s.State != SessionState.Ended)
         ?? throw new InvalidOperationException($"PC {pc.Number:00} tidak sedang dipakai.");
@@ -352,6 +479,7 @@ public sealed class PcControlService(
                 if (mustBeRunning) throw new InvalidOperationException($"PC {pc.Number:00} tidak sedang dipakai.");
                 return (number, "");
             }
+            NotWaiting(session);
             var left = Fmt.Clock(session.SecondsLeft(await SaleService.BatchesOfAsync(db, session, pc.PcClassId), Now));
             kept = session.TicketId is { } tid
                 ? $"Sisa {left} tetap di tiket {await db.GuestTickets.Where(t => t.Id == tid).Select(t => t.Code).SingleAsync()}."

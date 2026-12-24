@@ -45,6 +45,7 @@ public static class ServerSetup
         // Alur 6: kendali PC.
         services.AddSingleton<PcLive>();
         services.AddSingleton<PcControlService>();
+        services.AddSingleton<WakeOnLan>();
         services.AddSingleton<AgentService>();
         services.AddSingleton<AgentNotifier>();
         services.AddSignalR();
@@ -59,6 +60,10 @@ public static class ServerSetup
     {
         app.MapHub<AgentHub>("/hubs/agent");
         app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
+#if DEBUG
+        // DEV ONLY: FakeAgent cannot receive a real Wake-on-LAN packet, so a switched-off fake PC asks here.
+        app.MapGet("/api/dev/woken/{mac}", (string mac, PcLive live) => Results.Ok(live.TakeWoken(mac)));
+#endif
         return app;
     }
 

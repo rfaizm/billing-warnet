@@ -90,6 +90,7 @@ public sealed class AgentNotifier(
 
     private void OnPaid(Payment p)
     {
+        _ = Safe(() => control.OnPaidAsync(p));   // Alur 6d: "sesi tunggu" -> wake the PC
         if (!AgentService.PcQrisKinds.Contains(p.Kind) || p.PcId is not { } pcId) return;
         var message = p.Kind switch
         {

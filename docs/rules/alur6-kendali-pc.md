@@ -43,3 +43,27 @@ Dibangun bertahap: 6a server, 6b panel operator, 6c sisi PC (agent). Commit loka
 
 Tidak ada service/hardening/hook/policy di laptop Faiz (hanya di Sandbox). Jangan sentuh Tiket.txt, docs/PRD.md, docs/TRD.md.
 Data contoh hanya di build Debug. Git lokal saja.
+
+## Alur 6d — Nyalakan PC + sesi tunggu (disetujui Faiz 24 Des 2026: "Ya, dua-duanya")
+
+11. **FR-R12 Nyalakan PC (Wake-on-LAN)**: panel PC Offline tanpa pelanggan punya tombol "NYALAKAN PC". Server mengirim
+    magic packet WoL standar (UDP broadcast) ke MAC PC itu. Agent melaporkan MAC adaptor kabel saat tersambung; disimpan
+    per PC di DB. MAC belum diketahui: bilang jelas PC harus tersambung sekali dulu. Label kartu "Menyala…" selama menunggu.
+    PC tersambung → Kosong. Tidak ada jawaban (3 menit) → pesan merah "PC tidak merespons. Cek listrik, kabel LAN,
+    atau Wake-on-LAN di BIOS".
+12. **FR-R13 Sesi tunggu**: sesi tamu boleh dijual di PC Offline yang tanpa pelanggan, tanpa sesi tunggu, dan bukan
+    "Perlu dicek" — dari panel (MULAI SESI TAMU) dan dari Penjualan → Mulai Sesi Langsung (daftar: "mati · dinyalakan").
+    Setelah bayar: kirim WoL, kartu "Menunggu menyala", panel "Waktu belum jalan". Waktu TIDAK jalan. Saat agent tersambung,
+    sesi mulai otomatis dan waktu mulai saat itu. MAC tidak diketahui / WoL gagal: sesi tetap mulai saat tombol power
+    ditekan. Disimpan di DB (tahan restart aplikasi Operator). Satu sesi tunggu per PC. Masa berlaku paket tetap dihitung
+    saat bayar.
+13. **FR-R14 PC tidak menyala**: setelah 3 menit menunggu: peringatan merah di kartu dan panel. Aksi: "Nyalakan lagi";
+    "Pindah ke PC lain" (PC kosong kelas sama, waktu mulai di sana; alasan PC rusak → PC lama Perlu dicek);
+    "Batalkan & kembalikan uang" dengan konfirmasi. Dua aksi terakhir juga ada sebelum 3 menit. Batal = pembatalan dengan
+    alasan "PC tidak menyala", TANPA PIN owner (pengecualian aturan Alur 5, hanya selama sesi belum pernah mulai); QRIS
+    dikembalikan tunai seperti Alur 5. Kalau PC sudah tersambung sebelum konfirmasi: tolak "PC sudah menyala, sesi sudah
+    mulai". Diatur di server: sesi tidak pernah bisa mulai DAN dikembalikan uangnya.
+14. Tutup shift: sesi tunggu sudah dibayar → masuk pemasukan shift itu seperti biasa. Batal setelah shift penjualnya
+    ditutup mengikuti aturan shift tertutup (ditolak).
+15. Semua langkah dicatat di RIWAYAT PC INI.
+16. FakeAgent: simulasi WoL (PC kembali ~15 dtk setelah sinyal) + pilihan PC yang tidak pernah menjawab (uji 3 menit).

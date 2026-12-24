@@ -204,6 +204,7 @@ public static class VoidReasons
     public const string CustomerCancelled = "Pelanggan batal";
     public const string Other = "Lainnya";
     public static readonly string[] All = [WrongPackage, WrongClass, CustomerCancelled, Other];
+    public const string PcDidNotStart = "PC tidak menyala";   // Alur 6d: waiting session cancelled (no owner PIN)
 
     // null = OK. "Lainnya" needs a note of at least 3 letters.
     public static string? Error(string? reason, string? note)

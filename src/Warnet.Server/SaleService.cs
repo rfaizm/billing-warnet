@@ -299,8 +299,7 @@ public sealed class SaleService(
             if (pc.PcClassId != req.PcClassId) throw new InvalidOperationException("Kelas paket tidak sama dengan kelas PC.");
             if (await db.Sessions.AnyAsync(s => s.PcId == pc.Id && s.State != SessionState.Ended))
                 throw new InvalidOperationException($"PC {pc.Number:00} sedang dipakai.");
-            if (heartbeats is not null && !heartbeats.IsOnline(pc.Id))
-                throw new InvalidOperationException($"PC {pc.Number:00} offline.");
+            // Offline is allowed (Alur 6d "sesi tunggu"): the time starts when the PC connects.
             if (pc.NeedsCheck) throw new InvalidOperationException($"PC {pc.Number:00} sedang dicek. Tandai OK dulu.");
         }
         var pcId = req.PcId;
@@ -398,6 +397,7 @@ public sealed class SaleService(
                 if (await db.Sessions.AnyAsync(s => s.PcId == pc.Id && s.State != SessionState.Ended))
                     throw new InvalidOperationException($"PC {pc.Number:00} sedang dipakai.");
                 var session = PcSession.StartByOperator(pc.Id, now);
+                if (heartbeats is not null && !heartbeats.IsOnline(pc.Id)) session.Pause(PauseKind.WaitingPower); // "sesi tunggu"
                 db.Sessions.Add(session);
                 await db.SaveChangesAsync();
 

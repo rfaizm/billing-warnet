@@ -522,6 +522,9 @@ namespace Warnet.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("MacAddress")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("NeedsCheck")
                         .HasColumnType("INTEGER");
 

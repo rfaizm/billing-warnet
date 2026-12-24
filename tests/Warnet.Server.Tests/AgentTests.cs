@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Warnet.Contracts;
 using Warnet.Core;
 
@@ -31,7 +31,7 @@ public class AgentTests
     }
 
     [Fact]
-    public async Task Offline_pc_shows_offline_and_cannot_start_session()
+    public async Task Offline_pc_shows_offline_and_a_session_sold_there_waits()   // Alur 6d: was "cannot start"
     {
         using var t = new TestDb();
         var monitor = new HeartbeatMonitor(t.Time); // nobody online
@@ -40,8 +40,9 @@ public class AgentTests
         var op = await t.BudiOnShiftAsync();
 
         Assert.Equal(PcStatus.Offline, (await dashboard.GetCardsAsync()).Single(c => c.Number == 7).Status);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            sales.PayCashAsync(op, new SaleRequest(SaleKind.StartSession, Regular, 1, PcId: 7), 8_000));
+        await sales.PayCashAsync(op, new SaleRequest(SaleKind.StartSession, Regular, 1, PcId: 7), 8_000);
+        using var db = t.Db();
+        Assert.True(db.Sessions.Single(s => s.PcId == 7).IsWaiting);   // the time starts when PC 07 connects
     }
 
     [Fact]

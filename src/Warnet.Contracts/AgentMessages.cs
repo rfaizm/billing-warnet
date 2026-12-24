@@ -44,7 +44,8 @@ public interface IAgentClient
 public enum AgentCommand { Restart, Shutdown }
 
 // DEV ONLY: PC number + a dev token. Real pairing with a 6-digit code comes in Alur 11.
-public sealed record AgentHello(int PcNumber, string DevToken);
+// Mac = wired adapter of the PC (Alur 6d "Nyalakan PC"); null when unknown.
+public sealed record AgentHello(int PcNumber, string DevToken, string? Mac = null);
 public sealed record HelloResult(bool Ok, string? Error, PcStateDto? State, List<string>? Blocklist = null);
 
 // Paused = "PC DIKUNCI OPERATOR" (clock stopped). Checking = "PC SEDANG DICEK" (login refused).
