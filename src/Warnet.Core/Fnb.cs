@@ -4,6 +4,9 @@
 
 public enum FnbCategory { Makanan, Minuman, Snack }
 
+// Bought per carton (Faiz's prototype "Per kardus"): price of 1 carton, pieces in it (min 2), extra cost per piece (egg, gas, cup).
+public sealed record Carton(long Price, int Size, long Extra = 0);
+
 // One thing for sale, e.g. "Indomie Goreng Telur". Never deleted (only made inactive).
 public sealed class Product
 {
@@ -19,6 +22,9 @@ public sealed class Product
     public bool Active { get; private set; } = true;
     public string? PhotoFile { get; private set; }      // "<32 hex>.jpg" in the photo folder; null = placeholder
     public bool PhotoChosen { get; private set; }       // the owner picked or removed a photo: never auto-imported again (Debug dev photos)
+    public long? CartonPrice { get; private set; }      // "Per kardus" (owner only, like the cost); null = bought "Per buah"
+    public int? CartonSize { get; private set; }        // pieces per carton: the operator may see it (Stok masuk per kardus)
+    public long ExtraCost { get; private set; }         // extra cost per piece (owner only)
     public int Stock { get; private set; }               // pieces in the shop (kept equal to the sum of its StockMovements)
     public DateTime CreatedAtUtc { get; private set; }
 
@@ -45,6 +51,16 @@ public sealed class Product
     {
         if (cost < 0) throw new InvalidOperationException("Harga modal tidak boleh minus.");
         CostPrice = cost;
+    }
+
+    // null = "Per buah" (clears the carton values). Otherwise the cost is calculated from the carton.
+    public void SetCarton(Carton? c)
+    {
+        if (c is not null && FnbRules.CartonError(c) is { } error) throw new InvalidOperationException(error);
+        CartonPrice = c?.Price;
+        CartonSize = c?.Size;
+        ExtraCost = c?.Extra ?? 0;
+        if (c is not null) CostPrice = FnbRules.CartonCost(c);
     }
 
     public void SetActive(bool active) => Active = active;
@@ -261,10 +277,14 @@ public static class FnbRules
 
     // Photo file -> product, from the file name ("Mie goreng.png" -> "Indomie Goreng Telur"). Best score first; each product once.
     // Score: same words (1 each) + a file word inside a product word ("mie" in "indomie", 0.5). No shared word = no match.
-    // Cost per piece from a pack ("1 kardus Rp 115.000 isi 40" -> Rp 2.875), rounded UP so the profit is never shown too high.
-    // null = not filled in yet.
-    public static long? UnitCost(long packPrice, int pieces) =>
-        packPrice > 0 && pieces > 0 ? (packPrice + pieces - 1) / pieces : null;
+    // "Per kardus": cost per piece = carton price / pieces, rounded UP (profit never shown too high), + extra cost per piece.
+    public static long CartonCost(Carton c) => (c.Price + c.Size - 1) / c.Size + c.Extra;
+
+    public static string? CartonError(Carton c) =>
+        c.Price <= 0 ? "Isi harga 1 kardus."
+        : c.Size < 2 ? "Isi kardus minimal 2 buah."
+        : c.Extra < 0 ? "Biaya tambahan tidak boleh minus."
+        : null;
 
     public static Dictionary<string, int?> MatchPhotos(IEnumerable<string> fileNames, IEnumerable<(int Id, string Name)> products)
     {

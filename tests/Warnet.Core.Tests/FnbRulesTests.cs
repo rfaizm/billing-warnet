@@ -31,10 +31,18 @@ public class FnbRulesTests
     }
 
     [Theory]
-    [InlineData(115_000, 40, 2_875L)]   // exact
-    [InlineData(100_000, 3, 33_334L)]   // rounded up
-    [InlineData(0, 40, null)]
-    [InlineData(115_000, 0, null)]
-    public void Cost_per_piece_from_a_pack(long packPrice, int pieces, long? expected) =>
-        Assert.Equal(expected, FnbRules.UnitCost(packPrice, pieces));
+    [InlineData(118_000, 40, 4_000, 6_950L)]   // 2.950 + 4.000
+    [InlineData(100_000, 30, 0, 3_334L)]       // 3.333,33 rounded UP
+    [InlineData(115_000, 40, 0, 2_875L)]       // exact
+    public void Carton_cost_per_piece(long price, int size, long extra, long expected) =>
+        Assert.Equal(expected, FnbRules.CartonCost(new Carton(price, size, extra)));
+
+    [Fact]
+    public void Carton_errors()
+    {
+        Assert.Equal("Isi harga 1 kardus.", FnbRules.CartonError(new Carton(0, 40)));
+        Assert.Equal("Isi kardus minimal 2 buah.", FnbRules.CartonError(new Carton(118_000, 1)));
+        Assert.NotNull(FnbRules.CartonError(new Carton(118_000, 40, -1)));
+        Assert.Null(FnbRules.CartonError(new Carton(118_000, 2)));
+    }
 }

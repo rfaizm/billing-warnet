@@ -88,7 +88,7 @@
                     <td><b>@p.Name</b>@if (!p.Active) { <span class="tag-red">nonaktif</span> }</td>
                     <td>@p.Category</td>
                     <td class="num">@Fmt.Rp(p.Price)</td>
-                    <td class="num">@Fmt.Rp(p.Cost)</td>
+                    <td class="num">@Fmt.Rp(p.Cost)@if (p.Carton is { } pc) { <div class="carton-note">📦 isi @pc.Size</div> }</td>
                     <td class="num @(p.Profit <= 0 ? "neg" : "")">@Fmt.Rp(p.Profit)</td>
                     <td class="num">@p.LowLimit</td>
                     <td class="num">@p.Stock</td>
@@ -116,8 +116,21 @@
             <div class="row" style="align-items:center;gap:12px"><ProductPhoto File="@si.Row.PhotoFile" Category="si.Row.Category" Alt="@si.Row.Name" Size="48" />
                 <div class="title" style="font-size:1.3rem;margin:0">STOK MASUK · @si.Row.Name</div></div>
             <div class="muted">Stok sekarang: <b>@si.Row.Stock</b></div>
-            <div class="muted small-note">Jumlah masuk</div>
+            @if (si.Row.CartonSize is { } size)
+            {
+                <div class="muted small-note">Hitung per:</div>
+                <div class="chips">
+                    <button class="chip @(si.PerCarton ? "on" : "")" @onclick="() => si.PerCarton = true">Kardus (isi @size)</button>
+                    <button class="chip @(si.PerCarton ? "" : "on")" @onclick="() => si.PerCarton = false">Buah</button>
+                </div>
+            }
+            <div class="muted small-note">@(si.PerCarton ? "Berapa kardus yang masuk?" : "Jumlah masuk (buah)")</div>
             <MudNumericField T="int" @bind-Value="si.Qty" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
+            @if (si.Pieces > 0)
+            {
+                @if (si.PerCarton) { <div>@si.Qty kardus x @si.Row.CartonSize = <b>@si.Pieces buah</b></div> }
+                <div class="preview">@si.Row.Stock → @(si.Row.Stock + si.Pieces) (+@si.Pieces)</div>
+            }
             @if (si.Error is not null) { <div class="error">@si.Error</div> }
             <div class="row" style="justify-content:flex-end">
                 <MudButton Variant="Variant.Outlined" OnClick="() => _in = null">Batal</MudButton>
@@ -176,40 +189,52 @@
                     <button class="chip @(e.Category == cat ? "on" : "")" @onclick="() => e.Category = cat">@cat</button>
                 }
             </div>
-            <div class="row">
-                <div style="flex:1"><div class="muted small-note">Harga jual</div>
-                    <MudNumericField T="long" @bind-Value="e.Price" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" /></div>
-                <div style="flex:1"><div class="muted small-note">Harga modal</div>
-                    <MudNumericField T="long" @bind-Value="e.Cost" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" /></div>
+            <div class="muted small-note">Harga jual (per buah)</div>
+            <MudNumericField T="long" @bind-Value="e.Price" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" Style="max-width:220px" />
+            <div class="muted small-note">Harga modal: kamu beli barang ini...</div>
+            <div class="chips">
+                <button class="chip @(e.PerCarton ? "" : "on")" @onclick="e.ToPerPiece">Per buah</button>
+                <button class="chip @(e.PerCarton ? "on" : "")" @onclick="() => e.PerCarton = true">Per kardus</button>
             </div>
-            @* Bought per pack (e.g. 1 kardus Indomie = 40 bungkus): cost per piece = pack price / pieces, rounded up. *@
-            @if (!e.PackOpen)
+            @if (!e.PerCarton)
             {
-                <button class="link-btn" @onclick="() => e.PackOpen = true">Beli per paket / kardus? Hitung harga modal per buah</button>
+                <div class="muted small-note">Harga modal per buah</div>
+                <MudNumericField T="long" @bind-Value="e.Cost" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" Style="max-width:220px" />
+                @if (FnbRules.CostWarning(e.Price, e.Cost) is { } warn && e.Price > 0)
+                {
+                    <div class="note-orange">@warn</div>
+                }
             }
             else
             {
                 <div class="pack-calc">
                     <div class="row">
-                        <div style="flex:1"><div class="muted small-note">Harga 1 paket</div>
-                            <MudNumericField T="long" @bind-Value="e.PackPrice" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" /></div>
-                        <div style="flex:1"><div class="muted small-note">Isi 1 paket (buah)</div>
-                            <MudNumericField T="int" @bind-Value="e.PackQty" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" /></div>
+                        <div style="flex:1"><div class="muted small-note">Harga 1 kardus</div>
+                            <MudNumericField T="long" @bind-Value="e.CartonPrice" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" /></div>
+                        <div style="flex:1"><div class="muted small-note">Isi 1 kardus (buah)</div>
+                            <MudNumericField T="int" @bind-Value="e.CartonSize" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" /></div>
                     </div>
-                    @if (FnbRules.UnitCost(e.PackPrice, e.PackQty) is { } unit)
+                    <div class="muted small-note">Biaya tambahan per buah (telur, gas, gelas... boleh kosong)</div>
+                    <MudNumericField T="long" @bind-Value="e.Extra" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" Style="max-width:220px" />
+                    @if (e.CartonNow is { } ct && FnbRules.CartonError(ct) is null)
                     {
-                        <div class="row" style="align-items:center;justify-content:space-between">
-                            <span>@Fmt.Rp(e.PackPrice) ÷ @e.PackQty = <b>@Fmt.Rp(unit) per buah</b></span>
-                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="() => { e.Cost = unit; e.PackOpen = false; }">Pakai</MudButton>
-                        </div>
-                        <div class="muted small-note">Kalau ada biaya lain per buah (telur, gas, gelas), tambahkan sendiri di Harga modal.</div>
+                        var unit = FnbRules.CartonCost(ct);
+                        <div class="muted">@Fmt.Rp(ct.Price) / @ct.Size = @Fmt.Rp(unit - ct.Extra)@(ct.Extra > 0 ? $" + {Fmt.Rp(ct.Extra)}" : "")</div>
+                        <div>Harga modal per buah: <b>@Fmt.Rp(unit)</b></div>
+                        @if (e.Price > unit)
+                        {
+                            <div class="profit-ok">Untung @Fmt.Rp(e.Price - unit) per buah</div>
+                        }
+                        else if (e.Price > 0)
+                        {
+                            <div class="profit-bad">Tidak untung: harga modal @Fmt.Rp(unit) sama atau lebih dari harga jual @Fmt.Rp(e.Price).</div>
+                        }
                     }
-                    <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => e.PackOpen = false">Tutup kalkulator</MudButton>
+                    else if (e.CartonNow is { } bad && (bad.Price > 0 || bad.Size > 0))
+                    {
+                        <div class="muted small-note">@FnbRules.CartonError(bad)</div>
+                    }
                 </div>
-            }
-            @if (FnbRules.CostWarning(e.Price, e.Cost) is { } warn && e.Price > 0)
-            {
-                <div class="note-orange">@warn</div>
             }
             <div class="muted small-note">Batas stok menipis</div>
             <MudNumericField T="int" @bind-Value="e.Limit" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" Style="max-width:160px" />
@@ -263,7 +288,14 @@
 @code {
     private enum Tab { Stock, History, Products }
 
-    private sealed class StockIn(StockRow row) { public StockRow Row { get; } = row; public int Qty; public string? Error; }
+    private sealed class StockIn(StockRow row)
+    {
+        public StockRow Row { get; } = row;
+        public int Qty;
+        public bool PerCarton = row.CartonSize is not null;   // default "Kardus" when the product has one
+        public string? Error;
+        public long Pieces => PerCarton ? (long)Qty * (Row.CartonSize ?? 0) : Qty;
+    }
     private sealed class Adjust(StockRow row) { public StockRow Row { get; } = row; public int? Real; public string? Reason, Note, Error; }
     private sealed class Edit
     {
@@ -271,8 +303,16 @@
         {
             Id = p?.Id; Name = p?.Name ?? ""; Category = p?.Category ?? FnbCategory.Makanan;
             Price = p?.Price ?? 0; Cost = p?.Cost ?? 0; Limit = p?.LowLimit ?? Product.DefaultLowLimit; CurrentPhoto = p?.PhotoFile;
+            if (p?.Carton is { } c) { PerCarton = true; CartonPrice = c.Price; CartonSize = c.Size; Extra = c.Extra; }
         }
-        public int? Id; public string Name; public FnbCategory Category; public long Price, Cost, PackPrice; public int Limit, PackQty; public bool PackOpen;
+        public int? Id; public string Name; public FnbCategory Category; public long Price, Cost, CartonPrice, Extra; public int Limit, CartonSize; public bool PerCarton;
+        public Carton? CartonNow => PerCarton ? new Carton(CartonPrice, CartonSize, Extra) : null;
+        // Back to "Per buah": keep the calculated cost (the carton values are cleared when saved).
+        public void ToPerPiece()
+        {
+            if (CartonNow is { } c && FnbRules.CartonError(c) is null) Cost = FnbRules.CartonCost(c);
+            PerCarton = false;
+        }
         public byte[]? Photo; public string? PhotoName, Error, CurrentPhoto, PreviewUrl; public bool Busy, RemovePhoto;
     }
 
@@ -328,12 +368,13 @@
         var si = _in!;
         try
         {
-            var row = await StockSvc.StockInAsync(Session, si.Row.ProductId, si.Qty);
-            Snackbar.Add($"{row.Name}: stok masuk +{si.Qty}. Stok sekarang {row.Stock}.", Severity.Success);
+            var row = await StockSvc.StockInAsync(Session, si.Row.ProductId, si.Qty, si.PerCarton);
+            Snackbar.Add($"{row.Name}: stok masuk +{si.Pieces}{(si.PerCarton ? $" ({si.Qty} kardus)" : "")}. Stok sekarang {row.Stock}.", Severity.Success);
             _in = null;
             await LoadAsync();
         }
         catch (InvalidOperationException ex) { si.Error = ex.Message; }
+        catch (OverflowException) { si.Error = "Jumlah terlalu besar."; }
     }
 
     private async Task AdjustAsync()
@@ -375,7 +416,7 @@
         e.Busy = true;
         try
         {
-            var warn = await StockSvc.SaveProductAsync(Session, e.Id, e.Name, e.Category, e.Price, e.Cost, e.Limit, e.Photo, e.RemovePhoto);
+            var warn = await StockSvc.SaveProductAsync(Session, e.Id, e.Name, e.Category, e.Price, e.Cost, e.Limit, e.Photo, e.RemovePhoto, e.CartonNow);
             Snackbar.Add(warn is null ? "Produk disimpan." : $"Produk disimpan. Perhatian: {warn}", warn is null ? Severity.Success : Severity.Warning);
             _edit = null;
             await LoadAsync();

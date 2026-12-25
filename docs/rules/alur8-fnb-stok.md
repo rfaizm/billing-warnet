@@ -46,14 +46,19 @@
 ## Stok
 - Tab Jumlah stok: stok, ditahan, status Aman / Menipis / Habis, daftar barang yang perlu dibeli, tombol "+ Stok masuk" dan
   "Sesuaikan". Badge menu = jumlah produk aktif yang menipis / habis.
-- Stok masuk: hanya jumlah, untuk semua (juga mode owner). Harga modal hanya diubah di Produk & harga (keputusan Faiz).
+- Stok masuk: tanpa harga, untuk semua (juga mode owner). Harga modal hanya diubah di Produk & harga (keputusan Faiz). Produk "Per kardus":
+  pilihan "Hitung per: Kardus (isi N) | Buah" (awal: Kardus), "2 kardus x 40 = 80 buah", "20 -> 100 (+80)". Stok selalu disimpan dalam buah;
+  catatan riwayat "2 kardus x 40" (isi kardus yang diubah nanti tidak mengubah riwayat lama). Operator hanya menerima isi kardus, bukan harga.
   Kolom lama "modal" di riwayat stok tetap ada supaya database lama tetap terbaca.
 - Sesuaikan: isi jumlah NYATA, pratinjau "20 → 18 (−2)", alasan wajib (Rusak / Kedaluwarsa / Salah hitung / Dipakai sendiri /
   Lainnya + catatan min 3 huruf). Tanpa PIN owner; dicatat dengan nama operator. Angka sama ditolak; di bawah jumlah ditahan ditolak.
 - Tab Riwayat stok: hanya baca.
 - Tab Produk & harga: gerbang PIN owner. Tabel jual, modal, laba, batas; "+ Produk baru", "Ubah", "Nonaktifkan" (merah) /
   "Aktifkan" (hijau) dengan konfirmasi. Ditolak selama ditahan QRIS. Produk baru stok 0. Peringatan (tidak menolak) kalau modal ≥ jual.
-- Kalkulator paket di Ubah / Produk baru: harga 1 paket ÷ isi = modal per buah (dibulatkan ke atas); tombol Pakai mengisi Harga modal. Hanya bantuan di layar, tidak disimpan.
+- Harga modal "Per buah" | "Per kardus" di Ubah / Produk baru (keputusan Faiz, prototype). Per kardus: harga 1 kardus, isi (min 2), biaya tambahan
+  per buah (boleh kosong). Modal = bulat ke atas(harga kardus / isi) + tambahan, dihitung di SERVER. Hasil langsung + "Untung" hijau / "Tidak untung"
+  merah (peringatan, tidak menolak). Kembali ke Per buah: modal hasil hitung tetap, nilai kardus dihapus saat Simpan. Tabel: "📦 isi 40".
+  Harga kardus dan biaya tambahan hanya untuk owner (seperti modal). Database lama: semua produk "Per buah".
   Cek owner juga di service.
 - Cari di ketiga tab; Riwayat juga by nomor pesanan, alasan, operator.
 

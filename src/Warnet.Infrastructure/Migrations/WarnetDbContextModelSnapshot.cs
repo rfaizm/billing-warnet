@@ -1070,6 +1070,12 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<bool>("Active")
                         .HasColumnType("INTEGER");
 
+                    b.Property<long?>("CartonPrice")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("CartonSize")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("Category")
                         .HasColumnType("INTEGER");
 
@@ -1078,6 +1084,9 @@ namespace Warnet.Infrastructure.Migrations
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("TEXT");
+
+                    b.Property<long>("ExtraCost")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("LowStockLimit")
                         .HasColumnType("INTEGER");

@@ -4,7 +4,8 @@ using Warnet.Infrastructure;
 
 namespace Warnet.Server;
 
-public sealed record StockRow(int ProductId, string Name, FnbCategory Category, int Stock, int Held, int LowLimit, bool Active, string? PhotoFile)
+// Operator view: no prices. CartonSize only (Stok masuk "per kardus").
+public sealed record StockRow(int ProductId, string Name, FnbCategory Category, int Stock, int Held, int LowLimit, bool Active, string? PhotoFile, int? CartonSize = null)
 {
     public int Available => Stock - Held;
     public string Status => FnbRules.StockStatus(Available, LowLimit);
@@ -15,7 +16,8 @@ public sealed record StockHistoryRow(DateTime AtUtc, string Product, int Qty, st
     string? PhotoFile = null, FnbCategory Category = FnbCategory.Makanan);
 
 // Owner view of a product: with the cost price and profit.
-public sealed record ProductRow(int Id, string Name, FnbCategory Category, long Price, long Cost, int LowLimit, bool Active, int Stock, string? PhotoFile)
+public sealed record ProductRow(int Id, string Name, FnbCategory Category, long Price, long Cost, int LowLimit, bool Active, int Stock, string? PhotoFile,
+    Carton? Carton = null)
 {
     public long Profit => Price - Cost;
 }
@@ -34,23 +36,32 @@ public sealed class StockService(IDbContextFactory<WarnetDbContext> dbFactory, T
         var s = (search ?? "").Trim();
         return (await db.Products.OrderBy(p => p.Category).ThenBy(p => p.Name).ToListAsync())
             .Where(p => s.Length == 0 || p.Name.Contains(s, StringComparison.OrdinalIgnoreCase))
-            .Select(p => new StockRow(p.Id, p.Name, p.Category, p.Stock, held.GetValueOrDefault(p.Id), p.LowStockLimit, p.Active, p.PhotoFile))
+            .Select(p => new StockRow(p.Id, p.Name, p.Category, p.Stock, held.GetValueOrDefault(p.Id), p.LowStockLimit, p.Active, p.PhotoFile, p.CartonSize))
             .ToList();
     }
 
     // Menu badge: active products that are low or empty.
     public async Task<int> LowCountAsync() => (await ListAsync()).Count(r => r.NeedsBuying);
 
-    // "+ Stok masuk": quantity only, for everyone. The cost price is changed only in Produk & harga (Faiz's choice).
-    public async Task<StockRow> StockInAsync(OperatorSession op, int productId, int qty)
+    // "+ Stok masuk": no prices, for everyone (the cost is changed only in Produk & harga). count = pieces, or cartons when
+    // perCarton (pieces = cartons x the product's pieces per carton NOW; the history note keeps "2 kardus x 40").
+    public async Task<StockRow> StockInAsync(OperatorSession op, int productId, int count, bool perCarton = false)
     {
         var who = op.Operator ?? throw new InvalidOperationException("Login dulu.");
-        if (qty <= 0) throw new InvalidOperationException("Jumlah stok masuk harus lebih dari 0.");
+        if (count <= 0) throw new InvalidOperationException("Jumlah stok masuk harus lebih dari 0.");
         using var _ = await writeLock.EnterAsync();
         await using var db = await dbFactory.CreateDbContextAsync();
         var p = await db.Products.SingleAsync(x => x.Id == productId);
-        db.StockMovements.Add(new StockMovement(p, qty, StockMoveType.StockIn, Now, who.Id));
-        db.AuditLogs.Add(new AuditLog(Now, who.Id, AuditActions.StockChanged, $"{p.Name}: stok masuk +{qty}"));
+        var qty = count;
+        string? note = null;
+        if (perCarton)
+        {
+            var size = p.CartonSize ?? throw new InvalidOperationException("Produk ini tidak dibeli per kardus.");
+            qty = checked(count * size);
+            note = $"{count} kardus x {size}";
+        }
+        db.StockMovements.Add(new StockMovement(p, qty, StockMoveType.StockIn, Now, who.Id, note: note));
+        db.AuditLogs.Add(new AuditLog(Now, who.Id, AuditActions.StockChanged, $"{p.Name}: stok masuk +{qty}{(note is null ? "" : $" ({note})")}"));
         await db.SaveChangesAsync();
         return await RowAsync(db, p);
     }
@@ -98,15 +109,22 @@ public sealed class StockService(IDbContextFactory<WarnetDbContext> dbFactory, T
         var s = (search ?? "").Trim();
         return (await db.Products.OrderBy(p => p.Category).ThenBy(p => p.Name).ToListAsync())
             .Where(p => s.Length == 0 || p.Name.Contains(s, StringComparison.OrdinalIgnoreCase))
-            .Select(p => new ProductRow(p.Id, p.Name, p.Category, p.Price, p.CostPrice, p.LowStockLimit, p.Active, p.Stock, p.PhotoFile)).ToList();
+            .Select(p => new ProductRow(p.Id, p.Name, p.Category, p.Price, p.CostPrice, p.LowStockLimit, p.Active, p.Stock, p.PhotoFile,
+                p.CartonPrice is { } cp && p.CartonSize is { } cs ? new Carton(cp, cs, p.ExtraCost) : null)).ToList();
     }
 
     // New (id null, stock 0) or change. photo = new photo bytes (null = keep). Returns a warning (cost >= price) or null.
+    // carton = "Per kardus": the server calculates the cost from it (the given cost is ignored); null = "Per buah" (carton cleared).
     public async Task<string?> SaveProductAsync(OperatorSession op, int? id, string name, FnbCategory category, long price, long cost, int lowLimit,
-        byte[]? photo = null, bool removePhoto = false)
+        byte[]? photo = null, bool removePhoto = false, Carton? carton = null)
     {
         Owner();
         var who = op.Operator ?? throw new InvalidOperationException("Login dulu.");
+        if (carton is not null)
+        {
+            if (FnbRules.CartonError(carton) is { } cartonError) throw new InvalidOperationException(cartonError);
+            cost = FnbRules.CartonCost(carton);
+        }
         if (FnbRules.ProductError(name, price, cost, lowLimit) is { } error) throw new InvalidOperationException(error);
         var file = photo is null ? null : photos.Save(photo);   // checks type / size, resizes
         using var _ = await writeLock.EnterAsync();
@@ -120,9 +138,10 @@ public sealed class StockService(IDbContextFactory<WarnetDbContext> dbFactory, T
             p.Set(name, category, price, cost, lowLimit);
         }
         else db.Products.Add(p = new Product(name, category, price, cost, lowLimit, Now));
+        p.SetCarton(carton);
         if (file is not null) p.SetPhoto(file);
         else if (removePhoto) p.SetPhoto(null);
-        db.AuditLogs.Add(new AuditLog(Now, who.Id, AuditActions.ProductChanged, $"{(id is null ? "produk baru" : "ubah produk")}: {p.Name}, jual {price}, modal {cost}"));
+        db.AuditLogs.Add(new AuditLog(Now, who.Id, AuditActions.ProductChanged, $"{(id is null ? "produk baru" : "ubah produk")}: {p.Name}, jual {price}, modal {cost}{(carton is null ? "" : $" (kardus {carton.Price}/{carton.Size} + {carton.Extra})")}"));
         await db.SaveChangesAsync();
         return FnbRules.CostWarning(price, cost);
     }
