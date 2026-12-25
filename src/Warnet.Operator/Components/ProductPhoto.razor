@@ -1,14 +1,17 @@
 @inject PhotoStore Photos
 
-@* Product photo (Alur 8): cover crop, centred, rounded, fixed size. No photo / missing file -> the category icon (never a broken image).
+@* Product photo (Alur 8): cover crop, centred, rounded, fixed size. No photo / file cannot load -> the category icon (never a broken image).
+   Loaded as a cached file from this app's web server (small copy for tables / cart), not inside the page: pages stay small and fast.
    A new photo has a new file name, so every screen shows it right away. *@
-@if (Photos.DataUrl(File) is { } src)
+@if (Photos.Url(File, thumb: !Fill && Size <= 64) is { } src)
 {
-    <img class="pp @(Fill ? "pp-fill" : "")" src="@src" alt="@Alt" title="@Alt" style="@SizeStyle" />
+    <img class="pp @(Fill ? "pp-fill" : "")" src="@src" alt="@Alt" title="@Alt" style="@SizeStyle" loading="lazy" decoding="async"
+         onerror="this.style.display='none';this.nextElementSibling.style.display='inline-flex'" />
+    <span class="pp pp-icon @(Fill ? "pp-fill" : "")" role="img" aria-label="@Alt" title="@Alt" style="@IconStyle;display:none">@Emoji</span>
 }
 else
 {
-    <span class="pp pp-icon @(Fill ? "pp-fill" : "")" role="img" aria-label="@Alt" title="@Alt" style="@SizeStyle;font-size:@((Fill ? 40 : Size * 0.55).ToString("0"))px">@Emoji</span>
+    <span class="pp pp-icon @(Fill ? "pp-fill" : "")" role="img" aria-label="@Alt" title="@Alt" style="@IconStyle">@Emoji</span>
 }
 
 @code {
@@ -19,5 +22,6 @@ else
     [Parameter] public bool Fill { get; set; }   // fill the picture area of a card
 
     private string SizeStyle => Fill ? "" : $"width:{Size}px;height:{Size}px";
+    private string IconStyle => $"{SizeStyle};font-size:{(Fill ? 40 : Size * 0.55):0}px";
     private string Emoji => Category switch { FnbCategory.Makanan => "🍜", FnbCategory.Minuman => "🥤", _ => "🍟" };
 }

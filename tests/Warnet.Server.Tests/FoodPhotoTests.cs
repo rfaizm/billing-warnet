@@ -49,7 +49,8 @@ public class FoodPhotoTests
         Assert.Equal($"/photos/{second}", (await t.Agents.FoodMenuAsync(7)).Items.Single().PhotoUrl);
 
         File.Delete(t.Photos.PathOf(second)!);
-        Assert.Null(t.Photos.DataUrl(second));   // missing file -> icon, not a broken image
+        Assert.Null(t.Photos.Url(second));   // missing file -> icon, not a broken image
+        Assert.Null(t.Photos.ThumbPathOf(second));
 
         await t.Stock.SetPhotoAsync(op, teh, null);   // "Hapus foto"
         Assert.Null((await t.Food.MenuAsync()).Single().PhotoFile);

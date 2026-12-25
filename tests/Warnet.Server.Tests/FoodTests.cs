@@ -1,4 +1,4 @@
-﻿using ClosedXML.Excel;
+using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using SkiaSharp;
 using Warnet.Core;
@@ -265,7 +265,12 @@ public class FoodTests
         using var saved = SKBitmap.Decode(t.Photos.PathOf(name));
         Assert.Equal((480, 270), (saved.Width, saved.Height));
         Assert.Null(t.Photos.PathOf("..\\..\\warnet.db"));
-        Assert.StartsWith("data:image/jpeg;base64,", t.Photos.DataUrl(name));
+        Assert.Equal($"/photos/{name}", t.Photos.Url(name));
+        Assert.Equal($"/photos/t/{name}", t.Photos.Url(name, thumb: true));
+        using var thumb = SKBitmap.Decode(t.Photos.ThumbPathOf(name));
+        Assert.Equal((PhotoStore.ThumbSide, 72), (thumb.Width, thumb.Height));   // small copy made at upload, same shape
+        File.Delete(t.Photos.ThumbPathOf(name)!);
+        Assert.NotNull(t.Photos.ThumbPathOf(name));   // older photos without a small copy get one on first use
     }
 
     [Fact]

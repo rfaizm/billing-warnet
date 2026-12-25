@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +19,13 @@ public static class ServerSetup
         return null;
     }
 #endif
+
+    private static IResult Photo(string? path, HttpContext http)
+    {
+        if (path is null) return Results.NotFound();
+        http.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+        return Results.File(path, "image/jpeg");
+    }
 
     // Register the database and all server services.
     public static IServiceCollection AddWarnetServer(this IServiceCollection services, string dbPath, MidtransOptions midtrans)
@@ -80,8 +87,9 @@ public static class ServerSetup
         app.MapHub<AgentHub>("/hubs/agent");
         app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
         // Alur 8: product photos for the customer PCs (only our own random file names).
-        app.MapGet("/photos/{name}", (string name, PhotoStore photos) =>
-            photos.PathOf(name) is { } path ? Results.File(path, "image/jpeg") : Results.NotFound());
+        // A changed photo gets a new file name, so each file can be cached forever (no reload, no database read).
+        app.MapGet("/photos/{name}", (string name, PhotoStore photos, HttpContext http) => Photo(photos.PathOf(name), http));
+        app.MapGet("/photos/t/{name}", (string name, PhotoStore photos, HttpContext http) => Photo(photos.ThumbPathOf(name), http));
 #if DEBUG
         // DEV ONLY: FakeAgent cannot receive a real Wake-on-LAN packet, so a switched-off fake PC asks here.
         app.MapGet("/api/dev/woken/{mac}", (string mac, PcLive live) => Results.Ok(live.TakeWoken(mac)));

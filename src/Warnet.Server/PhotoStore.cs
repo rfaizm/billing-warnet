@@ -1,4 +1,3 @@
-﻿using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using SkiaSharp;
 
@@ -23,18 +22,59 @@ public sealed partial class PhotoStore(string folder)
         using var codec = SKCodec.Create(new SKMemoryStream(data)) ?? throw new InvalidOperationException("Foto rusak / tidak bisa dibaca.");
         using var decoded = SKBitmap.Decode(codec) ?? throw new InvalidOperationException("Foto rusak / tidak bisa dibaca.");
         using var original = Upright(decoded, codec.EncodedOrigin);   // phone photos: keep them upright (EXIF)
-        var scale = Math.Min(1.0, (double)MaxSide / Math.Max(original.Width, original.Height));
-        var info = new SKImageInfo(Math.Max(1, (int)(original.Width * scale)), Math.Max(1, (int)(original.Height * scale)));
-        using var small = original.Resize(info, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear))
+
+        Directory.CreateDirectory(Path.Combine(folder, "t"));
+        var name = Guid.NewGuid().ToString("N") + ".jpg";
+        File.WriteAllBytes(Path.Combine(folder, name), Jpeg(original, MaxSide));
+        File.WriteAllBytes(Path.Combine(folder, "t", name), Jpeg(original, ThumbSide));   // small copy, made once
+        return name;
+    }
+
+    public const int ThumbSide = 128;   // tables, cart, pop-ups (36-64 px on screen, sharp up to 2x zoom)
+
+    private static byte[] Jpeg(SKBitmap src, int maxSide)
+    {
+        var scale = Math.Min(1.0, (double)maxSide / Math.Max(src.Width, src.Height));
+        var info = new SKImageInfo(Math.Max(1, (int)(src.Width * scale)), Math.Max(1, (int)(src.Height * scale)));
+        using var small = src.Resize(info, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear))
             ?? throw new InvalidOperationException("Foto tidak bisa diperkecil.");
         using var image = SKImage.FromBitmap(small);
         using var jpeg = image.Encode(SKEncodedImageFormat.Jpeg, 82);
-
-        Directory.CreateDirectory(folder);
-        var name = Guid.NewGuid().ToString("N") + ".jpg";
-        File.WriteAllBytes(Path.Combine(folder, name), jpeg.ToArray());
-        return name;
+        return jpeg.ToArray();
     }
+
+    // The small copy; made once on first use for photos saved before the small copies existed. null = no such photo.
+    public string? ThumbPathOf(string? file)
+    {
+        if (PathOf(file) is not { } full) return null;
+        var thumb = Path.Combine(folder, "t", file!);
+        if (File.Exists(thumb)) return thumb;
+        lock (_thumbLock)
+        {
+            if (File.Exists(thumb)) return thumb;
+            try
+            {
+                using var bmp = SKBitmap.Decode(full);
+                if (bmp is null) return null;
+                Directory.CreateDirectory(Path.Combine(folder, "t"));
+                var tmp = thumb + ".tmp";
+                File.WriteAllBytes(tmp, Jpeg(bmp, ThumbSide));
+                File.Move(tmp, thumb, overwrite: true);
+                return thumb;
+            }
+            catch (IOException) { return null; }
+        }
+    }
+
+    private readonly object _thumbLock = new();
+
+    // Where the operator screens load photos from: this app's own web server (set at start), e.g. "http://127.0.0.1:5000".
+    // A changed photo has a new file name, so the browser cache can keep each file forever.
+    public string BaseUrl { get; set; } = "";
+
+    // URL of a photo (thumb = the small copy), or null -> the icon.
+    public string? Url(string? file, bool thumb = false) =>
+        PathOf(file) is null ? null : $"{BaseUrl}/photos/{(thumb ? "t/" : "")}{file}";
 
     // Full path of a stored photo, or null (also for any name that is not ours: no "..\" tricks).
     public string? PathOf(string? file)
@@ -43,16 +83,6 @@ public sealed partial class PhotoStore(string folder)
         var path = Path.Combine(folder, file);
         return File.Exists(path) ? path : null;
     }
-
-    // For the operator screens (Blazor): "data:image/jpeg;base64,...", or null -> the icon. A new photo = a new file name, so never stale.
-    public string? DataUrl(string? file)
-    {
-        if (PathOf(file) is not { } p) return null;
-        try { return _dataUrls.GetOrAdd(file!, _ => "data:image/jpeg;base64," + Convert.ToBase64String(File.ReadAllBytes(p))); }
-        catch (IOException) { return null; }   // missing / locked file -> icon, never a broken image
-    }
-
-    private readonly ConcurrentDictionary<string, string> _dataUrls = new();
 
     // Rotate by the EXIF orientation (90 / 180 / 270). Mirrored variants are treated as their rotation.
     private static SKBitmap Upright(SKBitmap b, SKEncodedOrigin origin)

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -133,7 +133,7 @@ public partial class FoodWindow : Window
             qtyPanel.Children.Add(plus);
             DockPanel.SetDock(qtyPanel, Dock.Right);
             row.Children.Add(qtyPanel);
-            var thumb = PhotoBox(m, 36, 36, 18);
+            var thumb = PhotoBox(m, 36, 36, 18, small: true);
             thumb.Margin = new Thickness(0, 0, 8, 0);
             DockPanel.SetDock(thumb, Dock.Left);
             row.Children.Add(thumb);
@@ -211,7 +211,7 @@ public partial class FoodWindow : Window
 
     // Product photo from the Operator's server: cover crop, centred, rounded. No photo / cannot load -> the icon.
     // A new photo has a new file name (URL), so the old one is never shown from the cache.
-    private Grid PhotoBox(FoodMenuItemDto m, double width, double height, double iconSize)
+    private Grid PhotoBox(FoodMenuItemDto m, double width, double height, double iconSize, bool small = false)
     {
         var box = new Grid
         {
@@ -225,9 +225,9 @@ public partial class FoodWindow : Window
         {
             var bmp = new BitmapImage();
             bmp.BeginInit();
-            bmp.UriSource = new Uri(_link.ServerUrl.TrimEnd('/') + m.PhotoUrl);
+            bmp.UriSource = new Uri(_link.ServerUrl.TrimEnd('/') + (small ? m.PhotoUrl.Replace("/photos/", "/photos/t/") : m.PhotoUrl));   // cart: the small copy
             bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.DecodePixelWidth = 480;
+            bmp.DecodePixelWidth = small ? 96 : 320;   // decode only what is shown (card 134 px, cart 36 px)
             bmp.EndInit();
             var img = new Image { Source = bmp, Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, ToolTip = m.Name };
             void Fail() { box.Children.Remove(img); icon.Visibility = Visibility.Visible; }

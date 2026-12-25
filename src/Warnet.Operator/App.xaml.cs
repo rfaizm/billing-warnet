@@ -64,6 +64,8 @@ public partial class App : Application
         _web.MapWarnetEndpoints();
         var sp = _web.Services;
         ServerSetup.InitializeDatabase(sp);
+        // Operator screens load product photos from this app's own server over the loopback address (never leaves the laptop).
+        sp.GetRequiredService<PhotoStore>().BaseUrl = LoopbackUrl(_urls);
         Resources.Add("services", sp);
 
         var events = sp.GetRequiredService<AppEvents>();
@@ -114,6 +116,15 @@ public partial class App : Application
             Visible = true
         };
         _tray.DoubleClick += (_, _) => ShowWindow();
+    }
+
+    // "http://0.0.0.0:5000;..." / "http://localhost:5000" -> "http://127.0.0.1:5000"
+    private static string LoopbackUrl(string urls)
+    {
+        var first = urls.Split(';', StringSplitOptions.RemoveEmptyEntries)[0].TrimEnd('/');
+        foreach (var host in new[] { "0.0.0.0", "localhost", "+", "*", "[::]" })
+            first = first.Replace("://" + host + ":", "://127.0.0.1:");
+        return first;
     }
 
     private void ShowWindow()
