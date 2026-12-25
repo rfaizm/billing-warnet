@@ -29,4 +29,12 @@ public class FnbRulesTests
         Assert.Equal(5, m["Teh manis.png"]);
         Assert.Null(m["foto liburan.jpg"]);
     }
+
+    [Theory]
+    [InlineData(115_000, 40, 2_875L)]   // exact
+    [InlineData(100_000, 3, 33_334L)]   // rounded up
+    [InlineData(0, 40, null)]
+    [InlineData(115_000, 0, null)]
+    public void Cost_per_piece_from_a_pack(long packPrice, int pieces, long? expected) =>
+        Assert.Equal(expected, FnbRules.UnitCost(packPrice, pieces));
 }

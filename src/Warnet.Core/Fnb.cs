@@ -261,6 +261,11 @@ public static class FnbRules
 
     // Photo file -> product, from the file name ("Mie goreng.png" -> "Indomie Goreng Telur"). Best score first; each product once.
     // Score: same words (1 each) + a file word inside a product word ("mie" in "indomie", 0.5). No shared word = no match.
+    // Cost per piece from a pack ("1 kardus Rp 115.000 isi 40" -> Rp 2.875), rounded UP so the profit is never shown too high.
+    // null = not filled in yet.
+    public static long? UnitCost(long packPrice, int pieces) =>
+        packPrice > 0 && pieces > 0 ? (packPrice + pieces - 1) / pieces : null;
+
     public static Dictionary<string, int?> MatchPhotos(IEnumerable<string> fileNames, IEnumerable<(int Id, string Name)> products)
     {
         static string[] Words(string s) => s.ToLowerInvariant().Split([' ', '-', '_', '.'], StringSplitOptions.RemoveEmptyEntries);

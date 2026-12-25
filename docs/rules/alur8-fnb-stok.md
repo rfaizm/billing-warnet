@@ -53,6 +53,7 @@
 - Tab Riwayat stok: hanya baca.
 - Tab Produk & harga: gerbang PIN owner. Tabel jual, modal, laba, batas; "+ Produk baru", "Ubah", "Nonaktifkan" (merah) /
   "Aktifkan" (hijau) dengan konfirmasi. Ditolak selama ditahan QRIS. Produk baru stok 0. Peringatan (tidak menolak) kalau modal ≥ jual.
+- Kalkulator paket di Ubah / Produk baru: harga 1 paket ÷ isi = modal per buah (dibulatkan ke atas); tombol Pakai mengisi Harga modal. Hanya bantuan di layar, tidak disimpan.
   Cek owner juga di service.
 - Cari di ketiga tab; Riwayat juga by nomor pesanan, alasan, operator.
 

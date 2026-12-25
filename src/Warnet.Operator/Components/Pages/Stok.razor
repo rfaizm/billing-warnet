@@ -182,6 +182,31 @@
                 <div style="flex:1"><div class="muted small-note">Harga modal</div>
                     <MudNumericField T="long" @bind-Value="e.Cost" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" /></div>
             </div>
+            @* Bought per pack (e.g. 1 kardus Indomie = 40 bungkus): cost per piece = pack price / pieces, rounded up. *@
+            @if (!e.PackOpen)
+            {
+                <button class="link-btn" @onclick="() => e.PackOpen = true">Beli per paket / kardus? Hitung harga modal per buah</button>
+            }
+            else
+            {
+                <div class="pack-calc">
+                    <div class="row">
+                        <div style="flex:1"><div class="muted small-note">Harga 1 paket</div>
+                            <MudNumericField T="long" @bind-Value="e.PackPrice" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentText="Rp" Min="0" HideSpinButtons="true" Immediate="true" Format="N0" Culture="Fmt.Id" Margin="Margin.Dense" /></div>
+                        <div style="flex:1"><div class="muted small-note">Isi 1 paket (buah)</div>
+                            <MudNumericField T="int" @bind-Value="e.PackQty" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" /></div>
+                    </div>
+                    @if (FnbRules.UnitCost(e.PackPrice, e.PackQty) is { } unit)
+                    {
+                        <div class="row" style="align-items:center;justify-content:space-between">
+                            <span>@Fmt.Rp(e.PackPrice) ÷ @e.PackQty = <b>@Fmt.Rp(unit) per buah</b></span>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="() => { e.Cost = unit; e.PackOpen = false; }">Pakai</MudButton>
+                        </div>
+                        <div class="muted small-note">Kalau ada biaya lain per buah (telur, gas, gelas), tambahkan sendiri di Harga modal.</div>
+                    }
+                    <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => e.PackOpen = false">Tutup kalkulator</MudButton>
+                </div>
+            }
             @if (FnbRules.CostWarning(e.Price, e.Cost) is { } warn && e.Price > 0)
             {
                 <div class="note-orange">@warn</div>
@@ -247,7 +272,7 @@
             Id = p?.Id; Name = p?.Name ?? ""; Category = p?.Category ?? FnbCategory.Makanan;
             Price = p?.Price ?? 0; Cost = p?.Cost ?? 0; Limit = p?.LowLimit ?? Product.DefaultLowLimit; CurrentPhoto = p?.PhotoFile;
         }
-        public int? Id; public string Name; public FnbCategory Category; public long Price, Cost; public int Limit;
+        public int? Id; public string Name; public FnbCategory Category; public long Price, Cost, PackPrice; public int Limit, PackQty; public bool PackOpen;
         public byte[]? Photo; public string? PhotoName, Error, CurrentPhoto, PreviewUrl; public bool Busy, RemovePhoto;
     }
 

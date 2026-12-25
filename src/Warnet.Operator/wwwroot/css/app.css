@@ -366,3 +366,7 @@ tr.inactive .pp { filter: grayscale(1); }
 .add-photo { display: inline-block; margin-left: 6px; font-size: .75rem; color: var(--blue); border: 1px dashed var(--blue); border-radius: 6px; padding: 2px 6px; cursor: pointer; vertical-align: middle; }
 .hidden-file { display: none; }
 .file-btn { cursor: pointer; }
+
+/* Produk & harga: pack calculator for the cost price */
+.link-btn { background: none; border: none; padding: 0; color: var(--blue); cursor: pointer; text-align: left; font-size: .85rem; text-decoration: underline; }
+.pack-calc { border: 1px dashed var(--blue); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
