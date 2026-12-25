@@ -26,7 +26,7 @@ public static class PackageValidity
         hours == PackagePricing.MemberOnlyHours ? ExpiresAtUtc(hours, purchasedUtc) : ForChosenHoursUtc(hours, purchasedUtc);
 
     // 23:59:59 of the same Jakarta day, as UTC.
-    private static DateTime EndOfDayUtc(DateTime utc)
+    public static DateTime EndOfDayUtc(DateTime utc)
     {
         var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Jakarta);
         var endLocal = DateTime.SpecifyKind(local.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Unspecified);

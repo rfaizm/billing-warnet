@@ -458,6 +458,7 @@ public sealed class PcControlService(
     private async Task<IReadOnlyList<MoveTarget>> FreeSameClassAsync(WarnetDbContext db, Pc from)
     {
         var busy = (await db.Sessions.Where(s => s.State != SessionState.Ended).Select(s => s.PcId).ToListAsync()).ToHashSet();
+        busy.UnionWith(await QueueService.HeldPcIdsAsync(db));   // Alur 9: held for the queue
         return (await db.Pcs.Where(p => p.PcClassId == from.PcClassId && p.Id != from.Id && !p.NeedsCheck).OrderBy(p => p.Number).ToListAsync())
             .Where(p => !busy.Contains(p.Id) && heartbeats.IsOnline(p.Id) && !live.IsOff(p.Id) && !live.IsRestarting(p.Id)
                 && !agents.HasMemberOnScreen(p.Id))

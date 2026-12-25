@@ -66,4 +66,5 @@ public static class AuditActions
     public const string FoodNotServed = "FoodNotServed";
     public const string StockChanged = "StockChanged";
     public const string ProductChanged = "ProductChanged";   // Alur 6: Detail = "PC 07: Kunci ..."
+    public const string Queue = "Queue";                      // Alur 9: Detail = "Rizal (VIP): dipanggil, PC 22"
 }

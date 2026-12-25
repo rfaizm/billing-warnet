@@ -54,7 +54,8 @@ public sealed record AgentHello(int PcNumber, string DevToken, string? Mac = nul
 public sealed record HelloResult(bool Ok, string? Error, PcStateDto? State, List<string>? Blocklist = null);
 
 // Paused = "PC DIKUNCI OPERATOR" (clock stopped). Checking = "PC SEDANG DICEK" (login refused).
-public enum PcScreen { Locked, Playing, Grace, MemberHome, Paused, Checking }
+// Held = Alur 9 "PC INI SEDANG DITAHAN" for someone in the queue (login and registration refused). New values go at the end.
+public enum PcScreen { Locked, Playing, Grace, MemberHome, Paused, Checking, Held }
 
 public sealed record PcStateDto(
     int PcNumber,

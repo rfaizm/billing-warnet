@@ -340,6 +340,9 @@ public sealed class SaleService(
                 throw new InvalidOperationException($"PC {pc.Number:00} sedang dipakai.");
             // Offline is allowed (Alur 6d "sesi tunggu"): the time starts when the PC connects.
             if (pc.NeedsCheck) throw new InvalidOperationException($"PC {pc.Number:00} sedang dicek. Tandai OK dulu.");
+            // Alur 9: held for someone in the queue who is not here yet. ("Sudah datang" unlocks it.)
+            if (await QueueService.CalledNameAsync(db, pc.Id) is { } name)
+                throw new InvalidOperationException($"PC {pc.Number:00} sedang ditahan untuk antrean ({name}). Tekan SUDAH DATANG kalau orangnya sudah di kasir, atau Lepas PC ini.");
         }
         var pcId = req.PcId;
         if (req.Kind == SaleKind.AddToSession)

@@ -22,6 +22,10 @@ public sealed class Pc
 
     public void SetMac(string mac) => MacAddress = mac;
 
+    // Alur 9 "Lepas PC ini": not held for the queue again until it has been used, or "Tahan lagi".
+    public bool QueueReleased { get; private set; }
+    public void ReleaseFromQueue(bool released) => QueueReleased = released;
+
     private Pc() { } // for EF Core
 
     public void MarkNeedsCheck(string? note)

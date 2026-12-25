@@ -43,6 +43,8 @@ public sealed class TestDb : IDisposable
     public PhotoStore Photos { get; } = new(Path.Combine(Path.GetTempPath(), "warnet-photos-" + Guid.NewGuid().ToString("N")));
     public FoodService Food { get; }
     public StockService Stock { get; }
+    public QueueService Queue { get; }   // Alur 9
+    public WriteLock WriteLock { get; }
     public const string Pin = "123456";
     // Own clock that never moves: all 24 PCs stay online unless a test says otherwise.
     public HeartbeatMonitor Heartbeats { get; } = new(new FakeTimeProvider());
@@ -61,17 +63,19 @@ public sealed class TestDb : IDisposable
         Sales = new SaleService(Factory, Time, new MidtransClient(new HttpClient(Midtrans), new MidtransOptions(FakeServerKey)), writeLock, Heartbeats);
         Dashboard = new DashboardService(Factory, Time, Heartbeats);
         Orders = new OrderService(Factory, Time);
-        Ticker = new SessionTicker(Factory, Time, OpenPayments, writeLock, Orders);
         Members = new MemberService(Factory, Time);
         Food = new FoodService(Factory, Time, writeLock, Sales);
         Agents = new AgentService(Factory, Time, Sales, OpenPayments, writeLock, Members, Food);
+        Live = new PcLive(Time);
+        Queue = new QueueService(Factory, Time, writeLock, Heartbeats, Live, OpenPayments, Agents);
+        Ticker = new SessionTicker(Factory, Time, OpenPayments, writeLock, Orders, Queue);
+        WriteLock = writeLock;
         OwnerPin = new OwnerPinService(Factory, Time);
         OwnerPin.SetAsync(Pin).GetAwaiter().GetResult();
         Tx = new TransactionService(Factory, Time, OwnerPin, writeLock);
         ShiftClose = new ShiftCloseService(Factory, Time);
         Gate = new OwnerGate(Time);
-        Live = new PcLive(Time);
-        Dashboard = new DashboardService(Factory, Time, Heartbeats, Live);
+        Dashboard = new DashboardService(Factory, Time, Heartbeats, Live, Queue);
         Control = new PcControlService(Factory, Time, writeLock, OwnerPin, Heartbeats, Live, Agents, Wake);
         Sales.Paid += p => Control.OnPaidAsync(p).GetAwaiter().GetResult();   // like AgentNotifier in the app
         Cash = new CashService(Factory, Time, OwnerPin, writeLock);

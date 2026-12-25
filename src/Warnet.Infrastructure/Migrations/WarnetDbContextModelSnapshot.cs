@@ -700,6 +700,9 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<int>("PcClassId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("QueueReleased")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Number")
@@ -715,168 +718,192 @@ namespace Warnet.Infrastructure.Migrations
                             Id = 1,
                             NeedsCheck = false,
                             Number = 1,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 2,
                             NeedsCheck = false,
                             Number = 2,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 3,
                             NeedsCheck = false,
                             Number = 3,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 4,
                             NeedsCheck = false,
                             Number = 4,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 5,
                             NeedsCheck = false,
                             Number = 5,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 6,
                             NeedsCheck = false,
                             Number = 6,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 7,
                             NeedsCheck = false,
                             Number = 7,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 8,
                             NeedsCheck = false,
                             Number = 8,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 9,
                             NeedsCheck = false,
                             Number = 9,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 10,
                             NeedsCheck = false,
                             Number = 10,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 11,
                             NeedsCheck = false,
                             Number = 11,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 12,
                             NeedsCheck = false,
                             Number = 12,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 13,
                             NeedsCheck = false,
                             Number = 13,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 14,
                             NeedsCheck = false,
                             Number = 14,
-                            PcClassId = 1
+                            PcClassId = 1,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 15,
                             NeedsCheck = false,
                             Number = 15,
-                            PcClassId = 2
+                            PcClassId = 2,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 16,
                             NeedsCheck = false,
                             Number = 16,
-                            PcClassId = 2
+                            PcClassId = 2,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 17,
                             NeedsCheck = false,
                             Number = 17,
-                            PcClassId = 2
+                            PcClassId = 2,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 18,
                             NeedsCheck = false,
                             Number = 18,
-                            PcClassId = 2
+                            PcClassId = 2,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 19,
                             NeedsCheck = false,
                             Number = 19,
-                            PcClassId = 2
+                            PcClassId = 2,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 20,
                             NeedsCheck = false,
                             Number = 20,
-                            PcClassId = 2
+                            PcClassId = 2,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 21,
                             NeedsCheck = false,
                             Number = 21,
-                            PcClassId = 3
+                            PcClassId = 3,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 22,
                             NeedsCheck = false,
                             Number = 22,
-                            PcClassId = 3
+                            PcClassId = 3,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 23,
                             NeedsCheck = false,
                             Number = 23,
-                            PcClassId = 3
+                            PcClassId = 3,
+                            QueueReleased = false
                         },
                         new
                         {
                             Id = 24,
                             NeedsCheck = false,
                             Number = 24,
-                            PcClassId = 3
+                            PcClassId = 3,
+                            QueueReleased = false
                         });
                 });
 
@@ -1123,6 +1150,71 @@ namespace Warnet.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("Products");
+                });
+
+            modelBuilder.Entity("Warnet.Core.QueueEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndNote")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Extended")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("HoldUntilUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("OperatorId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Order")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PcClassId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("PcId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(14)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("QueuedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAtUtc");
+
+                    b.HasIndex("PcId")
+                        .IsUnique()
+                        .HasFilter("\"PcId\" IS NOT NULL AND \"Status\" IN (1, 2)");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("QueueEntries");
                 });
 
             modelBuilder.Entity("Warnet.Core.Setting", b =>

@@ -73,6 +73,7 @@ public static class ServerSetup
         services.AddSingleton<FoodService>();
         services.AddSingleton<StockService>();
         services.AddSingleton<AgentService>();
+        services.AddSingleton<QueueService>();   // Alur 9: antrean
         services.AddSingleton<AgentNotifier>();
         services.AddSignalR();
         services.AddHostedService(sp => sp.GetRequiredService<SessionTicker>());

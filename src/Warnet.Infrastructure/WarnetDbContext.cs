@@ -34,6 +34,7 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<FoodOrder> FoodOrders => Set<FoodOrder>();
     public DbSet<FoodOrderItem> FoodOrderItems => Set<FoodOrderItem>();
+    public DbSet<QueueEntry> QueueEntries => Set<QueueEntry>();
 
     // Every context gets the guard that keeps AuditLog and LedgerEntry append-only.
     protected override void OnConfiguring(DbContextOptionsBuilder b) => b.AddInterceptors(AppendOnlyGuard.Instance);
@@ -145,6 +146,18 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             e.Property(x => x.Code).HasMaxLength(4);
         });
 
+        m.Entity<QueueEntry>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(QueueRules.NameMax);
+            e.Property(x => x.Phone).HasMaxLength(QueueRules.PhoneMax);
+            e.Property(x => x.EndNote).HasMaxLength(50);
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.CreatedAtUtc);
+            // One PC is never held for two people, enforced by the database too.
+            e.HasIndex(x => x.PcId).IsUnique()
+                .HasFilter($"\"PcId\" IS NOT NULL AND \"Status\" IN ({(int)QueueStatus.Called}, {(int)QueueStatus.Arrived})");
+        });
+
         SeedC3NetData(m);
 
         // SQLite loses "this is UTC" when it reads a date back. Mark all dates as UTC again.
@@ -169,7 +182,7 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             new { Id = 3, Name = "VIP", Kind = SeatClass.Vip });
 
         m.Entity<Pc>().HasData(Enumerable.Range(1, 24).Select(n =>
-            (object)new { Id = n, Number = n, PcClassId = n <= 14 ? 1 : n <= 20 ? 2 : 3, NeedsCheck = false }).ToArray());
+            (object)new { Id = n, Number = n, PcClassId = n <= 14 ? 1 : n <= 20 ? 2 : 3, NeedsCheck = false, QueueReleased = false }).ToArray());
 
         m.Entity<Package>().HasData(PackagePricing.DefaultPrices.Select((p, i) => (object)new
         {

@@ -11,12 +11,14 @@ public sealed record PcCard(
     int PcId, int Number, int PcClassId, string ClassName, SeatClass Kind, PcStatus Status,
     string? UserLabel, long SecondsLeft, int GraceSecondsLeft, int? SessionId, bool Online = true,
     bool Paused = false, bool Restarting = false, bool NeedsCheck = false, bool PoweredOff = false,
-    bool Waiting = false, bool Waking = false, bool TooLong = false, bool MacKnown = false)
+    bool Waiting = false, bool Waking = false, bool TooLong = false, bool MacKnown = false, QueueItem? Hold = null, bool Released = false)
 {
     // Extra word on the card (Alur 6): "Restart…", "Dijeda", "Perlu dicek", "Dimatikan" (by the operator),
     // Alur 6d: "Menunggu menyala" / "Tidak menyala" (sesi tunggu), "Menyala…" / "Tidak merespons" (Nyalakan PC).
+    // Alur 9: "Ditahan" = held for someone in the queue.
     public string? Flag =>
-        Waiting ? (TooLong ? "Tidak menyala" : "Menunggu menyala")
+        Hold is not null ? "Ditahan"
+        : Waiting ? (TooLong ? "Tidak menyala" : "Menunggu menyala")
         : Restarting ? "Restart…" : Paused ? "Dijeda" : NeedsCheck ? "Perlu dicek"
         : Waking ? (TooLong ? "Tidak merespons" : "Menyala…")
         : PoweredOff ? "Dimatikan" : null;
@@ -29,6 +31,7 @@ public static class PcFilter
     public static bool Matches(PcCard c, PcStatus? status, SeatClass? kind, string? search)
     {
         if (status is not null && c.Status != status) return false;
+        if (status == PcStatus.Kosong && c.Hold is not null) return false;   // Alur 9: a held PC is not "Kosong"
         if (kind is not null && c.Kind != kind) return false;
         // "7", "07" -> PC 07. "2" -> PC 02, 12, 20, 21...
         var q = search?.Trim() ?? "";
@@ -37,7 +40,7 @@ public static class PcFilter
 }
 
 // Data for the Dashboard and the package picker. Read only.
-public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, HeartbeatMonitor heartbeats, PcLive? live = null)
+public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, HeartbeatMonitor heartbeats, PcLive? live = null, QueueService? queue = null)
 {
     public async Task<IReadOnlyList<PcClass>> GetClassesAsync()
     {
@@ -61,6 +64,7 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
         var sessions = await db.Sessions.Where(s => s.State != SessionState.Ended).ToDictionaryAsync(s => s.PcId);
 
         var cards = new List<PcCard>();
+        var q = queue?.Snapshot;   // Alur 9: made once per second by the queue, no extra query here
         foreach (var pc in pcs)
         {
             var cls = classes[pc.PcClassId];
@@ -72,7 +76,8 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
                 var waking = !online && live?.IsWaking(pc.Id) == true;
                 cards.Add(new PcCard(pc.Id, pc.Number, cls.Id, cls.Name, cls.Kind, online ? PcStatus.Kosong : PcStatus.Offline,
                     null, 0, 0, null, online, false, restarting, pc.NeedsCheck, off,
-                    Waking: waking, TooLong: waking && live!.WakeTooLong(pc.Id), MacKnown: pc.MacAddress is not null));
+                    Waking: waking, TooLong: waking && live!.WakeTooLong(pc.Id), MacKnown: pc.MacAddress is not null,
+                    Hold: q?.HoldOn(pc.Id), Released: q?.ReleasedPcIds.Contains(pc.Id) == true));
                 continue;
             }
 

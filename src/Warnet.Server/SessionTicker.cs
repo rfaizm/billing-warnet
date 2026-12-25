@@ -48,7 +48,7 @@ public sealed class OpenPayments
 // Runs every second inside the operator app: takes minutes, starts grace, ends sessions.
 public sealed class SessionTicker(
     IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, OpenPayments openPayments, WriteLock writeLock,
-    OrderService? orders = null)
+    OrderService? orders = null, QueueService? queue = null)
     : BackgroundService
 {
     public event Action? Ticked;           // screens redraw after each tick
@@ -103,6 +103,8 @@ public sealed class SessionTicker(
         }
         await db.SaveChangesAsync();
         foreach (var (pcId, minutes) in warnings) Warned?.Invoke(pcId, minutes);
+        // Alur 9: free PCs are held for the queue (same lock: a login can never slip in between).
+        if (queue is not null) await queue.TickAsync(db, now, running.Where(s => s.IsRunning).Select(s => s.PcId).ToList(), waiting);
     }
 
     // The app was closed (all PCs locked): do not charge that time.

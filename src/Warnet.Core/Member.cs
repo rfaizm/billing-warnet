@@ -69,6 +69,7 @@ public sealed class Setting
     public const string MemberFeatureEnabled = "MemberFeatureEnabled";
     public const string OwnerPinHash = "OwnerPinHash";
     public const string FoodSeqCounter = "FoodSeqP";   // last P number (Alur 8)
+    public const string QueueHoldSeconds = "QueueHoldSeconds";   // Alur 9: how long a PC is held for the queue
     public const string FoodSeqPc = "FoodSeqM";        // last M number   // 6-digit owner PIN, hash only
 
     public string Key { get; private set; } = "";

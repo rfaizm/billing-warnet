@@ -57,6 +57,7 @@ public sealed class AgentService(
         var nowUtc = now.UtcDateTime;
         var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
         if (pc.NeedsCheck) return Fail(CheckingText);
+        if (await QueueService.CalledNameAsync(db, pcId) is not null) return Fail(QueueService.HeldText);   // Alur 9
 
         if (await db.Sessions.AnyAsync(s => s.PcId == pcId && s.State != SessionState.Ended))
             return Fail("PC ini sedang dipakai.");
@@ -125,6 +126,7 @@ public sealed class AgentService(
         if (!await MemberService.FeatureOnAsync(db)) return Fail("Fitur member sedang dimatikan.");
         var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
         if (pc.NeedsCheck) return Fail(CheckingText);
+        if (await QueueService.CalledNameAsync(db, pcId) is not null) return Fail(QueueService.HeldText);   // Alur 9
         if (await db.Sessions.AnyAsync(s => s.PcId == pcId && s.State != SessionState.Ended)) return Fail("PC ini sedang dipakai.");
 
         var member = await _members.CheckLoginAsync(username, password);
@@ -169,6 +171,7 @@ public sealed class AgentService(
         if (member.MustChangePassword) return Fail("Ganti password dulu.");
         var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
         if (pc.NeedsCheck) return Fail(CheckingText);
+        if (await QueueService.CalledNameAsync(db, pcId) is not null) return Fail(QueueService.HeldText);   // Alur 9
         var cls = await db.PcClasses.SingleAsync(c => c.Id == pc.PcClassId);
         var batches = await db.HourBatches.Where(b => b.MemberId == memberId && b.PcClassId == pc.PcClassId).ToListAsync();
         if (PcSession.MinutesLeft(batches, now) == 0) return Fail($"Saldo {cls.Name} kamu 0. Beli paket dulu.");
@@ -213,6 +216,7 @@ public sealed class AgentService(
             if (await db.Sessions.AnyAsync(s => s.PcId == pcId && s.State != SessionState.Ended) || MemberAt(pcId) is not null)
                 throw new InvalidOperationException("PC ini sedang dipakai.");
             if (await db.Pcs.AnyAsync(p => p.Id == pcId && p.NeedsCheck)) throw new InvalidOperationException(CheckingText);
+            if (await QueueService.CalledNameAsync(db, pcId) is not null) throw new InvalidOperationException(QueueService.HeldText);   // Alur 9
 
             var state = await GetStateAsync(pcId);
             if (state.PendingOrder is not null || state.OpenQris is not null)
@@ -422,6 +426,7 @@ public sealed class AgentService(
         var latestFood = food is null || sessions.Count == 0 ? [] : (await db.FoodOrders.Include(o => o.Items)
                 .Where(o => o.PcId != null && pcIds.Contains(o.PcId.Value) && o.Source == FoodSource.Pc && o.PaidAtUtc > since).ToListAsync())
             .GroupBy(o => o.PcId!.Value).ToDictionary(g => g.Key, g => g.MaxBy(o => o.Id)!);
+        var held = await QueueService.CalledPcIdsAsync(db, pcIds);   // Alur 9: "PC INI SEDANG DITAHAN"
 
         var result = new Dictionary<int, PcStateDto>();
         foreach (var pcId in pcIds)
@@ -429,13 +434,14 @@ public sealed class AgentService(
             var pc = pcs[pcId];
             var cls = classes[pc.PcClassId];
             result[pcId] = await StateAsync(db, now, pc, cls, featureOn, featureOn ? promos[cls.Id] : null, sessions.GetValueOrDefault(pcId),
-                orders.GetValueOrDefault(pcId), qrisOf.GetValueOrDefault(pcId), foodQrisOf.GetValueOrDefault(pcId), latestFood.GetValueOrDefault(pcId));
+                orders.GetValueOrDefault(pcId), qrisOf.GetValueOrDefault(pcId), foodQrisOf.GetValueOrDefault(pcId), latestFood.GetValueOrDefault(pcId),
+                held.Contains(pcId));
         }
         return result;
     }
 
     private async Task<PcStateDto> StateAsync(WarnetDbContext db, DateTime now, Pc pc, PcClass cls, bool featureOn, string? promo,
-        PcSession? session, PendingOrder? order, Payment? qris, Payment? fq, FoodOrder? fo)
+        PcSession? session, PendingOrder? order, Payment? qris, Payment? fq, FoodOrder? fo, bool held = false)
     {
         var pcId = pc.Id;
         var orderDto = order is null ? null : ToDto(order);
@@ -447,7 +453,7 @@ public sealed class AgentService(
                 return new PcStateDto(pc.Number, cls.Name, PcScreen.MemberHome, 0, 0, false, null, null, orderDto, qrisDto,
                     await MemberHomeAsync(db, homeId, cls, now), featureOn, promo);
             // Lock screen (maybe a registration is waiting for payment). "Perlu dicek": login refused.
-            return new PcStateDto(pc.Number, cls.Name, pc.NeedsCheck ? PcScreen.Checking : PcScreen.Locked, 0, 0, false, null, null, orderDto, qrisDto,
+            return new PcStateDto(pc.Number, cls.Name, pc.NeedsCheck ? PcScreen.Checking : held ? PcScreen.Held : PcScreen.Locked, 0, 0, false, null, null, orderDto, qrisDto,
                 null, featureOn, promo);
         }
 
