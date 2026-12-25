@@ -372,3 +372,45 @@ tr.inactive .pp { filter: grayscale(1); }
 .profit-ok { color: #22c55e; font-weight: 600; }
 .profit-bad { color: #ef4444; font-weight: 600; }
 .carton-note { font-size: .72rem; opacity: .7; }
+
+/* ===== Alur 9: Antrean ===== */
+.txt-white { color: #fff; }
+.green-text { color: var(--green); }
+.gold-text { color: var(--gold); }
+.badge-blue { background: rgba(30,144,255,.25); color: #4FC3FF; }
+.seg-full { display: flex; width: 100%; }
+.seg-full button { flex: 1; }
+.queue-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.queue-head .row { margin: 0; }
+.qcols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .qcols { grid-template-columns: minmax(0, 1fr); } }
+.qcol { background: var(--sidebar); border: 1px solid var(--border); border-top: 3px solid var(--c); border-radius: 12px; padding: 12px; }
+.qcol-head { display: flex; justify-content: space-between; align-items: baseline; }
+.qcol h3 { margin: 0; font-family: "Rajdhani","Segoe UI",sans-serif; font-size: 1.3rem; color: var(--c); letter-spacing: 1px; }
+.qe { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+.qe.call { border-color: var(--gold); box-shadow: 0 0 18px rgba(255,165,21,.27); }
+.qe.arr { border-color: var(--green); }
+.qe.off .qe-who { opacity: .6; }
+.qe-top { display: flex; gap: 10px; align-items: flex-start; }
+.qe .no { font-family: "Rajdhani","Segoe UI",sans-serif; font-weight: 700; font-size: 1.8rem; line-height: 1; color: var(--c); min-width: 38px; }
+.qe-who { flex: 1; min-width: 0; }
+.qe .nm { color: #fff; font-weight: 600; font-size: 1rem; overflow-wrap: anywhere; }
+.qe-state { font-weight: 700; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.qe-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.btn-arrive { flex: 1 1 100%; width: 100%; background: var(--green); color: #04140d; border: 0; border-radius: 8px; min-height: 36px; font-weight: 700; cursor: pointer; }
+.btn-arrive:disabled { opacity: .5; cursor: default; }
+.qe-del { margin-left: auto; }
+.qe-empty { text-align: center; margin: 14px 0 6px; }
+.dev-btn { margin-top: 12px; width: 100%; background: transparent; color: var(--muted); border: 1px dashed rgba(255,165,21,.4); border-radius: 8px; padding: 6px; cursor: pointer; font-size: .8rem; }
+.queue-done { margin-top: 14px; padding: 12px 14px; }
+.done-row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid #1d2740; font-size: .9rem; }
+.hold-box { border: 1px solid var(--gold); background: var(--card); border-radius: 12px; padding: 12px; }
+.hold-box.arr { border-color: var(--green); }
+.hold-box .nm { font-family: "Rajdhani","Segoe UI",sans-serif; font-weight: 700; font-size: 1.7rem; color: #fff; overflow-wrap: anywhere; }
+.hold-box .big { font-family: "Rajdhani","Segoe UI",sans-serif; font-weight: 700; font-size: 2.4rem; color: var(--gold); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.hold-box.arr .big { color: var(--green); }
+.pc-hold { font-size: .8rem; color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.pc-hold.arr { color: var(--green); }.st-ditahan .pc-status { color: var(--gold); }
+.pc-card.st-ditahan { border-top-color: var(--gold); }
+/* No animation: a blinking chip keeps the web view drawing 60 times a second (measured: about half a CPU core). */
+.bell.call { color: #0B0F1A; background: var(--gold); border-color: var(--gold); font-weight: 600; }

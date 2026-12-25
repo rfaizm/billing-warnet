@@ -3,6 +3,10 @@
 @inject DashboardService Pcs
 @inject SessionTicker Ticker
 @inject MemberService Members
+@inject QueueService Queue
+@inject OperatorSession Session
+@inject ISnackbar Snackbar
+@inject TimeProvider Time
 
 @* All PCs, live. Click a card to open the side panel. *@
 <div class="dash">
@@ -20,6 +24,10 @@
                                 <span class="dot st-dot-@s.ToString().ToLower()"></span>
                             }
                             @label <span class="count">@_cards.Count(c => PcFilter.Matches(c, status, _kind, _search))</span>
+                            @if (status == PcStatus.Kosong && _cards.Count(c => c.Hold is not null && PcFilter.Matches(c, null, _kind, _search)) is > 0 and var heldCount)
+                            {
+                                <span class="count gold-text">· @heldCount ditahan</span>
+                            }
                         </button>
                     }
                 </div>
@@ -57,14 +65,14 @@
         <div class="pc-grid">
             @foreach (var c in Visible)
             {
-                <div class="pc-card cls-@c.Kind.ToString().ToLower() st-@c.Status.ToString().ToLower() @(c.PcId == _selectedId ? "selected" : "")"
+                <div class="pc-card cls-@c.Kind.ToString().ToLower() st-@(c.Hold is not null ? "ditahan" : c.Status.ToString().ToLower()) @(c.PcId == _selectedId ? "selected" : "")"
                      @onclick="() => _selectedId = c.PcId">
                     <div class="pc-top">
                         <span class="pc-num">PC @c.Number.ToString("00")</span>
                         <span class="cls-badge">@c.ClassName</span>
                     </div>
-                    <div class="pc-status">@StatusText(c.Status)
-                        @if (c.Flag is { } flag)
+                    <div class="pc-status">@(c.Hold is not null ? "Ditahan" : StatusText(c.Status))
+                        @if (c.Hold is null && c.Flag is { } flag)
                         {
                             <span class="flag @FlagClass(c)">@flag</span>
                         }
@@ -73,7 +81,11 @@
                             <span class="offline-tag" title="Agent PC tidak terhubung">offline</span>
                         }
                     </div>
-                    @if (c.Status is PcStatus.Kosong or PcStatus.Offline)
+                    @if (c.Hold is { } h)
+                    {
+                        <div class="pc-hold @(h.Status == QueueStatus.Arrived ? "arr" : "")">@h.Name@(h.Status == QueueStatus.Arrived ? " sudah datang" : "") · @Clock(h.SecondsLeft(Time.GetUtcNow().UtcDateTime))</div>
+                    }
+                    else if (c.Status is PcStatus.Kosong or PcStatus.Offline)
                     {
                         <div class="pc-time muted">—</div>
                     }
@@ -118,7 +130,7 @@
                     }
                 </div>
                 <SaleFlow @key="(pc.PcId, kind)" Kind="kind" FixedClassId="pc.PcClassId" PcId="pc.PcId" SessionId="pc.SessionId"
-                          Title="@($"{ActionTitle(kind)} · PC {pc.Number:00}")" OnDone="DoneAsync" OnCancel="() => _action = null" />
+                          Title="@($"{ActionTitle(kind)} · PC {pc.Number:00}")" OnDone="() => SoldAsync(pc, kind)" OnCancel="() => _action = null" />
             }
             else
             {
@@ -126,7 +138,7 @@
                     <div class="title" style="font-size:1.5rem">PC @pc.Number.ToString("00")</div>
                     <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="() => _selectedId = null" />
                 </div>
-                <div><span class="cls-badge cls-@pc.Kind.ToString().ToLower()">@pc.ClassName</span> · <b>@StatusText(pc.Status)</b></div>
+                <div><span class="cls-badge cls-@pc.Kind.ToString().ToLower()">@pc.ClassName</span> · <b class="@(pc.Hold is not null ? "gold-text" : "")">@(pc.Hold is not null ? "Ditahan" : StatusText(pc.Status))</b></div>
 
                 @if (pc.Status == PcStatus.Offline)
                 {
@@ -141,8 +153,25 @@
                     <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" OnClick="() => _action = SaleKind.GuestTicket">Jual Tiket kelas @pc.ClassName</MudButton>
                     <PcControls Card="pc" OnChanged="DoneAsync" OnMoved="MovedAsync" />
                 }
+                else if (pc.Status == PcStatus.Kosong && pc.Hold is { Status: QueueStatus.Called } called)
+                {
+                    @* Alur 9: held for someone who is not here yet: no selling until "SUDAH DATANG". *@
+                    <QueueHoldBox Hold="called" OnChanged="DoneAsync" />
+                    <PcControls Card="pc" OnChanged="DoneAsync" OnMoved="MovedAsync" />
+                }
                 else if (pc.Status == PcStatus.Kosong)
                 {
+                    @if (pc.Hold is { } arrived)
+                    {
+                        <QueueHoldBox Hold="arrived" OnChanged="DoneAsync" />
+                    }
+                    else if (pc.Released && Queue.Snapshot.HasWaiting(pc.PcClassId))
+                    {
+                        <div class="note-orange">
+                            Dilepas dari antrean, boleh dipakai siapa saja.
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="HoldAgainAsync">Tahan lagi</MudButton>
+                        </div>
+                    }
                     @if (pc.NeedsCheck)
                     {
                         <div class="refused">PC ini ditandai <b>Perlu dicek</b> (rusak). Pelanggan tidak bisa login sampai ditandai OK.</div>
@@ -229,8 +258,12 @@
         _search = "";
     }
 
+    // Alur 9: "SUDAH DATANG" on the Antrean page opens the panel of that PC (dashboard?pc=22).
+    [SupplyParameterFromQuery(Name = "pc")] public int? PcQuery { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
+        if (PcQuery is { } fromQueue) _selectedId = fromQueue;
         _featureOn = await Members.FeatureOnAsync();
         _cards = await Pcs.GetCardsAsync();
         Ticker.Ticked += Refresh;
@@ -248,6 +281,22 @@
         _memberBox = false;
         _cards = await Pcs.GetCardsAsync();
     }
+
+    // Alur 9: a ticket sold from the panel of a held PC: the customer still walks to the PC, the guard time starts again.
+    private async Task SoldAsync(PcCard pc, SaleKind kind)
+    {
+        if (kind == SaleKind.GuestTicket && pc.Hold is { Status: QueueStatus.Arrived }) await Queue.RestartGuardAsync(pc.PcId);
+        await DoneAsync();
+    }
+
+    private async Task HoldAgainAsync()
+    {
+        try { Snackbar.Add(await Queue.HoldAgainAsync(Session, Selected!.PcId), Severity.Success); }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        await DoneAsync();
+    }
+
+    private static string Clock(long seconds) => $"{seconds / 60:00}:{seconds % 60:00}";
 
     // After "Pindah PC" the panel follows the customer.
     private async Task MovedAsync(int pcId)

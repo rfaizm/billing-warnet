@@ -1,0 +1,59 @@
+<Window x:Class="Warnet.Operator.TvWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Layar TV Antrean · C3NeT" Width="1280" Height="720" MinWidth="640" MinHeight="360"
+        Background="#0B0F1A" WindowStartupLocation="CenterScreen">
+    <!-- Alur 9: plain WPF (no web view: a second web view costs a lot of CPU). Read only, never phone numbers.
+         Drawn at 1920 x 1080 and scaled to any window / TV size. -->
+    <Viewbox Stretch="Uniform">
+        <Grid Width="1920" Height="1080">
+            <Grid.Background>
+                <RadialGradientBrush Center="0.1,0" GradientOrigin="0.1,0" RadiusX="0.7" RadiusY="0.9">
+                    <GradientStop Color="#1A1E90FF" Offset="0" />
+                    <GradientStop Color="#0B0F1A" Offset="1" />
+                </RadialGradientBrush>
+            </Grid.Background>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Grid Margin="40,30,40,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock FontFamily="Rajdhani, Segoe UI" FontWeight="Bold" FontSize="72" LineHeight="72">
+                        <Run Text="C" Foreground="#1E90FF" /><Run Text="3" Foreground="#FFA515" /><Run Text="NeT" Foreground="White" />
+                    </TextBlock>
+                    <Border Background="#111827" BorderBrush="#FFA515" BorderThickness="0,0,0,3" HorizontalAlignment="Left" Padding="16,4">
+                        <TextBlock Text="WARNET • E-SPORT • GAMING" Foreground="White" FontSize="16" FontWeight="SemiBold" />
+                    </Border>
+                </StackPanel>
+                <TextBlock Grid.Column="1" Text="DAFTAR ANTREAN" FontFamily="Rajdhani, Segoe UI" FontWeight="Bold" FontSize="72"
+                           Foreground="White" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock x:Name="ClockText" Text="00:00" FontFamily="Rajdhani, Segoe UI" FontWeight="Bold" FontSize="72"
+                               Foreground="#FFA515" HorizontalAlignment="Right" />
+                    <Button x:Name="FullButton" Content="⛶ Layar penuh (F11)" Click="FullButton_Click" HorizontalAlignment="Right"
+                            Background="Transparent" Foreground="#7D8AA3" BorderBrush="#24304A" Padding="12,4" FontSize="18" Cursor="Hand" />
+                </StackPanel>
+            </Grid>
+
+            <UniformGrid x:Name="Columns" Grid.Row="1" Rows="1" Margin="30,24,30,24" />
+
+            <Border Grid.Row="2" Padding="40,18">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#FFC93C" Offset="0" />
+                        <GradientStop Color="#FF8A00" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <TextBlock x:Name="PromoText" Text="" Foreground="#0B0F1A" FontSize="32" FontWeight="Bold" HorizontalAlignment="Center" />
+            </Border>
+        </Grid>
+    </Viewbox>
+</Window>

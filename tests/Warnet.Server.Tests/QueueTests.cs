@@ -390,6 +390,10 @@ public class QueueTests
         t.Time.Advance(TimeSpan.FromSeconds(10));
         await restarted.TickOnceAsync();
         Assert.Equal(QueueStatus.Called, Entry(t, "Rizal").Status);
+        // Still not connected after the startup grace: back to the front.
+        t.Time.Advance(TimeSpan.FromSeconds(25));
+        await restarted.TickOnceAsync();
+        Assert.Equal(QueueStatus.Waiting, Entry(t, "Rizal").Status);
     }
 
     [Fact]

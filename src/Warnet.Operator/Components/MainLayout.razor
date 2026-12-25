@@ -10,6 +10,8 @@
 @inject OwnerGate Gate
 @inject FoodService Food
 @inject StockService StockSvc
+@inject QueueService Queue
+@inject ISnackbar Snackbar
 
 @* Layout after login: sidebar on the left, top bar, page in the middle. *@
 @if (Session.Operator is { } op && Session.Shift is { } shift)
@@ -33,6 +35,9 @@
                 </NavLink>
                 <NavLink class="menu" ActiveClass="active" href="stok">
                     Stok @if (_lowStock > 0) { <span class="badge badge-gold" title="Produk menipis / habis">@_lowStock</span> }
+                </NavLink>
+                <NavLink class="menu" ActiveClass="active" href="antrean">
+                    Antrean @if (_queueOpen > 0) { <span class="badge @(_queueCalled > 0 ? "" : "badge-blue")" title="Orang di antrean">@_queueOpen</span> }
                 </NavLink>
                 <NavLink class="menu" ActiveClass="active" href="transaksi">Transaksi</NavLink>
                 <NavLink class="menu" ActiveClass="active" href="kas">Tarik / Tambah Kas</NavLink>
@@ -65,6 +70,10 @@
                         <span class="owner-chip">Mode owner · @Gate.Remaining.ToString(@"mm\:ss") · <a @onclick="Gate.Lock">Kunci</a></span>
                     }
                     <div class="muted">Operator: <b>@op.DisplayName</b> · Shift sejak @Fmt.DateAndTime(shift.OpenedAtUtc)</div>
+                    @if (_queueCalled > 0)
+                    {
+                        <a class="bell call" href="antrean" title="PC ditahan, panggil orangnya">📣 Panggil <b>@_queueCalled</b></a>
+                    }
                     <a class="bell @(_openOrders > 0 ? "on" : "")" href="pesanan" title="Pesanan tunai dari PC">🔔 <b>@_openOrders</b></a>
                     <a class="bell @(_foodOrders > 0 ? "on" : "")" href="pesanan-makanan" title="Pesanan makanan belum diantar">🍜 <b>@_foodOrders</b></a>
                 </div>
@@ -75,7 +84,7 @@
 }
 
 @code {
-    private static readonly string[] LaterMenu = ["Antrean"];
+    private static readonly string[] LaterMenu = [];
 
     // Owner area -> its page. Going to any other page locks owner mode again.
     private static readonly Dictionary<string, string> AreaPage = new()
@@ -87,6 +96,7 @@
     private int _openOrders; // cash orders waiting at the counter
     private int _foodOrders; // food orders not delivered yet (Alur 8)
     private int _lowStock;   // active products low / empty
+    private int _queueOpen, _queueCalled;   // Alur 9: waiting + called / called (from the queue snapshot, no query)
     private int _newPcFood = -1;
     private bool _memberFeature = true;
     private string? _gateWasOpen;
@@ -97,6 +107,7 @@
         Ticker.Ticked += OnTick;
         Gate.Changed += Redraw;
         Nav.LocationChanged += OnLocationChanged;
+        Queue.Held += OnHeld;
         GuardRoute();
         _openOrders = await Orders.CountOpenAsync();
         _memberFeature = await Members.FeatureOnAsync();
@@ -108,6 +119,8 @@
         _memberFeature = await Members.FeatureOnAsync();
         _foodOrders = await Food.CountNewAsync();
         _lowStock = await StockSvc.LowCountAsync();
+        _queueOpen = Queue.Snapshot.OpenCount;
+        _queueCalled = Queue.Snapshot.CalledCount;
         // A new food order from a customer PC: play a sound (the operator may be looking away).
         var newPc = (await Food.ListAsync(activeOnly: true)).Count(o => o.Source == FoodSource.Pc && o.Status == FoodStatus.New);
         if (_newPcFood >= 0 && newPc > _newPcFood) System.Media.SystemSounds.Exclamation.Play();
@@ -138,6 +151,13 @@
         else if (Session.Shift is null) Nav.NavigateTo("/buka-shift");
     }
 
+    // Alur 9: a PC was held for someone in the queue: tell the operator to call them (same sound as a food order).
+    private void OnHeld(int pcNumber, string name) => InvokeAsync(() =>
+    {
+        Snackbar.Add($"🔔 PC {pcNumber:00} ditahan untuk {name}. Panggil orangnya!", Severity.Warning);
+        System.Media.SystemSounds.Exclamation.Play();
+    });
+
     private Task LockAsync() => Ops.LockAsync(Session, "tombol kunci layar");
 
     private void Redraw() => InvokeAsync(StateHasChanged);
@@ -148,5 +168,6 @@
         Ticker.Ticked -= OnTick;
         Gate.Changed -= Redraw;
         Nav.LocationChanged -= OnLocationChanged;
+        Queue.Held -= OnHeld;
     }
 }

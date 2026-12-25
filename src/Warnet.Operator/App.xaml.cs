@@ -17,6 +17,7 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private System.Windows.Forms.NotifyIcon? _tray;
     private MainWindow? _window;
+    private TvWindow? _tv;   // Alur 9: Layar TV antrean
     private bool _exiting;
     private uint _lastInputTick;
     private WebApplication? _web;
@@ -70,6 +71,7 @@ public partial class App : Application
 
         var events = sp.GetRequiredService<AppEvents>();
         events.ExitConfirmed += () => Dispatcher.Invoke(ExitForReal);
+        events.TvRequested += () => Dispatcher.BeginInvoke(() => OpenTv(sp));
 
         // 4. Start the server + background jobs (session clock, QRIS checks, PC notifications).
         try
@@ -153,10 +155,37 @@ public partial class App : Application
         timer.Start();
     }
 
+    // Alur 9: the TV window goes to the second monitor (full screen) when there is one, else a normal window.
+    // Closing it does not close the app; closing the app closes it.
+    private void OpenTv(IServiceProvider sp)
+    {
+        if (_tv is not null)
+        {
+            if (_tv.WindowState == WindowState.Minimized) _tv.WindowState = WindowState.Normal;
+            _tv.Activate();
+            return;
+        }
+        _tv = new TvWindow(sp);
+        _tv.Closed += (_, _) => _tv = null;
+        var second = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s => !s.Primary);
+        if (second is not null)
+        {
+            // Screen sizes are in pixels; WPF wants device-independent units (main window's DPI as the guess).
+            var dpi = _window is null ? 1.0 : System.Windows.Media.VisualTreeHelper.GetDpi(_window).DpiScaleX;
+            _tv.WindowStartupLocation = WindowStartupLocation.Manual;
+            _tv.Left = second.Bounds.Left / dpi + 40;
+            _tv.Top = second.Bounds.Top / dpi + 40;
+            _tv.Show();
+            _tv.SetFullScreen(true);
+        }
+        else _tv.Show();
+    }
+
     // Password was checked and the audit log was written: now really exit.
     private void ExitForReal()
     {
         _exiting = true;
+        _tv?.Close();
         _tray?.Dispose();
         _tray = null;
         Shutdown();

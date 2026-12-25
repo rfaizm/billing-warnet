@@ -6,6 +6,7 @@
 @inject OwnerPinService OwnerPin
 @inject OperatorSession Session
 @inject ISnackbar Snackbar
+@inject QueueService Queue
 
 @* Owner-only pages that come later. The owner PIN gate already works. *@
 @if (!Gate.IsOpen(Area))
@@ -36,6 +37,19 @@ else
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="ChangePinAsync">SIMPAN PIN BARU</MudButton>
             <div class="muted small-note">Jangan pakai angka sama semua, 123456, atau 654321. PIN lama langsung tidak berlaku.</div>
         </div>
+
+        @* Alur 9: ANTREAN *@
+        <div class="card stack" style="max-width:520px">
+            <div class="step-label">Antrean</div>
+            <div class="muted small-note">Lama PC ditahan untuk antrean</div>
+            <div class="seg seg-full">
+                @foreach (var s in HoldOptions)
+                {
+                    <button class="@(_hold == s ? "on" : "")" disabled="@_busy" @onclick="() => SetHoldAsync(s)">@QueueRules.HoldText(s)@(s < 60 ? " (tes)" : "")</button>
+                }
+            </div>
+            <div class="muted small-note">Berlaku untuk tahanan berikutnya. Perubahan dicatat di log.</div>
+        </div>
     }
 }
 
@@ -49,6 +63,30 @@ else
 
     private string? _old, _new, _repeat, _error;
     private bool _busy;
+    private int _hold;
+
+    // 3 / 5 / 10 / 15 minutes. Debug build only: 10 seconds, to test the countdown quickly.
+    private static readonly int[] HoldOptions =
+#if DEBUG
+        [QueueRules.DevHoldSeconds, .. QueueRules.HoldSecondsOptions];
+#else
+        QueueRules.HoldSecondsOptions;
+#endif
+
+    protected override async Task OnParametersSetAsync() => _hold = await Queue.HoldSecondsAsync();
+
+    private async Task SetHoldAsync(int seconds)
+    {
+        _busy = true;
+        try
+        {
+            await Queue.SetHoldSecondsAsync(Session, seconds);
+            _hold = seconds;
+            Snackbar.Add($"PC sekarang ditahan {QueueRules.HoldText(seconds)} untuk antrean.", Severity.Success);
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
 
     private async Task ChangePinAsync()
     {

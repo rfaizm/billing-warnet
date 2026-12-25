@@ -112,7 +112,7 @@ public partial class App : Application
         if (DateTime.UtcNow < _commandUntil) return; // restart / shutdown screen stays
         var changed = s.Screen != _screen;
         _screen = s.Screen;
-        if (s.Screen is not (PcScreen.Paused or PcScreen.Checking)) _main.HideNotice();
+        if (s.Screen is not (PcScreen.Paused or PcScreen.Checking or PcScreen.Held)) _main.HideNotice();
         switch (s.Screen)
         {
             case PcScreen.Paused:
@@ -122,6 +122,11 @@ public partial class App : Application
             case PcScreen.Checking:
                 if (changed) { _topUp?.Close(); _widget.Hide(); _main.Show(); _main.Activate(); }
                 _main.ShowNotice("🛠", "PC SEDANG DICEK", "PC ini sedang diperiksa operator. Silakan pakai PC lain.");
+                break;
+            case PcScreen.Held:   // Alur 9: kept for someone in the queue (the server refuses logins here)
+                if (changed) { _topUp?.Close(); _widget.Hide(); _main.Show(); _main.Activate(); }
+                _main.ShowNotice("⏳", "PC INI SEDANG DITAHAN",
+                    "Untuk pelanggan yang antre. Login di PC ini belum bisa.\nNamamu dipanggil? Datang ke kasir dulu.\n\nPunya tiket atau akun member? Pakai PC lain yang kosong.");
                 break;
             case PcScreen.Playing:
                 _widget.Update(s);

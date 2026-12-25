@@ -1,0 +1,57 @@
+@inject QueueService Queue
+@inject OperatorSession Session
+@inject ISnackbar Snackbar
+@inject TimeProvider Time
+
+@* Alur 9: dashboard panel of a PC held for someone in the queue. *@
+@{ var e = Hold; var arrived = e.Status == QueueStatus.Arrived; var hold = Queue.Snapshot.HoldSeconds; }
+<div class="hold-box @(arrived ? "arr" : "") stack">
+    <div class="muted">@(arrived ? "Sudah datang" : "Ditahan untuk antrean")</div>
+    <div class="nm">@e.Name</div>
+    <div class="muted small-note" style="margin-top:0">@(e.Source == QueueSource.WhatsApp ? "WhatsApp" : "Walk-in")@(e.Phone is { } p ? $" · {QueueRules.FormatPhone(p)}" : "")</div>
+    <div class="big">@Clock(e.SecondsLeft(Time.GetUtcNow().UtcDateTime))</div>
+    @if (arrived)
+    {
+        <div class="muted small-note">Mulai sesi, jual tiket, atau minta member login di PC ini.</div>
+    }
+    else
+    {
+        <button class="btn-arrive" disabled="@_busy" @onclick="ArriveAsync">✓ SUDAH DATANG</button>
+        <div class="ctl-grid">
+            <MudButton Variant="Variant.Outlined" Disabled="@(e.Extended || _busy)" OnClick="() => RunAsync(() => Queue.ExtendAsync(Session, e.Id))">@(e.Extended ? "Sudah ditambah" : $"+{QueueRules.HoldText(hold)}")</MudButton>
+            <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="() => RunAsync(() => Queue.SkipAsync(Session, e.Id))">Lewati</MudButton>
+        </div>
+    }
+    <MudButton Variant="Variant.Outlined" FullWidth="true" Disabled="_busy" OnClick="() => RunAsync(() => Queue.ReleaseAsync(Session, e.Id))">Lepas PC ini</MudButton>
+</div>
+@if (!arrived)
+{
+    <div class="muted small-note">Tombol jual terkunci sampai orangnya datang. PC mau dipakai orang lain? Klik <b>Lepas PC ini</b>.</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public QueueItem Hold { get; set; } = null!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private bool _busy;
+
+    private Task ArriveAsync() => RunAsync(async () =>
+    {
+        await Queue.ArriveAsync(Session, Hold.Id);
+        return $"{Hold.Name} datang. PC {Hold.PcNumber:00} siap dipakai, pilih cara mulai.";
+    });
+
+    private async Task RunAsync(Func<Task<string>> action)
+    {
+        _busy = true;
+        try
+        {
+            Snackbar.Add(await action(), Severity.Success);
+            await OnChanged.InvokeAsync();
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private static string Clock(long seconds) => $"{seconds / 60:00}:{seconds % 60:00}";
+}

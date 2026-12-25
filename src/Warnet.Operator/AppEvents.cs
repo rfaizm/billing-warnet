@@ -22,4 +22,8 @@ public sealed class AppEvents
     }
 
     public void ConfirmExit() => ExitConfirmed?.Invoke();
+
+    // Alur 9: "Tampilkan di TV" -> WPF opens (or brings forward) the TV window.
+    public event Action? TvRequested;
+    public void RequestTv() => TvRequested?.Invoke();
 }

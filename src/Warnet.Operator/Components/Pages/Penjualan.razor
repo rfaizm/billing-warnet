@@ -85,7 +85,7 @@
         _tab = 2;
         // Kosong PCs, and Offline PCs without a customer (Alur 6d "sesi tunggu": woken after payment). Not "Perlu dicek" / restarting.
         _freePcs = (await Dashboard.GetCardsAsync())
-            .Where(c => (c.Status == PcStatus.Kosong || (c.Status == PcStatus.Offline && c.SessionId is null)) && !c.NeedsCheck && !c.Restarting)
+            .Where(c => (c.Status == PcStatus.Kosong || (c.Status == PcStatus.Offline && c.SessionId is null)) && !c.NeedsCheck && !c.Restarting && c.Hold is null)   // Alur 9: not held for the queue
             .OrderBy(c => c.Status).ThenBy(c => c.Number).ToList();
     }
 

@@ -1,0 +1,285 @@
+@page "/antrean"
+@implements IDisposable
+@inject QueueService Queue
+@inject SessionTicker Ticker
+@inject OperatorSession Session
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject AppEvents Events
+@inject TimeProvider Time
+@inject PcControlService Control
+@inject DashboardService Dash
+
+@* Alur 9: three columns (Regular / Premium / VIP). The screen reads the queue snapshot (made once per second by the server). *@
+@{ var q = Queue.Snapshot; var now = Time.GetUtcNow().UtcDateTime; }
+<div class="queue-head">
+    <div class="muted">PC kosong → otomatis <b class="txt-white">ditahan @QueueRules.HoldText(q.HoldSeconds)</b> untuk orang pertama di kelasnya.</div>
+    <div class="row">
+        <MudButton Variant="Variant.Outlined" OnClick="Events.RequestTv">📺 Tampilkan di TV</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OpenAdd">+ Tambah antrean</MudButton>
+    </div>
+</div>
+
+<div class="qcols">
+    @foreach (var c in q.Classes)
+    {
+        var line = q.Line(c.ClassId);
+        var arrived = q.InClass(c.ClassId, QueueStatus.Arrived);
+        var missed = q.InClass(c.ClassId, QueueStatus.Missed);
+        <section class="qcol" style="--c:@ColorOf(c.Kind)" aria-label="Antrean @c.Name">
+            <div class="qcol-head"><h3>@c.Name.ToUpperInvariant()</h3><span class="muted">@line.Count menunggu</span></div>
+            <div class="muted small-note">
+                @if (c.FreePcNumbers.Count > 0)
+                {
+                    <b class="green-text">@c.FreePcNumbers.Count PC kosong</b>
+                }
+                else
+                {
+                    @SoonestText(c.ClassId)
+                }
+            </div>
+            @foreach (var e in arrived)
+            {
+                <div class="qe arr">
+                    <div class="qe-top"><div class="no">✓</div>@Who(e)</div>
+                    <div class="qe-state green-text">Sudah datang · PC @e.PcNumber?.ToString("00") · @Clock(e.SecondsLeft(now))</div>
+                    <div class="qe-btns"><MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="() => OpenPanel(e)">Buka panel PC @e.PcNumber?.ToString("00")</MudButton></div>
+                </div>
+            }
+            @for (var i = 0; i < line.Count; i++)
+            {
+                var e = line[i];
+                var no = i + 1;
+                <div class="qe @(e.Status == QueueStatus.Called ? "call" : "")">
+                    <div class="qe-top">
+                        <div class="no">#@no</div>@Who(e)
+                        @if (e.Status == QueueStatus.Waiting)
+                        {
+                            <button class="x-mini qe-del" title="Hapus" aria-label="Hapus @e.Name" @onclick="() => _confirm = e">✕</button>
+                        }
+                    </div>
+                    @if (e.Status == QueueStatus.Called)
+                    {
+                        <div class="qe-state gold-text">PC @e.PcNumber?.ToString("00") DITAHAN · @Clock(e.SecondsLeft(now))</div>
+                        <div class="qe-btns">
+                            <button class="btn-arrive" disabled="@_busy" @onclick="() => ArriveAsync(e)">✓ SUDAH DATANG</button>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@(e.Extended || _busy)" OnClick="() => RunAsync(() => Queue.ExtendAsync(Session, e.Id))">@(e.Extended ? "Sudah ditambah" : $"+{QueueRules.HoldText(q.HoldSeconds)}")</MudButton>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="_busy" OnClick="() => RunAsync(() => Queue.SkipAsync(Session, e.Id))">Lewati</MudButton>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="muted small-note">Menunggu @Minutes(e, now) mnt</div>
+                    }
+                </div>
+            }
+            @if (line.Count == 0 && arrived.Count == 0)
+            {
+                <p class="muted qe-empty">Tidak ada antrean.</p>
+            }
+            @if (missed.Count > 0)
+            {
+                <div class="step-label">Terlewat</div>
+                @foreach (var e in missed)
+                {
+                    <div class="qe off">
+                        <div class="qe-top">@Who(e)</div>
+                        <span class="tag-red">Terlewat · @(e.EndedAtUtc is { } end ? Fmt.Time(end) : "")</span>
+                        <div class="qe-btns"><MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="_busy" OnClick="() => RunAsync(() => Queue.RequeueAsync(Session, e.Id))">Masukkan lagi</MudButton></div>
+                    </div>
+                }
+            }
+            @if (SaleService.IsDebug)
+            {
+            <button class="dev-btn" title="DEV (Debug build): logout paksa PC kelas ini dengan sisa waktu paling sedikit" @onclick="() => DevFreeAsync(c)">DEV: PC @c.Name jadi kosong</button>
+            }
+        </section>
+    }
+</div>
+
+@if (q.DoneToday() is { Count: > 0 } done)
+{
+    <div class="card queue-done">
+        <div class="step-label">Selesai hari ini</div>
+        @foreach (var e in done)
+        {
+            <div class="done-row"><span>@(e.EndedAtUtc is { } end ? Fmt.Time(end) : "") · <b class="txt-white">@e.Name</b> · @q.ClassName(e.ClassId)</span><span class="muted">main di PC @e.PcNumber?.ToString("00")</span></div>
+        }
+    </div>
+}
+<p class="muted small-note">Antrean tetap ada saat ganti shift, dan kosong sendiri setelah tutup hari.</p>
+
+@if (_add is { } a)
+{
+    var free = q.Classes.FirstOrDefault(c => c.ClassId == a.ClassId)?.FreePcNumbers ?? [];
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:480px">
+            <div class="title" style="font-size:1.4rem;margin:0">TAMBAH ANTREAN</div>
+            <div class="muted small-note">Nama panggilan</div>
+            <MudTextField @bind-Value="a.Name" Placeholder="contoh: Rizal" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="20" AutoFocus="true" />
+            <div class="muted small-note">No HP (boleh kosong)</div>
+            <MudTextField @bind-Value="a.Phone" Placeholder="0812…" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="16" InputMode="InputMode.numeric" />
+            <div class="muted small-note">Kelas PC</div>
+            <div class="seg seg-full">
+                @foreach (var c in q.Classes)
+                {
+                    <button class="@(a.ClassId == c.ClassId ? "on" : "")" @onclick="() => { a.ClassId = c.ClassId; a.Error = null; }">@c.Name</button>
+                }
+            </div>
+            <div class="muted small-note">Daftar lewat</div>
+            <div class="seg seg-full">
+                <button class="@(a.Source == QueueSource.WalkIn ? "on" : "")" @onclick="() => a.Source = QueueSource.WalkIn">🚶 Walk-in</button>
+                <button class="@(a.Source == QueueSource.WhatsApp ? "on" : "")" @onclick="() => a.Source = QueueSource.WhatsApp">💬 WhatsApp</button>
+            </div>
+            @if (free.Count > 0)
+            {
+                <div class="note-orange">
+                    Ada <b>@free.Count PC @q.ClassName(a.ClassId) kosong</b> (@string.Join(", ", free.Take(4).Select(n => $"PC {n:00}"))).
+                    Orangnya sudah di sini? <b>Tidak perlu antre</b>, langsung mulai. Kalau tetap disimpan,
+                    <b>PC @free[0].ToString("00") langsung ditahan @QueueRules.HoldText(q.HoldSeconds)</b>.
+                </div>
+            }
+            else
+            {
+                <div class="muted">Jadi nomor <b class="txt-white">#@(q.Line(a.ClassId).Count + 1)</b> di @q.ClassName(a.ClassId). @SoonestText(a.ClassId)</div>
+            }
+            @if (a.Error is not null)
+            {
+                <div class="error">@a.Error</div>
+            }
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _add = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SaveAsync">SIMPAN</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_confirm is { } d)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:440px">
+            <div class="title" style="font-size:1.3rem;margin:0">Hapus @d.Name dari antrean?</div>
+            <div>Urutan di belakangnya maju satu.</div>
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _confirm = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_busy" OnClick="RemoveAsync">Hapus</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private sealed class AddForm
+    {
+        public string? Name, Phone, Error;
+        public int ClassId;
+        public QueueSource Source = QueueSource.WalkIn;
+    }
+
+    private AddForm? _add;
+    private QueueItem? _confirm;
+    private bool _busy;
+    private readonly Dictionary<int, (int PcNumber, int Minutes)?> _soonest = [];
+    private int _ticks;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadSoonestAsync();
+        Ticker.Ticked += Refresh;
+    }
+
+    // Every second: redraw from the snapshot (only the text that changed is sent to the screen).
+    // "Paling cepat kosong" is asked again every 15 seconds only.
+    private void Refresh() => InvokeAsync(async () =>
+    {
+        // Asked again when a PC was freed / held, else every 15 seconds.
+        var shape = string.Join(",", Queue.Snapshot.Classes.Select(c => c.FreePcNumbers.Count))
+            + string.Join(",", Queue.Snapshot.Items.Where(i => i.HoldsPc).Select(i => i.PcId));
+        if (++_ticks % 15 == 0 || shape != _shape) await LoadSoonestAsync();
+        _shape = shape;
+        StateHasChanged();
+    });
+
+    private string _shape = "";
+
+    private async Task LoadSoonestAsync()
+    {
+        foreach (var c in Queue.Snapshot.Classes.Where(c => c.FreePcNumbers.Count == 0))
+            _soonest[c.ClassId] = await Queue.SoonestFreeAsync(c.ClassId);
+    }
+
+    private string SoonestText(int classId) =>
+        _soonest.GetValueOrDefault(classId) is { } s ? $"Paling cepat kosong: PC {s.PcNumber:00} · ± {s.Minutes} mnt" : "Belum ada PC yang akan kosong.";
+
+    private void OpenAdd() => _add = new AddForm { ClassId = Queue.Snapshot.Classes.FirstOrDefault()?.ClassId ?? 1 };
+
+    private async Task SaveAsync()
+    {
+        var a = _add!;
+        _busy = true;
+        try
+        {
+            Snackbar.Add(await Queue.AddAsync(Session, a.Name, a.Phone, a.ClassId, a.Source), Severity.Success);
+            _add = null;
+        }
+        catch (InvalidOperationException ex) { a.Error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task ArriveAsync(QueueItem e)
+    {
+        _busy = true;
+        try
+        {
+            var pcId = await Queue.ArriveAsync(Session, e.Id);
+            Snackbar.Add($"{e.Name} datang. PC {e.PcNumber:00} siap dipakai, pilih cara mulai.", Severity.Success);
+            Nav.NavigateTo($"dashboard?pc={pcId}");
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private void OpenPanel(QueueItem e) => Nav.NavigateTo($"dashboard?pc={e.PcId}");
+
+    private async Task RemoveAsync()
+    {
+        var d = _confirm!;
+        await RunAsync(() => Queue.RemoveAsync(Session, d.Id));
+        _confirm = null;
+    }
+
+    private async Task RunAsync(Func<Task<string>> action)
+    {
+        _busy = true;
+        try { Snackbar.Add(await action(), Severity.Success); }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    // DEV ONLY (Debug build): free a PC of this class quickly (logout paksa the session with the least time left).
+    private async Task DevFreeAsync(QueueClass c)
+    {
+#if DEBUG
+        var pc = (await Dash.GetCardsAsync()).Where(x => x.PcClassId == c.ClassId && x.SessionId is not null && !x.Waiting)
+            .OrderBy(x => x.SecondsLeft).FirstOrDefault();
+        if (pc is null) { Snackbar.Add($"Tidak ada PC {c.Name} yang dipakai.", Severity.Info); return; }
+        await RunAsync(() => Control.ForceLogoutAsync(Session, pc.PcId));
+#else
+        await Task.CompletedTask;
+#endif
+    }
+
+    private static RenderFragment Who(QueueItem e) => @<div class="qe-who">
+        <div class="nm">@e.Name</div>
+        <div class="muted small-note">@(e.Source == QueueSource.WhatsApp ? "💬 WhatsApp" : "🚶 Walk-in")@if (e.Phone is { } p) { <br />@QueueRules.FormatPhone(p) }</div>
+    </div>;
+
+    private static int Minutes(QueueItem e, DateTime now) => Math.Max(0, (int)(now - e.QueuedAtUtc).TotalMinutes);
+
+    private static string Clock(long seconds) => $"{seconds / 60:00}:{seconds % 60:00}";
+
+    public static string ColorOf(SeatClass k) => k switch { SeatClass.Premium => "#FFC93C", SeatClass.Vip => "#c79bfa", _ => "#4FC3FF" };
+
+    public void Dispose() => Ticker.Ticked -= Refresh;
+}
