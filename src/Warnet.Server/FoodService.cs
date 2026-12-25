@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Warnet.Core;
 using Warnet.Infrastructure;
 
@@ -148,10 +148,12 @@ public sealed class FoodService(IDbContextFactory<WarnetDbContext> dbFactory, Ti
     }
 
     // Latest paid order of this PC (last 3 hours): the widget shows its status.
+    public const int PcStatusHours = 3;   // the PC widget shows a food order paid in the last 3 hours
+
     public async Task<FoodOrderView?> LatestForPcAsync(int pcId)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        var since = Now.AddHours(-3);
+        var since = Now.AddHours(-PcStatusHours);
         var order = await db.FoodOrders.Include(o => o.Items)
             .Where(o => o.PcId == pcId && o.Source == FoodSource.Pc && o.PaidAtUtc > since)
             .OrderByDescending(o => o.Id).FirstOrDefaultAsync();

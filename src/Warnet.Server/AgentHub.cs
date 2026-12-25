@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Warnet.Contracts;
@@ -90,8 +90,10 @@ public sealed class AgentNotifier(
 
     private void PushStates() => _ = Safe(async () =>
     {
-        foreach (var pcId in heartbeats.OnlinePcIds())
-            await hub.Clients.Group(AgentHub.Group(pcId)).PcState(await agents.GetStateAsync(pcId));
+        var online = heartbeats.OnlinePcIds().ToList();
+        if (online.Count == 0) return;
+        foreach (var (pcId, state) in await agents.GetStatesAsync(online))   // all online PCs in one go
+            await hub.Clients.Group(AgentHub.Group(pcId)).PcState(state);
     });
 
     private void OnWarned(int pcId, int minutes) => _ = Safe(() => hub.Clients.Group(AgentHub.Group(pcId)).ShowWarning(minutes));

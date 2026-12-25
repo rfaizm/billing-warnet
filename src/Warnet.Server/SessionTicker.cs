@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Warnet.Core;
 using Warnet.Infrastructure;
@@ -80,9 +80,12 @@ public sealed class SessionTicker(
 
         var warnings = new List<(int PcId, int Minutes)>();
 
-        foreach (var s in await db.Sessions.Where(s => s.State != SessionState.Ended).ToListAsync())
+        var running = await db.Sessions.Where(s => s.State != SessionState.Ended).ToListAsync();
+        var pcIds = running.Select(s => s.PcId).ToList();
+        var pcs = running.Count == 0 ? [] : await db.Pcs.AsNoTracking().Where(p => pcIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);   // one query, not one per PC
+        foreach (var s in running)
         {
-            var pc = await db.Pcs.SingleAsync(p => p.Id == s.PcId);
+            var pc = pcs[s.PcId];
             var batches = await SaleService.BatchesOfAsync(db, s, pc.PcClassId);
             s.Tick(batches, now, openPayments.IsOpen(s.PcId) || waiting.Contains(s.PcId));
             if (s.State == SessionState.Active && s.TakeWarning(s.SecondsLeft(batches, now)) is { } minutes)

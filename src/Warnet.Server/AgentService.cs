@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Warnet.Contracts;
 using Warnet.Core;
@@ -394,19 +394,50 @@ public sealed class AgentService(
 #endif
 
     // Everything the PC needs to show. Sent every second.
-    public async Task<PcStateDto> GetStateAsync(int pcId)
+    public async Task<PcStateDto> GetStateAsync(int pcId) => (await GetStatesAsync([pcId]))[pcId];
+
+    // The screens of several PCs at once (pushed every second): the shared data is read ONCE for all of them,
+    // instead of ~12 queries per PC. Same result as one PC at a time (GetStateAsync uses this too).
+    public async Task<Dictionary<int, PcStateDto>> GetStatesAsync(IReadOnlyCollection<int> pcIds)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var now = time.GetUtcNow().UtcDateTime;
-        var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
-        var cls = await db.PcClasses.SingleAsync(c => c.Id == pc.PcClassId);
+        var pcs = await db.Pcs.AsNoTracking().Where(p => pcIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+        var classes = await db.PcClasses.AsNoTracking().ToDictionaryAsync(c => c.Id);
         var featureOn = await MemberService.FeatureOnAsync(db);
-        var promo = featureOn ? await PromoAsync(db, cls) : null;
-        var session = await db.Sessions.SingleOrDefaultAsync(s => s.PcId == pcId && s.State != SessionState.Ended);
-        var order = await db.PendingOrders.Where(o => o.PcId == pcId && o.Status == OrderStatus.Pending && o.ExpiresAtUtc > now)
-            .FirstOrDefaultAsync();
-        var qrisId = await OpenQrisIdAsync(db, pcId, now);
-        var qris = qrisId is { } q ? await db.Payments.SingleAsync(p => p.Id == q) : null;
+        var promos = new Dictionary<int, string?>();
+        if (featureOn) foreach (var c in classes.Values) promos[c.Id] = await PromoAsync(db, c);
+        var sessions = (await db.Sessions.Where(s => pcIds.Contains(s.PcId) && s.State != SessionState.Ended).ToListAsync())
+            .GroupBy(s => s.PcId).ToDictionary(g => g.Key, g => g.Single());
+        var orders = (await db.PendingOrders.AsNoTracking()
+                .Where(o => pcIds.Contains(o.PcId) && o.Status == OrderStatus.Pending && o.ExpiresAtUtc > now).ToListAsync())
+            .GroupBy(o => o.PcId).ToDictionary(g => g.Key, g => g.First());
+        var openQris = await db.Payments.AsNoTracking()
+            .Where(p => p.PcId != null && pcIds.Contains(p.PcId.Value) && p.Status == PaymentStatus.Pending && p.Method == PaymentMethod.Qris
+                && p.ExpiresAtUtc > now)
+            .ToListAsync();
+        var qrisOf = openQris.Where(p => PcQrisKinds.Contains(p.Kind)).GroupBy(p => p.PcId!.Value).ToDictionary(g => g.Key, g => g.MaxBy(p => p.Id)!);
+        var foodQrisOf = openQris.Where(p => p.Kind == SaleKind.Food).GroupBy(p => p.PcId!.Value).ToDictionary(g => g.Key, g => g.MaxBy(p => p.Id)!);
+        var since = now.AddHours(-FoodService.PcStatusHours);
+        var latestFood = food is null || sessions.Count == 0 ? [] : (await db.FoodOrders.Include(o => o.Items)
+                .Where(o => o.PcId != null && pcIds.Contains(o.PcId.Value) && o.Source == FoodSource.Pc && o.PaidAtUtc > since).ToListAsync())
+            .GroupBy(o => o.PcId!.Value).ToDictionary(g => g.Key, g => g.MaxBy(o => o.Id)!);
+
+        var result = new Dictionary<int, PcStateDto>();
+        foreach (var pcId in pcIds)
+        {
+            var pc = pcs[pcId];
+            var cls = classes[pc.PcClassId];
+            result[pcId] = await StateAsync(db, now, pc, cls, featureOn, featureOn ? promos[cls.Id] : null, sessions.GetValueOrDefault(pcId),
+                orders.GetValueOrDefault(pcId), qrisOf.GetValueOrDefault(pcId), foodQrisOf.GetValueOrDefault(pcId), latestFood.GetValueOrDefault(pcId));
+        }
+        return result;
+    }
+
+    private async Task<PcStateDto> StateAsync(WarnetDbContext db, DateTime now, Pc pc, PcClass cls, bool featureOn, string? promo,
+        PcSession? session, PendingOrder? order, Payment? qris, Payment? fq, FoodOrder? fo)
+    {
+        var pcId = pc.Id;
         var orderDto = order is null ? null : ToDto(order);
         var qrisDto = qris is null ? null : new QrisDto(qris.Id, qris.QrString!, qris.Amount, qris.ExpiresAtUtc!.Value);
 
@@ -426,9 +457,9 @@ public sealed class AgentService(
         FoodStatusDto? foodStatus = null;
         if (food is not null)
         {
-            if (await food.OpenPcQrisAsync(pcId) is { } fq) foodQris = new QrisDto(fq.Id, fq.QrString!, fq.Amount, fq.ExpiresAtUtc!.Value);
-            if (await food.LatestForPcAsync(pcId) is { } fo)
-                foodStatus = new FoodStatusDto(fo.No!, fo.StatusText, fo.ItemsText, fo.Status is not (FoodStatus.New or FoodStatus.Cooking));
+            if (fq is not null) foodQris = new QrisDto(fq.Id, fq.QrString!, fq.Amount, fq.ExpiresAtUtc!.Value);
+            if (fo is not null && await FoodService.ViewAsync(db, fo) is { } v)
+                foodStatus = new FoodStatusDto(v.No!, v.StatusText, v.ItemsText, v.Status is not (FoodStatus.New or FoodStatus.Cooking));
         }
         var grace = session.State == SessionState.Grace;
 
