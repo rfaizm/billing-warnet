@@ -99,7 +99,7 @@
         <!-- Not connected to the server -->
         <Grid x:Name="ConnectingPanel" Background="#E60B0F1A">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                <ui:ProgressRing IsIndeterminate="True" Width="56" Height="56" />
+                <ui:ProgressRing x:Name="ConnectingRing" IsIndeterminate="True" Width="56" Height="56" />
                 <TextBlock Text="Menghubungkan ke server…" FontSize="20" Foreground="White" Margin="0,16,0,0" HorizontalAlignment="Center" />
                 <TextBlock x:Name="ConnectingPcText" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,4,0,0" />
             </StackPanel>

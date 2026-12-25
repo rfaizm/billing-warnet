@@ -51,8 +51,12 @@ public partial class MainWindow : Window
         };
     }
 
-    public void SetConnected(bool connected) =>
+    // The spinner only spins while it is shown (a hidden endless animation still costs CPU).
+    public void SetConnected(bool connected)
+    {
         ConnectingPanel.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
+        ConnectingRing.IsIndeterminate = !connected;
+    }
 
     // Back to the lock screen (logout, time over, started).
     public void ShowLock()

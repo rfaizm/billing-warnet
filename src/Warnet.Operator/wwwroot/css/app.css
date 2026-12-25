@@ -119,14 +119,16 @@ html, body {
 .st-kosong .pc-status { color: var(--green); }
 .st-dipakai .pc-status { color: var(--blue); }
 .st-masatenggang .pc-status, .st-masatenggang .pc-time { color: var(--gold); }
-.st-masatenggang { animation: blink 1s infinite alternate; }
-@keyframes blink { from { box-shadow: 0 0 0 0 rgba(255,165,21,0); } to { box-shadow: 0 0 12px 0 rgba(255,165,21,.45); } }
+/* Static glow, no endless animation: a blinking element keeps the web view drawing 60 times a second
+   (measured on the laptop: a cash order + 2 grace cards blinking: 109% -> 30% of one CPU core). */
+.st-masatenggang { box-shadow: 0 0 12px 0 rgba(255,165,21,.45); }
+
 .pc-time { font-family: "Rajdhani","Segoe UI",sans-serif; font-weight: 700; font-size: 1.4rem; color: #fff; }
 .pc-time.big { font-size: 2.4rem; }
 .side-panel { width: 440px; flex-shrink: 0; background: var(--sidebar); border: 1px solid var(--border);
               border-radius: 12px; padding: 20px; overflow-y: auto; max-height: calc(100vh - 112px); }
 .disabled-box { padding: 12px 14px; opacity: .55; }
-.pulse { animation: blink 1s infinite alternate; }
+.pulse { box-shadow: 0 0 12px 0 rgba(255,165,21,.45); }
 
 /* Package picker */
 .pkg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
@@ -247,7 +249,7 @@ table.sales td.num { text-align: right; color: #fff; }
 /* Alur 3: cash orders */
 .badge { background: var(--gold); color: #0B0F1A; border-radius: 999px; padding: 0 8px; font-size: .75rem; font-weight: 700; }
 .bell { color: var(--muted); text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
-.bell.on { color: #0B0F1A; background: var(--gold); border-color: var(--gold); animation: blink 1s infinite alternate; }
+.bell.on { color: #0B0F1A; background: var(--gold); border-color: var(--gold); box-shadow: 0 0 12px 0 rgba(255,165,21,.45); }
 table.orders td { padding: 10px 6px; }
 .order-code { font-family: Consolas, monospace; font-size: 1.4rem; font-weight: 700; color: #fff; letter-spacing: 3px; }
 td.actions { text-align: right; white-space: nowrap; }
