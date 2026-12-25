@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Warnet.Core;
 
@@ -99,6 +99,7 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
         {
             e.HasIndex(x => x.OrderId).IsUnique();
             e.HasIndex(x => x.ShiftId);
+            e.HasIndex(x => new { x.Status, x.PcId });   // open (Pending) payments: checked every second
         });
         m.Entity<LedgerEntry>(e => e.HasIndex(x => x.ShiftId));
         m.Entity<LedgerVoid>(e => e.HasIndex(x => x.LedgerEntryId).IsUnique()); // a line can be cancelled only once
@@ -130,6 +131,7 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             e.HasIndex(x => x.No).IsUnique();         // P003 / M012 never twice (null while not paid)
             e.HasIndex(x => x.PaymentId).IsUnique();
             e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.PcId);                     // food status on a PC screen (every second)
             e.HasMany(x => x.Items).WithOne().HasForeignKey(i => i.FoodOrderId);
         });
         m.Entity<BlockedApp>(e =>

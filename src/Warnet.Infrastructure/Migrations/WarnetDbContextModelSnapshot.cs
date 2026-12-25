@@ -191,6 +191,8 @@ namespace Warnet.Infrastructure.Migrations
                     b.HasIndex("PaymentId")
                         .IsUnique();
 
+                    b.HasIndex("PcId");
+
                     b.HasIndex("Status");
 
                     b.ToTable("FoodOrders");
@@ -671,6 +673,8 @@ namespace Warnet.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("ShiftId");
+
+                    b.HasIndex("Status", "PcId");
 
                     b.ToTable("Payments");
                 });
