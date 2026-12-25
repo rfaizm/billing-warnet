@@ -334,9 +334,13 @@
     {
         _poll?.Cancel();
         var id = _qris!.Id;
+#if DEBUG   // DEV ONLY: the simulation does not exist in a Release build (the button is hidden there too)
         await Sales.SimulateQrisPaidAsync(id, Session.Operator?.DisplayName ?? "");
         Finish(await Food.ResultAsync(id));
         await LoadAsync();
+#else
+        await Task.CompletedTask;
+#endif
     }
 
     private void Finish(FoodSaleResult r)
