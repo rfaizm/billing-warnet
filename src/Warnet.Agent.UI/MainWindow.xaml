@@ -24,6 +24,11 @@
                     </StackPanel>
                 </DockPanel>
 
+                <!-- Alur 10: e.g. "Koneksi terputus terlalu lama. Sisa waktu kamu sudah disimpan ... Silakan login lagi." -->
+                <Border x:Name="LockNoteBox" BorderBrush="{StaticResource Gold}" BorderThickness="1" CornerRadius="10" Padding="14,10"
+                        Margin="0,0,0,20" MaxWidth="824" Visibility="Collapsed">
+                    <TextBlock x:Name="LockNoteText" Foreground="{StaticResource Gold}" FontSize="16" TextWrapping="Wrap" />
+                </Border>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <!-- Member -->
                     <Border x:Name="MemberBox" Style="{StaticResource CardBorder}" Width="400" Margin="0,0,24,0">
@@ -96,11 +101,25 @@
             </Border>
         </Grid>
 
-        <!-- Not connected to the server -->
-        <Grid x:Name="ConnectingPanel" Background="#E60B0F1A">
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                <ui:ProgressRing x:Name="ConnectingRing" IsIndeterminate="True" Width="56" Height="56" />
-                <TextBlock Text="Menghubungkan ke server…" FontSize="20" Foreground="White" Margin="0,16,0,0" HorizontalAlignment="Center" />
+        <!-- Alur 10 PC-10: not connected to the server (LAN cable, switch, the operator app is closed). No buttons.
+             The customer's apps stay open behind this window. -->
+        <Grid x:Name="ConnectingPanel" Background="{StaticResource Bg}">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="640">
+                <TextBlock HorizontalAlignment="Center" FontSize="56" FontWeight="Bold">
+                    <Run Text="C" Foreground="{StaticResource Blue}" /><Run Text="3" Foreground="{StaticResource Gold}" /><Run Text="NeT" Foreground="{StaticResource Silver}" />
+                </TextBlock>
+                <Grid Width="72" Height="72" Margin="0,24,0,0" HorizontalAlignment="Center">
+                    <Ellipse Stroke="{StaticResource Gold}" StrokeThickness="2" Opacity="0.7" />
+                    <ui:ProgressRing x:Name="ConnectingRing" IsIndeterminate="True" Width="56" Height="56" Foreground="{StaticResource Blue}" />
+                </Grid>
+                <TextBlock Text="MENGHUBUNGKAN KE SERVER…" FontSize="28" FontWeight="Bold" Foreground="White" Margin="0,20,0,0" HorizontalAlignment="Center" />
+                <TextBlock x:Name="ConnectingCalmText" Text="Tenang, waktu kamu tidak berkurang selama layar ini tampil." FontSize="18"
+                           Foreground="{StaticResource Silver}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0" HorizontalAlignment="Center" />
+                <TextBlock x:Name="ConnectingTimeText" FontSize="36" FontWeight="Bold" Foreground="White" Margin="0,16,0,0" HorizontalAlignment="Center" />
+                <Border BorderBrush="{StaticResource Gold}" BorderThickness="1" CornerRadius="14" Padding="14,4" Margin="0,16,0,0" HorizontalAlignment="Center">
+                    <TextBlock x:Name="ConnectingTriesText" Foreground="{StaticResource Gold}" FontSize="15" />
+                </Border>
+                <TextBlock Text="Lebih dari 2 menit? Panggil operator." Foreground="{StaticResource Muted}" FontSize="15" Margin="0,16,0,0" HorizontalAlignment="Center" />
                 <TextBlock x:Name="ConnectingPcText" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,4,0,0" />
             </StackPanel>
         </Grid>

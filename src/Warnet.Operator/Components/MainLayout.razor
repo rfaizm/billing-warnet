@@ -11,6 +11,9 @@
 @inject FoodService Food
 @inject StockService StockSvc
 @inject QueueService Queue
+@inject InternetMonitor Internet
+@inject ConnectionService Connection
+@inject DashboardService Dash
 @inject ISnackbar Snackbar
 
 @* Layout after login: sidebar on the left, top bar, page in the middle. *@
@@ -70,6 +73,8 @@
                         <span class="owner-chip">Mode owner · @Gate.Remaining.ToString(@"mm\:ss") · <a @onclick="Gate.Lock">Kunci</a></span>
                     }
                     <div class="muted">Operator: <b>@op.DisplayName</b> · Shift sejak @Fmt.DateAndTime(shift.OpenedAtUtc)</div>
+                    @* Alur 10: internet state. Debug build: click to pretend the internet is down (QRIS off). *@
+                    <button class="net-chip @(Internet.Online ? "" : "down")" title="@(SaleService.IsDebug ? "DEV: klik untuk simulasi internet mati / hidup" : "Cek tiap 20 detik")" @onclick="ToggleDevInternet">Internet: @(Internet.Online ? "Online" : "Mati")</button>
                     @if (_queueCalled > 0)
                     {
                         <a class="bell call" href="antrean" title="PC ditahan, panggil orangnya">📣 Panggil <b>@_queueCalled</b></a>
@@ -78,7 +83,25 @@
                     <a class="bell @(_foodOrders > 0 ? "on" : "")" href="pesanan-makanan" title="Pesanan makanan belum diantar">🍜 <b>@_foodOrders</b></a>
                 </div>
             </header>
-            <section class="content">@Body</section>
+            <section class="content">
+                @* Alur 10: once after login: how long the app was off and how many PCs came back. *@
+                @if (Connection.Previous is { } prev && !_prevDismissed)
+                {
+                    <div class="note-orange app-note">
+                        <div>
+                            Aplikasi tadi <b>@(prev.How == ConnectionService.HowClosed ? "ditutup" : prev.How == ConnectionService.HowCrash ? "crash" : "mati mendadak (listrik / dipaksa tutup)")</b>
+                            selama <b>@Duration(prev.Downtime)</b> (@Fmt.Time(prev.LastAliveUtc) – @Fmt.Time(prev.StartedUtc)).
+                            Waktu pelanggan tidak berkurang selama itu.
+                            @if (prev.SessionsAtStart > 0)
+                            {
+                                <text> PC dipakai yang sudah tersambung lagi: <b>@_backCount dari @prev.SessionsAtStart</b>.</text>
+                            }
+                        </div>
+                        <button class="x-mini" aria-label="Tutup catatan" @onclick="() => _prevDismissed = true">✕</button>
+                    </div>
+                }
+                @Body
+            </section>
         </div>
     </div>
 }
@@ -96,7 +119,9 @@
     private int _openOrders; // cash orders waiting at the counter
     private int _foodOrders; // food orders not delivered yet (Alur 8)
     private int _lowStock;   // active products low / empty
-    private int _queueOpen, _queueCalled;   // Alur 9: waiting + called / called (from the queue snapshot, no query)
+    private int _queueOpen, _queueCalled;
+    private bool _prevDismissed;   // Alur 10: the note about the previous run
+    private int _backCount;   // Alur 9: waiting + called / called (from the queue snapshot, no query)
     private int _newPcFood = -1;
     private bool _memberFeature = true;
     private string? _gateWasOpen;
@@ -121,6 +146,8 @@
         _lowStock = await StockSvc.LowCountAsync();
         _queueOpen = Queue.Snapshot.OpenCount;
         _queueCalled = Queue.Snapshot.CalledCount;
+        if (Connection.Previous is not null && !_prevDismissed)
+            _backCount = (await Dash.GetCardsAsync()).Count(c => c.SessionId is not null && !c.Waiting && c.Online);
         // A new food order from a customer PC: play a sound (the operator may be looking away).
         var newPc = (await Food.ListAsync(activeOnly: true)).Count(o => o.Source == FoodSource.Pc && o.Status == FoodStatus.New);
         if (_newPcFood >= 0 && newPc > _newPcFood) System.Media.SystemSounds.Exclamation.Play();
@@ -157,6 +184,17 @@
         Snackbar.Add($"🔔 PC {pcNumber:00} ditahan untuk {name}. Panggil orangnya!", Severity.Warning);
         System.Media.SystemSounds.Exclamation.Play();
     });
+
+    private void ToggleDevInternet()
+    {
+#if DEBUG
+        Internet.DevDown = !Internet.DevDown;
+        Snackbar.Add(Internet.DevDown ? "DEV: internet dianggap MATI. QRIS tidak tersedia." : "DEV: internet hidup lagi.", Severity.Info);
+#endif
+    }
+
+    private static string Duration(TimeSpan t) =>
+        t.TotalHours >= 1 ? $"{(int)t.TotalHours} jam {t.Minutes} menit" : t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} menit" : $"{Math.Max(1, (int)t.TotalSeconds)} detik";
 
     private Task LockAsync() => Ops.LockAsync(Session, "tombol kunci layar");
 

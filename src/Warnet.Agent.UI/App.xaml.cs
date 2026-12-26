@@ -50,7 +50,7 @@ public partial class App : Application
         MainWindow = _main;
 
         _client.StateChanged += OnState;
-        _client.ConnectionChanged += _main.SetConnected;
+        _client.ConnectionChanged += OnConnection;
         _client.Warning += _widget.ShowWarning;
         _client.PurchaseCompleted += p =>
         {
@@ -106,9 +106,30 @@ public partial class App : Application
         _screen = null; // the next state draws everything again
     }
 
+    // Alur 10: lost the server (cable, switch, operator app closed): the big window comes over the customer's apps
+    // (they stay open) with PC-10. Back: the next state from the server decides the screen again.
+    private void OnConnection(bool connected)
+    {
+        _main.SetConnected(connected, _client.State);
+        if (connected) { _screen = null; return; }
+        _topUp?.Close();
+        _food?.Close();
+        _widget.Hide();
+        _main.Show();
+        _main.Activate();
+    }
+
+    private string? _lastNotice;
+
     // The server says what to show: lock screen, playing (widget), grace, paused, or "dicek".
     private void OnState(PcStateDto s)
     {
+        // Alur 10: "Tersambung lagi. Waktu kamu tidak berkurang." (shown once while playing; the lock screen shows its own note)
+        if (s.Notice != _lastNotice)
+        {
+            _lastNotice = s.Notice;
+            if (s.Notice is { } n && s.Screen == PcScreen.Playing) _widget.ShowBanner(n, isWarning: false);
+        }
         if (DateTime.UtcNow < _commandUntil) return; // restart / shutdown screen stays
         var changed = s.Screen != _screen;
         _screen = s.Screen;

@@ -17,6 +17,9 @@
 // Alur 8: type in this window while it runs (the PC must be playing):
 //   makan 7      PC 07 orders 1 of the first food in stock and pays it (QRIS simulation, Debug server)
 //   makan 7 qr   PC 07 orders but does NOT pay: the QR stays open (stock is held, until it expires)
+//
+// Alur 10 (koneksi putus): pretend a LAN cable is pulled out / plugged in again (no heartbeat, connection closed):
+//   putus 7      putus 1-6      sambung 7      sambung semua
 using Microsoft.AspNetCore.SignalR.Client;
 using System.Net.Http.Json;
 using Warnet.Contracts;
@@ -38,12 +41,23 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
 
 Console.WriteLine($"FakeAgent: {pcs.Count} PC ke {server}. Ctrl+C untuk berhenti. Ketik \"makan 7\" untuk pesan makanan dari PC 07.");
 var conns = new System.Collections.Concurrent.ConcurrentDictionary<int, HubConnection>();
+var cut = new System.Collections.Concurrent.ConcurrentDictionary<int, bool>();   // Alur 10: "cable out"
 _ = Task.Run(async () =>
 {
     while (Console.ReadLine() is { } line)
     {
         var parts = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts is not ["makan", var pcText, ..] || !int.TryParse(pcText, out var n)) { if (line.Trim().Length > 0) Console.WriteLine("Perintah: makan <nomor PC> [qr]"); continue; }
+        if (parts is ["putus", var cutList])
+        {
+            foreach (var n2 in ParsePcs(cutList).Where(pcs.Contains)) { cut[n2] = true; Console.WriteLine($"PC {n2:00}: kabel dicabut (simulasi)"); }
+            continue;
+        }
+        if (parts is ["sambung", var joinList])
+        {
+            foreach (var n2 in joinList == "semua" ? cut.Keys.ToList() : ParsePcs(joinList)) if (cut.TryRemove(n2, out _)) Console.WriteLine($"PC {n2:00}: kabel dicolok lagi");
+            continue;
+        }
+        if (parts is not ["makan", var pcText, ..] || !int.TryParse(pcText, out var n)) { if (line.Trim().Length > 0) Console.WriteLine("Perintah: makan <nomor PC> [qr] · putus <PC> · sambung <PC | semua>"); continue; }
         if (!conns.TryGetValue(n, out var c) || c.State != HubConnectionState.Connected) { Console.WriteLine($"PC {n:00} tidak terhubung."); continue; }
         try
         {
@@ -143,6 +157,10 @@ async Task RunPcAsync(int number, CancellationToken ct)
                 }
             }
             else if (DateTimeOffset.UtcNow < offUntil) { /* restarting / booting */ }
+            else if (cut.ContainsKey(number))
+            {
+                if (conn.State != HubConnectionState.Disconnected) await conn.StopAsync();   // cable out: nothing reaches the server
+            }
             else
             {
                 if (conn.State == HubConnectionState.Disconnected)

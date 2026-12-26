@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.AspNetCore.Builder;
@@ -27,17 +28,21 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        // 1. Only one copy of the app may run (it is also the server).
-        _singleInstance = new Mutex(true, @"Local\Warnet.Operator", out var isFirst);
+        // 1. Only one copy of the app may run (it is also the server). A second start shows the hidden window.
+        //    After a crash the new copy waits a little for the old one to be gone.
+        _singleInstance = new Mutex(true, MutexName, out var isFirst);
+        if (!isFirst && e.Args.Contains(AfterCrashArg))
+            isFirst = WaitForMutex(_singleInstance);
         if (!isFirst)
         {
-            MessageBox.Show("Aplikasi Billing Warnet sudah berjalan.\nCek ikon di pojok kanan bawah (tray).",
-                "Billing Warnet C3NeT", MessageBoxButton.OK, MessageBoxImage.Information);
+            using var show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+            show.Set();
             _singleInstance = null;
             Shutdown();
             return;
         }
         base.OnStartup(e);
+        ListenForShowRequests();
 
         // 2. Settings. Midtrans keys come from "dotnet user-secrets" (never from a file in git).
         var config = new ConfigurationBuilder().AddUserSecrets<App>(optional: true).Build();
@@ -56,6 +61,8 @@ public partial class App : Application
         services.AddMudServices();
         // WARNET_DB (optional, for testing): use another database file instead of the real one.
         var dbPath = Environment.GetEnvironmentVariable("WARNET_DB") ?? WarnetDbContext.DefaultDbPath;
+        _crashLog = Path.Combine(Path.GetDirectoryName(dbPath)!, "logs", "crash.log");
+        WatchCrashes();
         services.AddWarnetServer(dbPath, midtrans);
         services.AddSingleton<AppEvents>();
 #if DEBUG
@@ -71,6 +78,7 @@ public partial class App : Application
 
         var events = sp.GetRequiredService<AppEvents>();
         events.ExitConfirmed += () => Dispatcher.Invoke(ExitForReal);
+        events.CrashRequested += () => Dispatcher.BeginInvoke(() => throw new InvalidOperationException("DEV: simulasi crash dari Pengaturan."));
         events.TvRequested += () => Dispatcher.BeginInvoke(() => OpenTv(sp));
 
         // 4. Start the server + background jobs (session clock, QRIS checks, PC notifications).
@@ -107,8 +115,9 @@ public partial class App : Application
     private void CreateTray(AppEvents events)
     {
         var menu = new System.Windows.Forms.ContextMenuStrip();
-        menu.Items.Add("Buka", null, (_, _) => ShowWindow());
-        menu.Items.Add("Keluar…", null, (_, _) => { ShowWindow(); events.RequestExit(); });
+        // Alur 10: the only way out from the tray asks the operator password (the exit dialog).
+        menu.Items.Add("Buka aplikasi", null, (_, _) => ShowWindow());
+        menu.Items.Add("Tutup aplikasi…", null, (_, _) => { ShowWindow(); events.RequestExit(); });
 
         _tray = new System.Windows.Forms.NotifyIcon
         {
@@ -185,6 +194,9 @@ public partial class App : Application
     private void ExitForReal()
     {
         _exiting = true;
+        // Alur 10: remember that the app was closed on purpose (the note after the next login says so).
+        try { var conn = _web?.Services.GetRequiredService<ConnectionService>(); if (conn is not null) Task.Run(() => conn.MarkExitAsync(ConnectionService.HowClosed)).Wait(TimeSpan.FromSeconds(3)); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"MarkExit: {ex.Message}"); }
         _tv?.Close();
         _tray?.Dispose();
         _tray = null;
@@ -197,6 +209,90 @@ public partial class App : Application
         _tray?.Dispose();
         _singleInstance?.ReleaseMutex();
         base.OnExit(e);
+    }
+
+    // ================= Alur 10: one copy, crash log, automatic restart =================
+
+    private const string MutexName = @"Local\Warnet.Operator";
+    private const string ShowEventName = @"Local\Warnet.Operator.Show";
+    private const string AfterCrashArg = "--after-crash";
+    private const int MaxRestarts = 3;
+    private static readonly TimeSpan RestartPeriod = TimeSpan.FromMinutes(5);
+    private string _crashLog = Path.Combine(Path.GetTempPath(), "warnet-crash.log");
+    private int _crashing;
+
+    private static bool WaitForMutex(Mutex mutex)
+    {
+        try { return mutex.WaitOne(TimeSpan.FromSeconds(15)); }
+        catch (AbandonedMutexException) { return true; }   // the crashed copy did not release it: it is ours now
+    }
+
+    // A second start of the app signals this event: show the (maybe hidden) window.
+    private void ListenForShowRequests()
+    {
+        var show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+        var thread = new Thread(() =>
+        {
+            while (show.WaitOne()) Dispatcher.BeginInvoke(ShowWindow);
+        }) { IsBackground = true, Name = "show-window" };
+        thread.Start();
+    }
+
+    private void WatchCrashes()
+    {
+        DispatcherUnhandledException += (_, e) => { e.Handled = true; Crash(e.Exception); };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Crash(e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => { e.SetObserved(); Log("unobserved task (app keeps running)", e.Exception); };
+    }
+
+    // Crash: write it down, mark the run as "crash", then start again (at most 3 times in 5 minutes, never a loop).
+    // No scheduled task, Run key or service is used: the app restarts itself (the installer comes in Alur 11).
+    private void Crash(Exception? ex)
+    {
+        if (Interlocked.Exchange(ref _crashing, 1) == 1) return;
+        Log("CRASH", ex);
+        try { var conn = _web?.Services.GetRequiredService<ConnectionService>(); if (conn is not null) Task.Run(() => conn.MarkExitAsync(ConnectionService.HowCrash)).Wait(TimeSpan.FromSeconds(3)); } catch { }
+        var restart = RecentRestarts() < MaxRestarts;
+        if (restart)
+        {
+            File.AppendAllText(RestartsFile, DateTime.UtcNow.ToString("O") + Environment.NewLine);
+            try
+            {
+                var args = Environment.GetCommandLineArgs().Skip(1).Where(a => a != AfterCrashArg).Append(AfterCrashArg);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = false });
+            }
+            catch (Exception startError) { Log("restart failed", startError); restart = false; }
+        }
+        if (!restart)
+            MessageBox.Show($"Aplikasi Billing Warnet berhenti karena error ({MaxRestarts}x dalam {RestartPeriod.TotalMinutes:0} menit).\nCatatan: {_crashLog}\nWaktu pelanggan berhenti, tidak berkurang. Buka aplikasi lagi.",
+                "Billing Warnet C3NeT", MessageBoxButton.OK, MessageBoxImage.Error);
+        _tray?.Dispose();
+        try { _web?.StopAsync().Wait(TimeSpan.FromSeconds(2)); } catch { }
+        try { _singleInstance?.ReleaseMutex(); } catch { }
+        Environment.Exit(1);
+    }
+
+    private string RestartsFile => Path.Combine(Path.GetDirectoryName(_crashLog)!, "restarts.txt");
+
+    private int RecentRestarts()
+    {
+        try
+        {
+            if (!File.Exists(RestartsFile)) return 0;
+            return File.ReadAllLines(RestartsFile)
+                .Count(l => DateTime.TryParse(l, null, System.Globalization.DateTimeStyles.RoundtripKind, out var at) && DateTime.UtcNow - at < RestartPeriod);
+        }
+        catch { return 0; }
+    }
+
+    private void Log(string what, Exception? ex)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_crashLog)!);
+            File.AppendAllText(_crashLog, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {what}: {ex}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch { /* nowhere to write: nothing more to do */ }
     }
 
     // Windows API: time (ms tick) of the last mouse or keyboard input on this PC.

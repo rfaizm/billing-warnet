@@ -1,0 +1,94 @@
+@using Warnet.Infrastructure
+@inject PcControlService Control
+@inject OperatorSession Session
+@inject ISnackbar Snackbar
+
+@* Alur 10: the dashboard panel of a PC that lost its connection during a session. *@
+@{ var lost = Card.Lost!; var guest = Card.UserLabel == "Tamu"; }
+<div class="@(lost.NeedsDecision ? "refused" : "note-orange") stack">
+    <div><b>@(lost.NeedsDecision ? "Perlu keputusan" : "Koneksi terputus")</b> · sejak @Clock(lost.SecondsAway) lalu</div>
+    <div>Sisa waktu <b>@Fmt.Clock(Card.SecondsLeft)</b> · <b>waktu berhenti</b></div>
+    <div class="small-note">
+        @if (lost.NeedsDecision)
+        {
+            <text>Sudah lewat @Window(lost.WindowSeconds). Tamu tanpa tiket: sesi tidak diakhiri sendiri. Pilih di bawah. Kalau PC tersambung lagi sebelum dipilih, sesi lanjut.</text>
+        }
+        else if (lost.EndsAtLimit)
+        {
+            <text>Kalau belum tersambung dalam @Clock(Math.Max(0, lost.WindowSeconds - lost.SecondsAway)): sesi selesai, sisa waktu disimpan di @(Card.UserLabel?.StartsWith("Tiket") == true ? "tiket" : "akun member").</text>
+        }
+        else
+        {
+            <text>Kalau belum tersambung dalam @Clock(Math.Max(0, lost.WindowSeconds - lost.SecondsAway)): perlu keputusan operator (sesi tidak diakhiri sendiri).</text>
+        }
+    </div>
+</div>
+<div class="step-label">Cek dulu</div>
+<ul class="checklist">
+    <li>PC menyala? (layar "Menghubungkan ke server…")</li>
+    <li>Kabel LAN tercolok di PC dan di switch?</li>
+    <li>Lampu port switch menyala / berkedip?</li>
+</ul>
+<div class="ctl-grid">
+    @if (guest)
+    {
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_busy" OnClick="TicketAsync">Jadikan tiket</MudButton>
+    }
+    <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="_busy" OnClick="() => _confirm = true">Akhiri sesi</MudButton>
+</div>
+<div class="muted small-note">Pindah ke PC lain ada di bawah (kelas sama, sisa waktu ikut pindah).</div>
+
+@if (_confirm)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:460px">
+            <div class="title" style="font-size:1.3rem;margin:0">Akhiri sesi PC @Card.Number.ToString("00")?</div>
+            @if (guest)
+            {
+                <div class="red-text"><b>Tamu tanpa tiket: sisa waktu @Fmt.Clock(Card.SecondsLeft) hilang.</b> Mau disimpan? Pakai "Jadikan tiket".</div>
+            }
+            else
+            {
+                <div>Sisa waktu @Fmt.Clock(Card.SecondsLeft) tetap tersimpan di @(Card.UserLabel?.StartsWith("Tiket") == true ? "tiket" : "akun member").</div>
+            }
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _confirm = false">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_busy" OnClick="EndAsync">Akhiri sesi</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+
+@code {
+    [Parameter, EditorRequired] public PcCard Card { get; set; } = null!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public EventCallback<(TicketDocument Doc, int Id)> OnTicket { get; set; }   // the page shows it (this panel closes)
+
+    private bool _busy, _confirm;
+
+    private async Task EndAsync()
+    {
+        _busy = true;
+        try { Snackbar.Add(await Control.EndDisconnectedAsync(Session, Card.PcId), Severity.Success); }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Warning); }   // e.g. the PC came back meanwhile
+        finally { _busy = false; _confirm = false; }
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task TicketAsync()
+    {
+        _busy = true;
+        try
+        {
+            await OnTicket.InvokeAsync(await Control.MakeReplacementTicketAsync(Session, Card.PcId));
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Warning); await OnChanged.InvokeAsync(); }
+        finally { _busy = false; }
+    }
+
+
+    private static string Window(int seconds) => seconds % 60 == 0 ? $"{seconds / 60} menit" : $"{seconds} detik";
+
+    private static string Clock(long seconds) => seconds >= 3600 ? Fmt.Clock(seconds) : $"{seconds / 60:00}:{seconds % 60:00}";
+}

@@ -2,6 +2,7 @@
 @inject OperatorSession Session
 @inject OperatorService Ops
 @inject AppEvents Events
+@inject DashboardService Dash
 
 @* "Tutup aplikasi": closing the app stops the server, so it needs a password. *@
 @if (Events.ExitDialogOpen)
@@ -10,6 +11,7 @@
         <div class="card exit-card stack">
             <h2 class="title" style="font-size:1.4rem">Keluar dari aplikasi?</h2>
             <div class="danger"><MudIcon Icon="@Icons.Material.Filled.Warning" Size="Size.Small" /> Semua PC akan terkunci. Shift tetap terbuka.</div>
+            <div>PC sedang dipakai: <b>@_inUse</b>. Waktu mereka berhenti dan lanjut saat aplikasi dibuka lagi (tidak berkurang).</div>
 
             <EditForm Model="this" OnSubmit="SubmitAsync">
                 @if (Session.Operator is { } op)
@@ -41,6 +43,11 @@
     private bool _error;
     private bool _busy;
 
+    private int _inUse;
+
+    protected override async Task OnParametersSetAsync() =>
+        _inUse = Events.ExitDialogOpen ? (await Dash.GetCardsAsync()).Count(c => c.SessionId is not null) : 0;
+
     protected override void OnInitialized()
     {
         Events.Changed += Redraw;
@@ -64,7 +71,11 @@
         if (ok) Events.ConfirmExit();
     }
 
-    private void Redraw() => InvokeAsync(StateHasChanged);
+    private void Redraw() => InvokeAsync(async () =>
+    {
+        if (Events.ExitDialogOpen) _inUse = (await Dash.GetCardsAsync()).Count(c => c.SessionId is not null);
+        StateHasChanged();
+    });
 
     public void Dispose()
     {

@@ -7,6 +7,7 @@
 @inject OperatorSession Session
 @inject ISnackbar Snackbar
 @inject TimeProvider Time
+@using Warnet.Infrastructure
 
 @* All PCs, live. Click a card to open the side panel. *@
 <div class="dash">
@@ -62,21 +63,41 @@
             }
         </div>
 
+        @* Alur 10: several PCs lost the connection at once -> probably the switch / main cable. No blinking. *@
+        @{ var lost = _cards.Where(c => c.Lost is not null).ToList(); var decide = lost.Where(c => c.Lost!.NeedsDecision).ToList(); }
+        @if (lost.Count >= 3)
+        {
+            <div class="refused lost-warning">
+                ⚠ <b>@lost.Count PC terputus bersamaan:</b> @string.Join(", ", lost.Select(c => $"PC {c.Number:00}")).
+                <b>Kemungkinan switch atau kabel utama.</b> Cek lampu switch dan kabel ke router.
+            </div>
+        }
+        @if (decide.Count > 0)
+        {
+            <div class="refused lost-warning">
+                <b>Perlu keputusan operator:</b>
+                @foreach (var d in decide)
+                {
+                    <button class="chip" @onclick="() => _selectedId = d.PcId">PC @d.Number.ToString("00") · @d.UserLabel</button>
+                }
+            </div>
+        }
+
         <div class="pc-grid">
             @foreach (var c in Visible)
             {
-                <div class="pc-card cls-@c.Kind.ToString().ToLower() st-@(c.Hold is not null ? "ditahan" : c.Status.ToString().ToLower()) @(c.PcId == _selectedId ? "selected" : "")"
+                <div class="pc-card cls-@c.Kind.ToString().ToLower() st-@(c.Lost is { } l ? (l.NeedsDecision ? "keputusan" : "terputus") : c.Hold is not null ? "ditahan" : c.Status.ToString().ToLower()) @(c.PcId == _selectedId ? "selected" : "")"
                      @onclick="() => _selectedId = c.PcId">
                     <div class="pc-top">
                         <span class="pc-num">PC @c.Number.ToString("00")</span>
                         <span class="cls-badge">@c.ClassName</span>
                     </div>
-                    <div class="pc-status">@(c.Hold is not null ? "Ditahan" : StatusText(c.Status))
-                        @if (c.Hold is null && c.Flag is { } flag)
+                    <div class="pc-status">@(c.Lost is not null ? c.Flag : c.Hold is not null ? "Ditahan" : StatusText(c.Status))
+                        @if (c.Hold is null && c.Lost is null && c.Flag is { } flag)
                         {
                             <span class="flag @FlagClass(c)">@flag</span>
                         }
-                        @if (!c.Online && c.Status != PcStatus.Offline && !c.Waiting)
+                        @if (!c.Online && c.Status != PcStatus.Offline && !c.Waiting && c.Lost is null)
                         {
                             <span class="offline-tag" title="Agent PC tidak terhubung">offline</span>
                         }
@@ -88,6 +109,11 @@
                     else if (c.Status is PcStatus.Kosong or PcStatus.Offline)
                     {
                         <div class="pc-time muted">—</div>
+                    }
+                    else if (c.Lost is { } lc)
+                    {
+                        <div class="muted">@c.UserLabel</div>
+                        <div class="pc-lost @(lc.NeedsDecision ? "red-text" : "")">@(lc.NeedsDecision ? "Perlu keputusan" : "Waktu berhenti") · @Fmt.Clock(c.SecondsLeft)</div>
                     }
                     else
                     {
@@ -138,7 +164,7 @@
                     <div class="title" style="font-size:1.5rem">PC @pc.Number.ToString("00")</div>
                     <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="() => _selectedId = null" />
                 </div>
-                <div><span class="cls-badge cls-@pc.Kind.ToString().ToLower()">@pc.ClassName</span> · <b class="@(pc.Hold is not null ? "gold-text" : "")">@(pc.Hold is not null ? "Ditahan" : StatusText(pc.Status))</b></div>
+                <div><span class="cls-badge cls-@pc.Kind.ToString().ToLower()">@pc.ClassName</span> · <b class="@(pc.Lost is not null ? "red-text" : pc.Hold is not null ? "gold-text" : "")">@(pc.Lost is not null ? pc.Flag : pc.Hold is not null ? "Ditahan" : StatusText(pc.Status))</b></div>
 
                 @if (pc.Status == PcStatus.Offline)
                 {
@@ -209,7 +235,11 @@
                         {
                             <div class="note-orange">🔄 Restart… · waktu berhenti, lanjut otomatis saat PC hidup lagi</div>
                         }
-                        @if (!pc.Online && !pc.Waiting)
+                        @if (pc.Lost is not null)
+                        {
+                            <DisconnectBox Card="pc" OnChanged="DoneAsync" OnTicket="t => _replacement = t" />
+                        }
+                        else if (!pc.Online && !pc.Waiting)
                         {
                             <div class="note-orange">PC ini offline. Kalau pelanggan tidak bisa main, pindahkan ke PC lain.</div>
                         }
@@ -227,11 +257,17 @@
     }
 </div>
 
+@if (_replacement is { } rt)
+{
+    <TicketDialog Doc="rt.Doc" TicketId="rt.Id" OnClose="ReplacementClosedAsync" />
+}
+
 @code {
     private static readonly (string, PcStatus?)[] StatusFilters =
         [("Semua", null), ("Kosong", PcStatus.Kosong), ("Dipakai", PcStatus.Dipakai), ("Masa tenggang", PcStatus.MasaTenggang), ("Offline", PcStatus.Offline)];
 
     private IReadOnlyList<PcCard> _cards = [];
+    private (TicketDocument Doc, int Id)? _replacement;   // Alur 10: "Jadikan tiket" (the panel of that PC closes)
     private PcStatus? _status;
     private SeatClass? _kind;
     private string _search = "";
@@ -274,6 +310,12 @@
         _cards = await Pcs.GetCardsAsync();
         StateHasChanged();
     });
+
+    private async Task ReplacementClosedAsync()
+    {
+        _replacement = null;
+        await DoneAsync();
+    }
 
     private async Task DoneAsync()
     {

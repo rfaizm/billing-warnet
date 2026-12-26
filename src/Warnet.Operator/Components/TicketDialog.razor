@@ -7,7 +7,11 @@
 @* After a ticket sale: show code + PIN and the printed ticket. The PIN is only known now. *@
 <div class="overlay pay-overlay">
     <div class="card ticket-card stack">
-        <div class="title" style="font-size:1.4rem">TIKET TAMU</div>
+        <div class="title" style="font-size:1.4rem">@(Doc.IsReplacement ? $"TIKET PENGGANTI · dari PC {Doc.ReplacesPcNumber:00}" : "TIKET TAMU")</div>
+        @if (Doc.IsReplacement)
+        {
+            <div class="muted">Rp0 · bukan penjualan · sisa waktu @Doc.PackageText · berlaku s/d @Fmt.Short(Doc.ValidUntilUtc)</div>
+        }
         <div class="ticket-big">
             <div><span class="muted">Kode</span><b>@Doc.Code</b></div>
             <div><span class="muted">PIN</span><b>@Doc.Pin</b></div>

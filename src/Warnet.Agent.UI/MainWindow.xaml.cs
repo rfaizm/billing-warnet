@@ -51,11 +51,27 @@ public partial class MainWindow : Window
         };
     }
 
+    private DateTime? _lostAt;
+
     // The spinner only spins while it is shown (a hidden endless animation still costs CPU).
-    public void SetConnected(bool connected)
+    // Not connected: the last known time left (it does not change: the server stopped the clock), or "PC ini belum bisa dipakai."
+    public void SetConnected(bool connected, PcStateDto? last = null)
     {
         ConnectingPanel.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
         ConnectingRing.IsIndeterminate = !connected;
+        _lostAt = connected ? null : DateTime.UtcNow;
+        if (connected) return;
+        var playing = last?.Screen is PcScreen.Playing or PcScreen.Grace or PcScreen.Paused;
+        ConnectingTimeText.Text = playing ? $"Sisa waktu {last!.SecondsLeft / 3600:00}:{last.SecondsLeft / 60 % 60:00}:{last.SecondsLeft % 60:00}" : "PC ini belum bisa dipakai.";
+        ConnectingTimeText.FontSize = playing ? 36 : 22;
+        ConnectingCalmText.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTries();
+    }
+
+    // "Koneksi terputus · mencoba lagi (n)": the PC tries again every 3 seconds.
+    private void UpdateTries()
+    {
+        if (_lostAt is { } at) ConnectingTriesText.Text = $"Koneksi terputus · mencoba lagi ({1 + (int)(DateTime.UtcNow - at).TotalSeconds / 3})";
     }
 
     // Back to the lock screen (logout, time over, started).
@@ -76,6 +92,8 @@ public partial class MainWindow : Window
 
     public void UpdateLock(PcStateDto s)
     {
+        LockNoteText.Text = s.Notice ?? "";
+        LockNoteBox.Visibility = s.Notice is null ? Visibility.Collapsed : Visibility.Visible;
         PcInfoText.Text = $"PC {s.PcNumber:00} · {s.ClassName}";
         LoginPcText.Text = $"PC {s.PcNumber:00} · kelas {s.ClassName}";
         // Member feature OFF: no member box, no promo.
@@ -142,6 +160,7 @@ public partial class MainWindow : Window
 
     private void Tick()
     {
+        UpdateTries();
         var now = DateTime.Now; // this PC's clock is set to WIB
         ClockText.Text = now.ToString("HH':'mm", Id);
         DateText.Text = now.ToString("dddd, dd MMMM yyyy", Id);

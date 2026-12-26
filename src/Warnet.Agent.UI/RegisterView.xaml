@@ -47,7 +47,7 @@
                         <ColumnDefinition Width="12" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <ui:Button Content="BAYAR QRIS" Appearance="Primary" Style="{StaticResource BigButton}" Click="Qris_Click" />
+                    <ui:Button x:Name="QrisButton" Content="BAYAR QRIS" Appearance="Primary" Style="{StaticResource BigButton}" Click="Qris_Click" />
                     <ui:Button Grid.Column="2" Content="BAYAR TUNAI" Style="{StaticResource BigButton}" Click="Cash_Click" />
                 </Grid>
             </StackPanel>

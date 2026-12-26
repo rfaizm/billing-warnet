@@ -19,7 +19,7 @@
         </div>
         @if (!QrisAllowed)
         {
-            <div class="muted">QRIS belum diatur.</div>
+            <div class="muted">@SaleService.QrisOffText</div>
         }
 
         @if (_tab == Tab.Cash)
@@ -80,8 +80,8 @@
     private CancellationTokenSource? _poll;
     private IDisposable? _openMark;
 
-    // In a Debug build QRIS can be demoed without keys (fake QR + "Simulasi bayar").
-    private bool QrisAllowed => Sales.QrisReady || IsDev;
+    // Keys set (or a Debug build: fake QR + "Simulasi bayar") and the internet works (Alur 10).
+    private bool QrisAllowed => Sales.QrisAvailable;
 
     private long SecondsLeft => _payment?.ExpiresAtUtc is { } end
         ? (long)Math.Max(0, (end - Time.GetUtcNow().UtcDateTime).TotalSeconds) : 0;
@@ -147,7 +147,7 @@
             catch (OperationCanceledException) { return; }
             catch (Exception)
             {
-                _error = "Gagal cek status QRIS (internet?). Mencoba lagi…";
+                _error = SaleService.PaymentCheckText + " Status QRIS belum bisa dicek (internet?). Mencoba lagi…";
                 await InvokeAsync(StateHasChanged);
             }
         }
@@ -169,28 +169,40 @@
 
     private async Task CancelQrisAsync()
     {
-        await StopQrisAsync();
-        _error = "QRIS dibatalkan.";
+        if (await StopQrisAsync()) _error ??= "QRIS dibatalkan.";
     }
 
     private async Task SwitchToCashAsync()
     {
-        await StopQrisAsync();
-        _tab = Tab.Cash;
+        if (await StopQrisAsync()) _tab = Tab.Cash;
     }
 
-    private async Task StopQrisAsync()
+    // Alur 10: a QR is only closed after the gateway answered. Internet down: it stays open ("jangan bayar dua kali").
+    private async Task<bool> StopQrisAsync()
     {
+        _error = null;
+        if (_payment is { Status: PaymentStatus.Pending } p)
+        {
+            try
+            {
+                if (await Sales.CancelQrisAsync(p.Id) == PaymentStatus.Paid)
+                    _error = "QRIS ini ternyata sudah dibayar dan sudah dicatat. Cek menu Transaksi.";
+            }
+            catch (InvalidOperationException ex)
+            {
+                _error = ex.Message + " Tunggu internet kembali; QR dicek otomatis.";
+                return false;
+            }
+        }
         _poll?.Cancel();
-        if (_payment is { Status: PaymentStatus.Pending } p) await Sales.CancelQrisAsync(p.Id);
         _payment = null;
         _qrImage = null;
+        return true;
     }
 
     private async Task CloseAsync()
     {
-        await StopQrisAsync();
-        await OnClose.InvokeAsync();
+        if (await StopQrisAsync()) await OnClose.InvokeAsync();
     }
 
     private async Task RunAsync(Func<Task> work)

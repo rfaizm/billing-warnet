@@ -57,6 +57,9 @@ public partial class TopUpControl : UserControl
     {
         var waiting = Wait.Show(s?.PendingOrder, s?.OpenQris);
         PickerView.Visibility = waiting ? Visibility.Collapsed : Visibility.Visible;
+        // Alur 10: internet down / no keys.
+        QrisButton.IsEnabled = s?.QrisOff != true;
+        QrisButton.Content = s?.QrisOff == true ? "QRIS tidak tersedia. Pakai tunai." : "Bayar QRIS";
     }
 
     public void ShowError(string message)

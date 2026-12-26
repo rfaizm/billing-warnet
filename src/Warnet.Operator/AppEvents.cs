@@ -26,4 +26,13 @@ public sealed class AppEvents
     // Alur 9: "Tampilkan di TV" -> WPF opens (or brings forward) the TV window.
     public event Action? TvRequested;
     public void RequestTv() => TvRequested?.Invoke();
+
+    // DEV ONLY (Debug build, Pengaturan): simulate a crash to test the automatic restart (Alur 10).
+    public event Action? CrashRequested;
+    public void RequestCrash()
+    {
+#if DEBUG
+        CrashRequested?.Invoke();
+#endif
+    }
 }

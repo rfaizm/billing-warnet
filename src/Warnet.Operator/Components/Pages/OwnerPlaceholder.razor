@@ -7,6 +7,8 @@
 @inject OperatorSession Session
 @inject ISnackbar Snackbar
 @inject QueueService Queue
+@inject ConnectionService Connection
+@inject AppEvents Events
 
 @* Owner-only pages that come later. The owner PIN gate already works. *@
 @if (!Gate.IsOpen(Area))
@@ -50,6 +52,23 @@ else
             </div>
             <div class="muted small-note">Berlaku untuk tahanan berikutnya. Perubahan dicatat di log.</div>
         </div>
+
+        @* Alur 10: KONEKSI PUTUS *@
+        <div class="card stack" style="max-width:520px">
+            <div class="step-label">Koneksi putus</div>
+            <div class="muted small-note">Batas waktu PC tersambung lagi</div>
+            <div class="seg seg-full">
+                @foreach (var s in ConnectionRules.WindowSecondsOptions)
+                {
+                    <button class="@(_window == s ? "on" : "")" disabled="@_busy" @onclick="() => SetWindowAsync(s)">@(s / 60) menit</button>
+                }
+            </div>
+            <div class="muted small-note">Lewat batas: member / tiket selesai dan sisa waktu disimpan; tamu tanpa tiket menunggu keputusan operator. Perubahan dicatat di log.</div>
+            @if (SaleService.IsDebug)
+            {
+                <button class="dev-btn" @onclick="Events.RequestCrash">DEV: simulasi crash (aplikasi jalan ulang sendiri)</button>
+            }
+        </div>
     }
 }
 
@@ -64,6 +83,7 @@ else
     private string? _old, _new, _repeat, _error;
     private bool _busy;
     private int _hold;
+    private int _window;
 
     // 3 / 5 / 10 / 15 minutes. Debug build only: 10 seconds, to test the countdown quickly.
     private static readonly int[] HoldOptions =
@@ -73,7 +93,24 @@ else
         QueueRules.HoldSecondsOptions;
 #endif
 
-    protected override async Task OnParametersSetAsync() => _hold = await Queue.HoldSecondsAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        _hold = await Queue.HoldSecondsAsync();
+        _window = await Connection.WindowSecondsAsync();
+    }
+
+    private async Task SetWindowAsync(int seconds)
+    {
+        _busy = true;
+        try
+        {
+            await Connection.SetWindowSecondsAsync(Session, seconds);
+            _window = seconds;
+            Snackbar.Add($"Batas koneksi putus sekarang {seconds / 60} menit.", Severity.Success);
+        }
+        catch (InvalidOperationException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
 
     private async Task SetHoldAsync(int seconds)
     {

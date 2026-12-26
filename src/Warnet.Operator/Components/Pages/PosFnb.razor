@@ -107,7 +107,7 @@
                 </div>
                 @if (!Food.QrisAvailable)
                 {
-                    <div class="muted small-note">QRIS belum diatur. Pakai Tunai.</div>
+                    <div class="muted small-note">@SaleService.QrisOffText</div>
                 }
                 @if (!_useQris)
                 {
@@ -321,8 +321,16 @@
 
     private async Task CancelQrisAsync(bool toCash)
     {
+        if (_qris is { } p)
+        {
+            try { await Sales.CancelQrisAsync(p.Id); }   // the hold ends, the cart stays
+            catch (InvalidOperationException ex)           // Alur 10: internet down, the QR stays open until checked
+            {
+                _payError = ex.Message + " Tunggu internet kembali; QR dicek otomatis.";
+                return;
+            }
+        }
         _poll?.Cancel();
-        if (_qris is { } p) await Sales.CancelQrisAsync(p.Id);   // the hold ends, the cart stays
         _qris = null;
         _useQris = !toCash;
         _payError = toCash ? null : "QRIS dibatalkan. Keranjang masih ada.";

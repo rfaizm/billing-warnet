@@ -41,6 +41,8 @@ public partial class RegisterView : UserControl
     {
         var waiting = Wait.Show(s.PendingOrder, s.OpenQris);
         FormView.Visibility = waiting ? Visibility.Collapsed : Visibility.Visible;
+        QrisButton.IsEnabled = !s.QrisOff;   // Alur 10
+        QrisButton.Content = s.QrisOff ? "QRIS TIDAK TERSEDIA. PAKAI TUNAI." : "BAYAR QRIS";
     }
 
     public void ShowError(string message)
