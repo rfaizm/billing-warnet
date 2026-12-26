@@ -70,6 +70,9 @@ public sealed class Setting
     public const string OwnerPinHash = "OwnerPinHash";
     public const string FoodSeqCounter = "FoodSeqP";   // last P number (Alur 8)
     public const string QueueHoldSeconds = "QueueHoldSeconds";   // Alur 9: how long a PC is held for the queue
+    public const string ReconnectWindowSeconds = "ReconnectWindowSeconds";   // Alur 10: "Koneksi putus" limit
+    public const string AppLastAliveUtc = "AppLastAliveUtc";   // Alur 10: the app was running at this time (written every 10 s)
+    public const string AppLastExit = "AppLastExit";           // Alur 10: "closed" / "crash" / "" (running)
     public const string FoodSeqPc = "FoodSeqM";        // last M number   // 6-digit owner PIN, hash only
 
     public string Key { get; private set; } = "";

@@ -65,6 +65,7 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
         {
             e.HasIndex(x => x.Number).IsUnique();
             e.HasOne<PcClass>().WithMany().HasForeignKey(x => x.PcClassId);
+            e.Property(x => x.LockNotice).HasMaxLength(200);
         });
         m.Entity<Package>(e => e.HasOne<PcClass>().WithMany().HasForeignKey(x => x.PcClassId));
         m.Entity<GuestTicket>(e =>

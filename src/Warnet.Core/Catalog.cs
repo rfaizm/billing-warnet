@@ -26,6 +26,11 @@ public sealed class Pc
     public bool QueueReleased { get; private set; }
     public void ReleaseFromQueue(bool released) => QueueReleased = released;
 
+    // Alur 10: shown on the lock screen when the PC is back ("Koneksi terputus terlalu lama ... login lagi").
+    // Cleared when the next session starts on this PC.
+    public string? LockNotice { get; private set; }
+    public void SetLockNotice(string? text) => LockNotice = text;
+
     private Pc() { } // for EF Core
 
     public void MarkNeedsCheck(string? note)

@@ -72,7 +72,9 @@ public sealed record PcStateDto(
     bool MemberFeature = true,      // false: hide everything about members
     string? Promo = null,
     QrisDto? FoodQris = null,          // Alur 8: open food QR on this PC
-    FoodStatusDto? Food = null);       // Alur 8: latest food order of this PC (widget status)
+    FoodStatusDto? Food = null,        // Alur 8: latest food order of this PC (widget status)
+    string? Notice = null,             // Alur 10: short message ("Tersambung lagi…") or the lock screen note after a long disconnect
+    bool QrisOff = false);             // Alur 10: internet down / no keys: QRIS buttons off ("QRIS tidak tersedia. Pakai tunai.")
 
 // Alur 8: food on the customer PC. Photo = "/photos/<file>.jpg" on the server (null = placeholder).
 public sealed record FoodMenuItemDto(int ProductId, string Name, string Category, long Price, int Available, bool Low, string? PhotoUrl);

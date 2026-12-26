@@ -66,5 +66,8 @@ public static class AuditActions
     public const string FoodNotServed = "FoodNotServed";
     public const string StockChanged = "StockChanged";
     public const string ProductChanged = "ProductChanged";   // Alur 6: Detail = "PC 07: Kunci ..."
+    public const string Connection = "Connection";            // Alur 10: PC disconnected / back / session ended at the limit
+    public const string ReplacementTicket = "ReplacementTicket"; // Alur 10: "Jadikan tiket" (Rp0, not a sale)
+    public const string AppStarted = "AppStarted";            // Alur 10: after closed / crash
     public const string Queue = "Queue";                      // Alur 9: Detail = "Rizal (VIP): dipanggil, PC 22"
 }

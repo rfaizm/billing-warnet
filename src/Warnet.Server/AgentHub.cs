@@ -132,6 +132,8 @@ public sealed class AgentNotifier(
 }
 
 // Checks QRIS shown on customer PCs every 3 s (the operator dialog polls its own QRIS).
+// Alur 10: also every other open QRIS (an operator QRIS left open when the internet dropped or the app restarted),
+// so each one is settled exactly once as soon as the gateway can be asked again. Nothing is asked while offline.
 public sealed class PaymentPoller(
     IDbContextFactory<Infrastructure.WarnetDbContext> dbFactory,
     TimeProvider time, SaleService sales, AgentNotifier notifier) : BackgroundService
@@ -143,11 +145,14 @@ public sealed class PaymentPoller(
         {
             try
             {
+                if (!sales.InternetOnline) continue;
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
-                // PC QRIS, and every food QRIS (counter too): after an app restart the hold is finished or released here.
+                // Every open QRIS (PC, food, operator): after an app restart / internet return it is finished or released here.
+                // An operator QRIS still shown in its dialog is checked by the dialog too: completing twice is impossible.
+                var now = time.GetUtcNow().UtcDateTime;
                 var open = await db.Payments
                     .Where(p => p.Status == PaymentStatus.Pending && p.Method == PaymentMethod.Qris
-                        && ((AgentService.PcQrisKinds.Contains(p.Kind) && p.PcId != null) || p.Kind == SaleKind.Food))
+                        && ((AgentService.PcQrisKinds.Contains(p.Kind) && p.PcId != null) || p.Kind == SaleKind.Food || p.ExpiresAtUtc < now))
                     .Select(p => new { p.Id, p.PcId, p.Kind })
                     .ToListAsync(ct);
 

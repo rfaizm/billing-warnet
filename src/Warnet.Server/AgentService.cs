@@ -9,7 +9,7 @@ namespace Warnet.Server;
 // Everything a customer PC can ask the server (the hub only forwards to here).
 public sealed class AgentService(
     IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, SaleService sales,
-    OpenPayments openPayments, WriteLock writeLock, MemberService? memberService = null, FoodService? food = null)
+    OpenPayments openPayments, WriteLock writeLock, MemberService? memberService = null, FoodService? food = null, PcLive? live = null)
 {
     private readonly MemberService _members = memberService ?? new MemberService(dbFactory, time);
     private readonly Dictionary<int, int> _memberAtPc = []; // PC -> member on the saldo screen (not playing yet)
@@ -348,7 +348,10 @@ public sealed class AgentService(
             await db.SaveChangesAsync();
             qrisId = await OpenQrisIdAsync(db, pcId, now);
         }
-        if (qrisId is { } id) await sales.CancelQrisAsync(id);
+        // Internet down: the QR stays open until the gateway can be asked (it may already be paid). Alur 10.
+        if (qrisId is { } id)
+            try { await sales.CancelQrisAsync(id); }
+            catch (InvalidOperationException) { }
     }
 
 #if DEBUG
@@ -388,7 +391,12 @@ public sealed class AgentService(
         }
     }
 
-    public Task CancelFoodAsync(int pcId) => food?.CancelPcQrisAsync(pcId) ?? Task.CompletedTask;
+    public async Task CancelFoodAsync(int pcId)
+    {
+        if (food is null) return;
+        try { await food.CancelPcQrisAsync(pcId); }
+        catch (InvalidOperationException) { }   // internet down: the food QR stays open until it can be checked (Alur 10)
+    }
 
 #if DEBUG
     public async Task SimulateFoodPaidAsync(int pcId)
@@ -445,16 +453,18 @@ public sealed class AgentService(
     {
         var pcId = pc.Id;
         var orderDto = order is null ? null : ToDto(order);
+        var notice = live?.Notice(pcId) ?? (session is null ? pc.LockNotice : null);   // Alur 10
+        var qrisOff = !sales.QrisAvailable;
         var qrisDto = qris is null ? null : new QrisDto(qris.Id, qris.QrString!, qris.Amount, qris.ExpiresAtUtc!.Value);
 
         if (session is null)
         {
             if (MemberAt(pcId) is { } homeId)
                 return new PcStateDto(pc.Number, cls.Name, PcScreen.MemberHome, 0, 0, false, null, null, orderDto, qrisDto,
-                    await MemberHomeAsync(db, homeId, cls, now), featureOn, promo);
+                    await MemberHomeAsync(db, homeId, cls, now), featureOn, promo, Notice: notice, QrisOff: qrisOff);
             // Lock screen (maybe a registration is waiting for payment). "Perlu dicek": login refused.
             return new PcStateDto(pc.Number, cls.Name, pc.NeedsCheck ? PcScreen.Checking : held ? PcScreen.Held : PcScreen.Locked, 0, 0, false, null, null, orderDto, qrisDto,
-                null, featureOn, promo);
+                null, featureOn, promo, Notice: notice, QrisOff: qrisOff);
         }
 
         var batches = await SaleService.BatchesOfAsync(db, session, pc.PcClassId);
@@ -478,7 +488,7 @@ public sealed class AgentService(
             ticket?.Code, ticket?.ValidUntilUtc,
             orderDto, qrisDto,
             session.MemberId is { } mid ? await MemberHomeAsync(db, mid, cls, now) : null,
-            featureOn, promo, foodQris, foodStatus);
+            featureOn, promo, foodQris, foodStatus, notice, qrisOff);
     }
 
     // Saldo screen data: balance of this PC's class, packages (soonest expiry first = used first), other classes.

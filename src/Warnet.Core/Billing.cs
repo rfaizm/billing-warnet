@@ -12,6 +12,8 @@ public sealed class GuestTicket
     public int OperatorId { get; private set; }
     public int ReprintCount { get; private set; }
     public DateTime? VoidedAtUtc { get; private set; } // cashier cancelled the sale: the ticket cannot be used
+    public bool IsReplacement { get; private set; }     // Alur 10 "TIKET PENGGANTI": Rp0, the time of a disconnected guest
+    public int? SourcePcNumber { get; private set; }    // replacement: the PC the time came from
 
     private GuestTicket() { } // for EF Core
 
@@ -30,6 +32,10 @@ public sealed class GuestTicket
     {
         if (batch.ExpiresAtUtc > ValidUntilUtc) ValidUntilUtc = batch.ExpiresAtUtc;
     }
+
+    // Alur 10: a replacement ticket (not a sale). Valid until its last batch ends.
+    public static GuestTicket Replacement(string code, string pinHash, int pcClassId, DateTime nowUtc, int operatorId, int sourcePcNumber) =>
+        new(code, pinHash, pcClassId, nowUtc, operatorId) { IsReplacement = true, SourcePcNumber = sourcePcNumber };
 
     public void CountReprint() => ReprintCount++;
     public void Void(DateTime nowUtc) => VoidedAtUtc = nowUtc;
@@ -111,6 +117,16 @@ public sealed class HourBatch
     // Leftover minutes are gone (e.g. operator-started session ended).
     public void Clear() => MinutesBalance = 0;
 
+    // Alur 10: give back a minute that was charged while the PC had already lost its connection.
+    public bool CanGiveBack(DateTime nowUtc) => ExpiresAtUtc > nowUtc && MinutesBalance + MinutesExpired + MinutesVoided < MinutesInitial;
+    public void GiveBackMinute() => MinutesBalance++;
+
+    // Alur 10 "Jadikan tiket": the replacement ticket is valid at least until this time (never shorter).
+    public void KeepValidUntil(DateTime untilUtc)
+    {
+        if (untilUtc > ExpiresAtUtc) ExpiresAtUtc = untilUtc;
+    }
+
     // Not used at all yet (a few seconds of the first minute are allowed): the sale can be cancelled.
     public bool Untouched => MinutesBalance == MinutesInitial && MinutesExpired == 0 && MinutesVoided == 0;
 
@@ -164,6 +180,9 @@ public sealed class PcSession
     public long ActiveMsCarry { get; private set; }      // active time not yet charged (0..59 999 ms)
     public int? LastWarningMinutes { get; private set; } // last "time almost up" warning sent (10, 5, 1)
     public PauseKind Paused { get; private set; }         // not None: the clock does not run
+    public DateTime? DisconnectedAtUtc { get; private set; } // Alur 10: the PC lost the connection (last heartbeat); the clock does not run
+
+    public bool Disconnected => DisconnectedAtUtc is not null;
 
     private PcSession() { } // for EF Core
 
@@ -236,7 +255,7 @@ public sealed class PcSession
         if (elapsed <= TimeSpan.Zero) return;
         LastTickUtc = nowUtc;
 
-        if (Paused != PauseKind.None)   // clock stopped: nothing is charged, grace waits too
+        if (Paused != PauseKind.None || Disconnected)   // clock stopped: nothing is charged, grace waits too
         {
             if (GraceEndsAtUtc is not null) GraceEndsAtUtc += elapsed;
             return;
@@ -274,6 +293,34 @@ public sealed class PcSession
 
     public void Pause(PauseKind kind) => Paused = kind;
 
+    // Alur 10: the PC lost the connection at sinceUtc (its last heartbeat). It is noticed only now (15 s later):
+    // the time charged in between is given back, so the customer never pays for the detection gap (max 60 s).
+    public void Disconnect(DateTime sinceUtc, DateTime nowUtc, IReadOnlyList<HourBatch> batches)
+    {
+        if (State == SessionState.Ended || Disconnected) return;
+        DisconnectedAtUtc = sinceUtc;
+        var gap = TimeSpan.FromMilliseconds(Math.Clamp((LastTickUtc - sinceUtc).TotalMilliseconds, 0, 60_000));   // charged after the last heartbeat
+        if (Paused != PauseKind.None) return;            // the clock was stopped anyway
+        if (State == SessionState.Grace) { GraceEndsAtUtc += gap; return; }
+        ActiveMsCarry -= (long)gap.TotalMilliseconds;
+        while (ActiveMsCarry < 0)
+        {
+            var batch = batches.Where(b => b.CanGiveBack(nowUtc)).OrderBy(b => b.ExpiresAtUtc).ThenBy(b => b.PurchasedAtUtc).FirstOrDefault();
+            if (batch is null) { ActiveMsCarry = 0; break; }
+            batch.GiveBackMinute();
+            ActiveMsCarry += 60_000;
+        }
+    }
+
+    // The app started: no PC is connected yet. The time stops and the reconnect window starts now (also for a PC
+    // that was already disconnected before the app closed).
+    public void DisconnectAtAppStart(DateTime nowUtc)
+    {
+        if (State != SessionState.Ended && !IsWaiting) DisconnectedAtUtc = nowUtc;
+    }
+
+    public void Reconnect() => DisconnectedAtUtc = null;
+
     // Sold on an Offline PC and the PC has not connected yet: the time never ran.
     public bool IsWaiting => Paused == PauseKind.WaitingPower;
 
@@ -295,6 +342,7 @@ public sealed class PcSession
     public void End(IReadOnlyList<HourBatch> batches, DateTime nowUtc)
     {
         Paused = PauseKind.None;
+        DisconnectedAtUtc = null;
         State = SessionState.Ended;
         EndedAtUtc = nowUtc;
         GraceEndsAtUtc = null;

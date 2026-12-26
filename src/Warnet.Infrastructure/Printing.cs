@@ -6,7 +6,11 @@ namespace Warnet.Infrastructure;
 // Everything printed on a guest ticket.
 public sealed record TicketDocument(
     string Code, string Pin, string ClassName, string PackageText, long Price,
-    DateTime ValidUntilUtc, string OperatorName, DateTime SoldAtUtc);
+    DateTime ValidUntilUtc, string OperatorName, DateTime SoldAtUtc, int? ReplacesPcNumber = null)
+{
+    // Alur 10 "TIKET PENGGANTI": Rp0, the time of a guest whose PC lost its connection.
+    public bool IsReplacement => ReplacesPcNumber is not null;
+}
 
 // Prints a ticket. Now: PreviewPrinter (on screen). Later: USB and LAN printers.
 public interface ITicketPrinter
@@ -31,10 +35,16 @@ public static class TicketLayout
             Center("WARNET - E-SPORT - GAMING", w),
             new('-', w),
         };
+        if (d.IsReplacement)
+        {
+            lines.Add(Center("TIKET PENGGANTI", w));
+            lines.Add(Center($"dari PC {d.ReplacesPcNumber:00} (koneksi putus)", w));
+            lines.Add(new string('-', w));
+        }
         lines.AddRange(Pair("Kode", d.Code, w));
         lines.AddRange(Pair("PIN", d.Pin, w));
         lines.AddRange(Pair("Kelas", d.ClassName, w));
-        lines.AddRange(Pair("Paket", d.PackageText, w));
+        lines.AddRange(Pair(d.IsReplacement ? "Sisa waktu" : "Paket", d.PackageText, w));
         lines.AddRange(Pair("Harga", Fmt.Rp(d.Price), w));
         lines.AddRange(Pair("Berlaku s/d", Fmt.ToJakarta(d.ValidUntilUtc).ToString("dd-MM-yyyy HH:mm"), w));
         lines.AddRange(Pair("Operator", d.OperatorName, w));

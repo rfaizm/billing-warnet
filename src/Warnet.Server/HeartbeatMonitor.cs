@@ -25,6 +25,12 @@ public sealed class HeartbeatMonitor(TimeProvider time)
             return _lastBeat.TryGetValue(pcId, out var last) && time.GetUtcNow() - last < OfflineAfter;
     }
 
+    // Alur 10: when the PC was last heard of (null = not since the app started).
+    public DateTimeOffset? LastBeat(int pcId)
+    {
+        lock (_lastBeat) return _lastBeat.TryGetValue(pcId, out var last) ? last : null;
+    }
+
     public IReadOnlyList<int> OnlinePcIds()
     {
         lock (_lastBeat)

@@ -74,6 +74,19 @@ public sealed class PcLive(TimeProvider time)
             return _wokenMacs.Remove(WakeOnLanPacket.Normalize(mac) ?? "", out var at) && time.GetUtcNow() - at < TimeSpan.FromMinutes(5);
     }
 
+    // Alur 10: a short message for the PC screen ("Tersambung lagi. Waktu kamu tidak berkurang."), shown until `until`.
+    private readonly Dictionary<int, (string Text, DateTimeOffset Until)> _notices = [];
+
+    public void SetNotice(int pcId, string text, TimeSpan howLong)
+    {
+        lock (_gate) _notices[pcId] = (text, time.GetUtcNow() + howLong);
+    }
+
+    public string? Notice(int pcId)
+    {
+        lock (_gate) return _notices.TryGetValue(pcId, out var n) && n.Until > time.GetUtcNow() ? n.Text : null;
+    }
+
     public void SetApps(int pcId, IEnumerable<string> exeNames)
     {
         var list = exeNames.Select(AppNames.Normalize).Where(n => n.Length > 0).Distinct().Order().ToList();
@@ -368,6 +381,7 @@ public sealed class PcControlService(
 
         session.MoveTo(to.Id);
         if (session.Paused == PauseKind.Restart) session.Unpause();   // the new PC is not restarting
+        session.Reconnect();                                           // Alur 10: the new PC is connected
         var startsNow = session.StartWaiting(Now);                     // "sesi tunggu": the time starts on the new PC
         if (startsNow) live.StopWaking(from.Id);
         foreach (var o in await db.PendingOrders.Where(o => o.PcId == from.Id && o.Status == OrderStatus.Pending).ToListAsync())
@@ -395,6 +409,75 @@ public sealed class PcControlService(
         Log(db, pc, who.Id, PcActions.MarkedOk, "PC bisa dipakai lagi");
         await db.SaveChangesAsync();
         return $"PC {pc.Number:00} OK, bisa dipakai lagi.";
+    }
+
+    // ---- Alur 10: a PC that lost its connection ----
+
+    // "Akhiri sesi" on a disconnected PC. Member / ticket keep the time left; a guest without ticket loses it.
+    // The PC may have come back while the confirm box was open: then nothing happens.
+    public async Task<string> EndDisconnectedAsync(OperatorSession op, int pcId)
+    {
+        var (who, _) = Who(op);
+        using var _lock = await writeLock.EnterAsync();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        var session = await DisconnectedAsync(db, pc);
+        var left = Fmt.Clock(session.SecondsLeft(await SaleService.BatchesOfAsync(db, session, pc.PcClassId), Now));
+        var kept = session.TicketId is not null ? $"Sisa {left} tetap di tiket." : session.MemberId is not null ? $"Sisa {left} tetap di akun member." : $"Sisa waktu tamu ({left}) hangus.";
+        await ConnectionService.EndAsync(db, session, Now);
+        Log(db, pc, who.Id, PcActions.EndedDisconnected, kept);
+        await db.SaveChangesAsync();
+        return $"Sesi PC {pc.Number:00} diakhiri. {kept}";
+    }
+
+    // "Jadikan tiket" for a guest without ticket on a disconnected PC: a Rp0 replacement ticket with the time left
+    // (same class, valid at least 24 hours). Not a sale: no payment, no income, no cash; written to the audit log.
+    // The hours themselves move to the ticket (nothing is sold or used twice in the reports).
+    public async Task<(TicketDocument Doc, int TicketId)> MakeReplacementTicketAsync(OperatorSession op, int pcId)
+    {
+        var (who, _) = Who(op);
+        using var _lock = await writeLock.EnterAsync();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var now = Now;
+        var pc = await db.Pcs.SingleAsync(p => p.Id == pcId);
+        var session = await DisconnectedAsync(db, pc);
+        if (session.TicketId is not null || session.MemberId is not null)
+            throw new InvalidOperationException("Jadikan tiket hanya untuk tamu tanpa tiket. Tiket / member: sisa waktu sudah tersimpan, pakai Akhiri sesi atau Pindah PC.");
+        var batches = (await SaleService.BatchesOfAsync(db, session, pc.PcClassId)).Where(b => b.IsUsable(now)).ToList();
+        var minutes = PcSession.MinutesLeft(batches, now);
+        if (minutes == 0) throw new InvalidOperationException("Sisa waktu sudah habis. Tidak ada yang dijadikan tiket.");
+
+        var code = TicketCodes.NewCode(c => db.GuestTickets.Any(t => t.Code == c && t.ValidUntilUtc > now));
+        var pin = TicketCodes.NewPin();
+        var ticket = GuestTicket.Replacement(code, PinHasher.HashPassword(null!, pin), pc.PcClassId, now, who.Id, pc.Number);
+        db.GuestTickets.Add(ticket);
+        await db.SaveChangesAsync();
+        foreach (var b in batches)
+        {
+            b.AssignToTicket(ticket.Id);
+            b.KeepValidUntil(now + ConnectionRules.ReplacementValidity);
+            ticket.IncludeBatch(b);
+        }
+        foreach (var o in await db.PendingOrders.Where(o => o.PcId == pc.Id && o.Status == OrderStatus.Pending).ToListAsync()) o.Cancel();
+        session.End([], now);   // the hours are on the ticket now (not cleared)
+        var cls = await db.PcClasses.SingleAsync(c => c.Id == pc.PcClassId);
+        var leftText = Fmt.Clock(minutes * 60L);
+        Log(db, pc, who.Id, PcActions.ReplacementTicket, $"tiket {code}, {leftText}, Rp0");
+        db.AuditLogs.Add(new AuditLog(now, who.Id, AuditActions.ReplacementTicket, $"PC {pc.Number:00} -> tiket pengganti {code}, sisa {leftText}, Rp0 (bukan penjualan)"));
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return (new TicketDocument(code, pin, cls.Name, leftText, 0, ticket.ValidUntilUtc, who.DisplayName, now, pc.Number), ticket.Id);
+    }
+
+    private static readonly Microsoft.AspNetCore.Identity.PasswordHasher<GuestTicket> PinHasher = new();
+
+    // The session of a PC that is disconnected right now (checked inside the write lock: a PC that came back is refused).
+    private async Task<PcSession> DisconnectedAsync(WarnetDbContext db, Pc pc)
+    {
+        var session = await RunningAsync(db, pc);
+        if (heartbeats.IsOnline(pc.Id) || !session.Disconnected) throw new InvalidOperationException(ConnectionRules.StillConnectedText);
+        return session;
     }
 
     // ---- Blokir aplikasi (all PCs) ----

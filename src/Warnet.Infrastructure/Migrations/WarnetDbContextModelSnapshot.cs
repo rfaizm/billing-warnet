@@ -244,6 +244,9 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsReplacement")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("OperatorId")
                         .HasColumnType("INTEGER");
 
@@ -255,6 +258,9 @@ namespace Warnet.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("ReprintCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SourcePcNumber")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("ValidUntilUtc")
@@ -685,6 +691,10 @@ namespace Warnet.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("LockNotice")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("MacAddress")
                         .HasColumnType("TEXT");
 
@@ -984,6 +994,9 @@ namespace Warnet.Infrastructure.Migrations
 
                     b.Property<long>("ActiveMsCarry")
                         .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("DisconnectedAtUtc")
+                        .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("EndedAtUtc")
                         .HasColumnType("TEXT");

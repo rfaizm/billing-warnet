@@ -11,13 +11,15 @@ public sealed record PcCard(
     int PcId, int Number, int PcClassId, string ClassName, SeatClass Kind, PcStatus Status,
     string? UserLabel, long SecondsLeft, int GraceSecondsLeft, int? SessionId, bool Online = true,
     bool Paused = false, bool Restarting = false, bool NeedsCheck = false, bool PoweredOff = false,
-    bool Waiting = false, bool Waking = false, bool TooLong = false, bool MacKnown = false, QueueItem? Hold = null, bool Released = false)
+    bool Waiting = false, bool Waking = false, bool TooLong = false, bool MacKnown = false, QueueItem? Hold = null, bool Released = false,
+    DisconnectInfo? Lost = null)   // Alur 10: the PC lost its connection during a session ("Terputus" / "Perlu keputusan")
 {
     // Extra word on the card (Alur 6): "Restart…", "Dijeda", "Perlu dicek", "Dimatikan" (by the operator),
     // Alur 6d: "Menunggu menyala" / "Tidak menyala" (sesi tunggu), "Menyala…" / "Tidak merespons" (Nyalakan PC).
     // Alur 9: "Ditahan" = held for someone in the queue.
     public string? Flag =>
-        Hold is not null ? "Ditahan"
+        Lost is not null ? (Lost.NeedsDecision ? "Perlu keputusan" : "Terputus")
+        : Hold is not null ? "Ditahan"
         : Waiting ? (TooLong ? "Tidak menyala" : "Menunggu menyala")
         : Restarting ? "Restart…" : Paused ? "Dijeda" : NeedsCheck ? "Perlu dicek"
         : Waking ? (TooLong ? "Tidak merespons" : "Menyala…")
@@ -40,7 +42,8 @@ public static class PcFilter
 }
 
 // Data for the Dashboard and the package picker. Read only.
-public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, HeartbeatMonitor heartbeats, PcLive? live = null, QueueService? queue = null)
+public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, HeartbeatMonitor heartbeats, PcLive? live = null, QueueService? queue = null,
+    ConnectionService? connection = null)
 {
     public async Task<IReadOnlyList<PcClass>> GetClassesAsync()
     {
@@ -92,7 +95,7 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
                 s.SecondsLeft(batches, now), s.GraceSecondsLeft(now), s.Id, online,
                 s.Paused == PauseKind.Operator, restarting, pc.NeedsCheck, off,
                 Waiting: s.IsWaiting, TooLong: s.IsWaiting && now - s.StartedAtUtc >= WakeOnLanPacket.WaitLimit,
-                MacKnown: pc.MacAddress is not null));
+                MacKnown: pc.MacAddress is not null, Lost: connection?.Info(s, now)));
         }
         return cards;
     }

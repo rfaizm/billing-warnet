@@ -44,6 +44,8 @@ public sealed class TestDb : IDisposable
     public FoodService Food { get; }
     public StockService Stock { get; }
     public QueueService Queue { get; }   // Alur 9
+    public ConnectionService Connection { get; }   // Alur 10
+    public InternetMonitor Internet { get; }
     public WriteLock WriteLock { get; }
     public const string Pin = "123456";
     // Own clock that never moves: all 24 PCs stay online unless a test says otherwise.
@@ -60,22 +62,24 @@ public sealed class TestDb : IDisposable
         Shifts = new ShiftService(Factory, Time);
         var writeLock = new WriteLock();
         for (var pcId = 1; pcId <= 24; pcId++) Heartbeats.Beat(pcId);
-        Sales = new SaleService(Factory, Time, new MidtransClient(new HttpClient(Midtrans), new MidtransOptions(FakeServerKey)), writeLock, Heartbeats);
+        Internet = new InternetMonitor(new MidtransOptions(FakeServerKey), Time);   // never started: online unless a test sets DevDown
+        Sales = new SaleService(Factory, Time, new MidtransClient(new HttpClient(Midtrans), new MidtransOptions(FakeServerKey)), writeLock, Heartbeats, Internet);
         Dashboard = new DashboardService(Factory, Time, Heartbeats);
         Orders = new OrderService(Factory, Time);
         Members = new MemberService(Factory, Time);
         Food = new FoodService(Factory, Time, writeLock, Sales);
-        Agents = new AgentService(Factory, Time, Sales, OpenPayments, writeLock, Members, Food);
         Live = new PcLive(Time);
+        Agents = new AgentService(Factory, Time, Sales, OpenPayments, writeLock, Members, Food, Live);
         Queue = new QueueService(Factory, Time, writeLock, Heartbeats, Live, OpenPayments, Agents);
-        Ticker = new SessionTicker(Factory, Time, OpenPayments, writeLock, Orders, Queue);
+        Connection = new ConnectionService(Factory, Time, Heartbeats, Live);
+        Ticker = new SessionTicker(Factory, Time, OpenPayments, writeLock, Orders, Queue, Connection);
         WriteLock = writeLock;
         OwnerPin = new OwnerPinService(Factory, Time);
         OwnerPin.SetAsync(Pin).GetAwaiter().GetResult();
         Tx = new TransactionService(Factory, Time, OwnerPin, writeLock);
         ShiftClose = new ShiftCloseService(Factory, Time);
         Gate = new OwnerGate(Time);
-        Dashboard = new DashboardService(Factory, Time, Heartbeats, Live, Queue);
+        Dashboard = new DashboardService(Factory, Time, Heartbeats, Live, Queue, Connection);
         Control = new PcControlService(Factory, Time, writeLock, OwnerPin, Heartbeats, Live, Agents, Wake);
         Sales.Paid += p => Control.OnPaidAsync(p).GetAwaiter().GetResult();   // like AgentNotifier in the app
         Cash = new CashService(Factory, Time, OwnerPin, writeLock);

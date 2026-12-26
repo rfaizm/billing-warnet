@@ -74,6 +74,9 @@ public static class ServerSetup
         services.AddSingleton<StockService>();
         services.AddSingleton<AgentService>();
         services.AddSingleton<QueueService>();   // Alur 9: antrean
+        services.AddSingleton<ConnectionService>();   // Alur 10: koneksi putus, aplikasi mati
+        services.AddSingleton<InternetMonitor>();     // Alur 10: internet mati -> QRIS off
+        services.AddHostedService(sp => sp.GetRequiredService<InternetMonitor>());
         services.AddSingleton<AgentNotifier>();
         services.AddSignalR();
         services.AddHostedService(sp => sp.GetRequiredService<SessionTicker>());

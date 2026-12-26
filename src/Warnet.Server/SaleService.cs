@@ -23,7 +23,7 @@ public sealed record ShiftSales(IReadOnlyList<SaleLine> Lines, long CashTotal, l
 // Every sale = Payment + LedgerEntry (operator + shift) + AuditLog.
 public sealed class SaleService(
     IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, MidtransClient midtrans, WriteLock writeLock,
-    HeartbeatMonitor? heartbeats = null)
+    HeartbeatMonitor? heartbeats = null, InternetMonitor? internet = null)
 {
     private static readonly PasswordHasher<GuestTicket> PinHasher = new();
     private static readonly PasswordHasher<Member> MemberHasher = new();
@@ -39,12 +39,22 @@ public sealed class SaleService(
 #else
     public const bool IsDebug = false;
 #endif
-    // QRIS can be used: real keys, or a Debug build (fake QR + "Simulasi bayar").
-    public bool QrisAvailable => midtrans.IsConfigured || IsDebug;
+    // QRIS can be used: real keys (or a Debug build: fake QR + "Simulasi bayar") AND the internet works (Alur 10).
+    public bool QrisAvailable => (midtrans.IsConfigured || IsDebug) && InternetOnline;
+    public bool InternetOnline => internet?.Online ?? true;
+
+    public const string QrisOffText = "QRIS tidak tersedia. Pakai tunai.";
+    public const string PaymentCheckText = "Pembayaran sedang dicek, jangan bayar dua kali.";
+
+    private void NeedQris()
+    {
+        if (!QrisAvailable) throw new InvalidOperationException(QrisOffText);
+    }
 
     // Alur 8: a Pending payment already saved (with its food order and stock hold) gets its QR code now.
     public async Task<Payment> AttachQrisAsync(int paymentId)
     {
+        NeedQris();
         await using var db = await dbFactory.CreateDbContextAsync();
         var payment = await db.Payments.SingleAsync(p => p.Id == paymentId);
         var now = time.GetUtcNow().UtcDateTime;
@@ -132,6 +142,7 @@ public sealed class SaleService(
     // QRIS: make a Pending payment and ask Midtrans for the QR code.
     public async Task<Payment> StartQrisAsync(OperatorSession op, SaleRequest req)
     {
+        NeedQris();
         await using var db = await dbFactory.CreateDbContextAsync();
         var payment = await NewPaymentAsync(db, op, req, PaymentMethod.Qris);
         return await CreateQrAsync(db, payment);
@@ -150,6 +161,7 @@ public sealed class SaleService(
     // Any QRIS shown on a customer PC (top-up, member buy, member register).
     public async Task<Payment> StartPcQrisAsync(SaleRequest req)
     {
+        NeedQris();
         await using var db = await dbFactory.CreateDbContextAsync();
         var shift = await db.Shifts.SingleOrDefaultAsync(s => s.ClosedAtUtc == null)
             ?? throw new InvalidOperationException("Kasir belum buka shift. Bayar di kasir.");
@@ -220,38 +232,60 @@ public sealed class SaleService(
     }
 
     // Poll every 3 s while the QR is shown. Paid -> sale done (only once). Expired / cancelled -> no income.
+    // Alur 10: a QRIS is never expired, cancelled or switched to cash before the gateway answered about it:
+    // with the internet down this throws (PaymentCheckText) and the payment stays open (saved, survives a restart).
     public async Task<(PaymentStatus Status, SaleResult? Result)> CheckQrisAsync(int paymentId, string operatorName)
     {
+        string orderId;
+        DateTime? expires;
         await using (var db = await dbFactory.CreateDbContextAsync())
         {
             var p = await db.Payments.SingleAsync(x => x.Id == paymentId);
             if (p.Status != PaymentStatus.Pending) return (p.Status, null);
-            if (time.GetUtcNow().UtcDateTime > p.ExpiresAtUtc?.AddMinutes(1))
-                return (await CloseNotPaidAsync(paymentId, PaymentStatus.Expired), null);
-            if (!midtrans.IsConfigured) return (PaymentStatus.Pending, null); // dev fake QR: only "Simulasi bayar"
+            if (!InternetOnline) throw new HttpRequestException(PaymentCheckText);
+            if (!midtrans.IsConfigured)   // dev fake QR: only "Simulasi bayar" pays it
+                return time.GetUtcNow().UtcDateTime > p.ExpiresAtUtc?.AddMinutes(1)
+                    ? (await CloseNotPaidAsync(paymentId, PaymentStatus.Expired), null) : (PaymentStatus.Pending, null);
+            (orderId, expires) = (p.OrderId!, p.ExpiresAtUtc);
         }
 
-        PaymentStatus status;
-        await using (var db = await dbFactory.CreateDbContextAsync())
-            status = await midtrans.GetStatusAsync((await db.Payments.SingleAsync(x => x.Id == paymentId)).OrderId!);
-
+        var status = await midtrans.GetStatusAsync(orderId);   // no internet: throws, nothing changes
         return status switch
         {
             PaymentStatus.Paid => (PaymentStatus.Paid, await FulfilPaidAsync(paymentId, operatorName)),
+            PaymentStatus.Pending when time.GetUtcNow().UtcDateTime > expires?.AddMinutes(1)
+                => (await CloseNotPaidAsync(paymentId, PaymentStatus.Expired), null),
             PaymentStatus.Pending => (PaymentStatus.Pending, null),
             _ => (await CloseNotPaidAsync(paymentId, status), null)
         };
     }
 
-    // "Batalkan" or "Ganti ke Tunai": stop the QRIS. No income.
-    public async Task CancelQrisAsync(int paymentId)
+    // "Batalkan" or "Ganti ke Tunai": stop the QRIS. No income. Asks the gateway first: a QR that was paid in the
+    // meantime is completed instead (returns Paid). Internet down: refused (PaymentCheckText), the QR stays open.
+    public async Task<PaymentStatus> CancelQrisAsync(int paymentId)
     {
         string? orderId;
         await using (var db = await dbFactory.CreateDbContextAsync())
-            orderId = (await db.Payments.SingleAsync(x => x.Id == paymentId)).OrderId;
-        try { if (orderId is not null && midtrans.IsConfigured) await midtrans.CancelAsync(orderId); }
-        catch (HttpRequestException) { /* offline: the QR expires by itself after 10 minutes */ }
-        await CloseNotPaidAsync(paymentId, PaymentStatus.Cancelled);
+        {
+            var p = await db.Payments.SingleAsync(x => x.Id == paymentId);
+            if (p.Status != PaymentStatus.Pending) return p.Status;
+            orderId = p.OrderId;
+        }
+        if (!InternetOnline) throw new InvalidOperationException(PaymentCheckText);
+        if (orderId is not null && midtrans.IsConfigured)
+        {
+            try
+            {
+                if (await midtrans.GetStatusAsync(orderId) == PaymentStatus.Paid)
+                {
+                    await FulfilPaidAsync(paymentId, "");
+                    return PaymentStatus.Paid;
+                }
+                await midtrans.CancelAsync(orderId);
+            }
+            catch (HttpRequestException) { throw new InvalidOperationException(PaymentCheckText); }
+        }
+        return await CloseNotPaidAsync(paymentId, PaymentStatus.Cancelled);
     }
 
 #if DEBUG
@@ -261,6 +295,7 @@ public sealed class SaleService(
     // DEV ONLY: QRIS payment without calling Midtrans.
     public async Task<Payment> StartFakeQrisAsync(OperatorSession op, SaleRequest req)
     {
+        NeedQris();
         await using var db = await dbFactory.CreateDbContextAsync();
         return await CreateFakeQrAsync(db, await NewPaymentAsync(db, op, req, PaymentMethod.Qris));
     }

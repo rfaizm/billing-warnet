@@ -41,6 +41,8 @@ public static class PcActions
     public const string WaitingSold = "Sesi tunggu dijual";
     public const string WaitingStarted = "PC menyala, sesi mulai";
     public const string WaitingCancelled = "Batal, uang kembali";
+    public const string EndedDisconnected = "Akhiri sesi (koneksi putus)";   // Alur 10
+    public const string ReplacementTicket = "Jadikan tiket";
 }
 
 // An app that is closed on ALL customer PCs, e.g. "steam.exe".
