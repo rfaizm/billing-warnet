@@ -173,18 +173,21 @@ public sealed class SettingsService(IDbContextFactory<WarnetDbContext> dbFactory
 
     public async Task<BannerSettings> BannerAsync()
     {
-        if (_banner is { } b) return b;
+        if (_banner is { } b) return Checked(b);
         await using var db = await dbFactory.CreateDbContextAsync();
         return await BannerAsync(db);
     }
 
     public async Task<BannerSettings> BannerAsync(WarnetDbContext db)
     {
-        if (_banner is { } b) return b;
+        if (_banner is { } b) return Checked(b);
         var raw = await GetAsync(db, Setting.Banner);
         try { _banner = raw is null ? null : JsonSerializer.Deserialize<BannerSettings>(raw); } catch (JsonException) { _banner = null; }
-        return _banner ??= new BannerSettings("", true, null);
+        return Checked(_banner ??= new BannerSettings("", true, null));
     }
+
+    // The picture file is gone (e.g. restored from a backup without pictures): text only, no broken picture.
+    private BannerSettings Checked(BannerSettings b) => b.ImageFile is { } f && BannerPath(f) is null ? b with { ImageFile = null } : b;
 
     // image: new picture (checked by its content: PNG or JPG, max 2 MB); removeImage: back to text only.
     public async Task<string> SetBannerAsync(OperatorSession op, string? text, bool on, byte[]? image, bool removeImage)

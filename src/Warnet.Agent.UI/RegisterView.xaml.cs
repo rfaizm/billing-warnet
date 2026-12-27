@@ -71,7 +71,7 @@ public partial class RegisterView : UserControl
             content.Children.Add(new TextBlock { Text = PayWaitControl.Rp(p.Price), FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center });
             content.Children.Add(new TextBlock
             {
-                Text = allowed ? (p.Hours == 100 ? "berlaku 30 hari" : "berlaku 48 jam") : "Tidak bisa untuk daftar",
+                Text = allowed ? $"berlaku {p.Validity}" : "Tidak bisa untuk daftar",   // Alur 11: from Pengaturan → Harga
                 FontSize = 11, Opacity = .7, HorizontalAlignment = HorizontalAlignment.Center
             });
             var card = new Wpf.Ui.Controls.Button

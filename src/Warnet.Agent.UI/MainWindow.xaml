@@ -59,7 +59,7 @@
                     </Border>
                 </StackPanel>
                 <!-- Alur 11: banner picture from Pengaturan -> Banner -->
-                <Image x:Name="BannerImage" MaxHeight="170" MaxWidth="824" Stretch="UniformToFill" Margin="0,20,0,0" Visibility="Collapsed" />
+                <Image x:Name="BannerImage" MaxHeight="170" MaxWidth="824" Stretch="UniformToFill" Margin="0,20,0,0" Visibility="Collapsed" ImageFailed="BannerImage_Failed" />
                 <TextBlock x:Name="PromoText" HorizontalAlignment="Center" Foreground="{StaticResource Gold}" FontWeight="SemiBold" Margin="0,20,0,0" />
             </StackPanel>
         </Grid>

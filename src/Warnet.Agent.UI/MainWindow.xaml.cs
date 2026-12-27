@@ -54,6 +54,7 @@ public partial class MainWindow : Window
     private DateTime? _lostAt;
     private PairingInfo? _pairing;
     private string? _bannerShown;
+    private void BannerImage_Failed(object sender, ExceptionRoutedEventArgs e) => BannerImage.Visibility = Visibility.Collapsed;
 
     // Alur 11 PC-11: not registered. null = registered (back to the normal screens).
     public void ShowPairing(PairingInfo? info)
@@ -119,6 +120,7 @@ public partial class MainWindow : Window
         LockNoteBox.Visibility = s.Notice is null ? Visibility.Collapsed : Visibility.Visible;
         PcInfoText.Text = $"PC {s.PcNumber:00} · {s.ClassName}";
         Title = $"PC {s.PcNumber:00} (dev)";   // Alur 11: a paired PC learns its number from the server
+        ConnectingPcText.Text = $"PC {s.PcNumber:00}";
         LoginPcText.Text = $"PC {s.PcNumber:00} · kelas {s.ClassName}";
         // Member feature OFF: no member box, no promo.
         MemberBox.Visibility = s.MemberFeature ? Visibility.Visible : Visibility.Collapsed;
@@ -126,9 +128,21 @@ public partial class MainWindow : Window
         if (s.BannerImage != _bannerShown)   // Alur 11: load the picture only when it changes
         {
             _bannerShown = s.BannerImage;
-            BannerImage.Source = s.BannerImage is null ? null
-                : new System.Windows.Media.Imaging.BitmapImage(new Uri(_client.ServerUrl.TrimEnd('/') + s.BannerImage)) { DecodePixelWidth = 824 };
-            BannerImage.Visibility = s.BannerImage is null ? Visibility.Collapsed : Visibility.Visible;
+            BannerImage.Source = null;
+            BannerImage.Visibility = Visibility.Collapsed;
+            if (s.BannerImage is not null)
+            {
+                // A missing or damaged picture: nothing shown (the text stays).
+                var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                bmp.BeginInit();
+                bmp.UriSource = new Uri(_client.ServerUrl.TrimEnd('/') + s.BannerImage);
+                bmp.DecodePixelWidth = 824;
+                bmp.DownloadFailed += (_, _) => BannerImage.Visibility = Visibility.Collapsed;
+                bmp.DecodeFailed += (_, _) => BannerImage.Visibility = Visibility.Collapsed;
+                bmp.EndInit();
+                BannerImage.Source = bmp;
+                BannerImage.Visibility = Visibility.Visible;
+            }
         }
         // A registration waiting for payment (cash code / QRIS) stays on screen.
         if (s.PendingOrder is not null || s.OpenQris is not null)

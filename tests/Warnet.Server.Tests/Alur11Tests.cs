@@ -522,8 +522,155 @@ public class Alur11Tests
         finally { SqliteConnection.ClearAllPools(); Directory.Delete(folder, recursive: true); }
     }
 
-    // ================= banner =================
+    // ================= saved validity / sold packages on every screen (fix) =================
 
+    [Fact]
+    public async Task Pc_registration_cards_show_the_saved_validity()
+    {
+        using var t = new TestDb();
+        var op = await t.BudiOnShiftAsync();
+        var ten = await PriceAsync(t, 1, 10);
+        await t.Settings.SetPackageAsync(op, ten.PackageId, 66_000, true, 72);
+        var hundred = await PriceAsync(t, 1, 100);
+        await t.Settings.SetPackageAsync(op, hundred.PackageId, hundred.Price, true, 1440);
+        var cards = await t.Agents.GetRegisterPricesAsync(1);
+        Assert.Equal("72 jam", cards.Single(c => c.Hours == 10).Validity);
+        Assert.Equal(66_000, cards.Single(c => c.Hours == 10).Price);
+        Assert.Equal("60 hari", cards.Single(c => c.Hours == 100).Validity);
+    }
+
+    [Fact]
+    public async Task Unsold_package_is_not_marked_or_used_on_the_pc_and_the_ticket()
+    {
+        using var t = new TestDb();
+        var op = await t.BudiOnShiftAsync();
+        var five = await PriceAsync(t, 1, 5);
+        await t.Settings.SetPackageAsync(op, five.PackageId, five.Price, false, null);
+        var buttons = await t.Agents.GetPricesAsync(1);
+        Assert.False(buttons.Single(b => b.Hours == 5).IsPackage);
+        Assert.True(buttons.Single(b => b.Hours == 10).IsPackage);
+        var sale = await t.Sales.PayCashAsync(op, new SaleRequest(SaleKind.GuestTicket, 1, 6), 100_000);
+        Assert.DoesNotContain("5 Jam", sale.Ticket!.PackageText);   // not "6 Jam (5 Jam + 1 Jam)"
+    }
+
+    [Fact]
+    public async Task An_empty_server_does_not_count_as_set_up_so_pcs_keep_their_key()
+    {
+        using var t = new TestDb(seed: false);
+        Assert.False(await t.Agents.IsSetUpAsync());   // AgentHub answers "belum siap", not "unpaired"
+        await t.Setup.CompleteAsync(GoodSetup(t.Setup.Today));
+        Assert.True(await t.Agents.IsSetUpAsync());
+    }
+
+    // ================= pictures in the backup (fix) =================
+
+    private static void Picture(string root, string relative, byte[]? bytes = null)
+    {
+        var path = Path.Combine(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, bytes ?? [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3]);
+    }
+
+    [Fact]
+    public async Task Backup_takes_the_pictures_and_restore_brings_them_back()
+    {
+        var folder = NewFolder();
+        var newPc = NewFolder();
+        try
+        {
+            Picture(folder, @"banner\banner-aaa.png");
+            Picture(folder, @"product-photos\bbb.jpg");
+            Picture(folder, @"product-photos\t\bbb.jpg");
+            Picture(folder, @"product-photos\rusak.jpg", [1, 2, 3]);   // damaged: copied as it is, the screen shows the icon
+            var file = await MakeBackupAsync(folder);
+            var media = Path.Combine(Path.GetDirectoryName(file)!, BackupRules.MediaFolderName(Path.GetFileName(file)));
+            Assert.True(File.Exists(Path.Combine(media, @"banner\banner-aaa.png")));
+            Assert.True(File.Exists(Path.Combine(media, @"product-photos\t\bbb.jpg")));
+            var before = Directory.GetFiles(media, "*", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllBytes);
+
+            using var target = new FileDb(newPc);   // "another computer": its own data folder
+            await target.Backup.RestoreAsync(file, "135790");
+            Assert.True(File.Exists(Path.Combine(newPc, @"banner\banner-aaa.png")));
+            Assert.True(File.Exists(Path.Combine(newPc, @"product-photos\bbb.jpg")));
+            Assert.True(File.Exists(Path.Combine(newPc, @"product-photos\t\bbb.jpg")));
+            Assert.True(File.Exists(Path.Combine(newPc, @"product-photos\rusak.jpg")));
+            foreach (var (path, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(path));   // the backup is not changed
+            Assert.Null(BackupService.Describe(file).Error);
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(file)!).Where(f => f.EndsWith("-wal") || f.EndsWith("-shm")));   // nothing added beside it
+        }
+        finally { SqliteConnection.ClearAllPools(); Directory.Delete(folder, recursive: true); Directory.Delete(newPc, recursive: true); }
+    }
+
+    [Fact]
+    public async Task An_older_backup_without_pictures_still_restores()
+    {
+        var folder = NewFolder();
+        var newPc = NewFolder();
+        try
+        {
+            var file = await MakeBackupAsync(folder);
+            var media = Path.Combine(Path.GetDirectoryName(file)!, BackupRules.MediaFolderName(Path.GetFileName(file)));
+            if (Directory.Exists(media)) Directory.Delete(media, recursive: true);   // a backup made before pictures were copied
+            using var target = new FileDb(newPc);
+            await target.Backup.RestoreAsync(file, "135790");
+            using var db = target.Factory.CreateDbContext();
+            Assert.True(await db.Operators.AnyAsync());
+            Assert.False(Directory.Exists(Path.Combine(newPc, "product-photos")));
+        }
+        finally { SqliteConnection.ClearAllPools(); Directory.Delete(folder, recursive: true); Directory.Delete(newPc, recursive: true); }
+    }
+
+    [Fact]
+    public async Task A_picture_that_cannot_be_read_does_not_fail_the_backup()
+    {
+        var folder = NewFolder();
+        try
+        {
+            Picture(folder, @"product-photos\ok.jpg");
+            Picture(folder, @"product-photos\terkunci.jpg");
+            string file;
+            using (new FileStream(Path.Combine(folder, @"product-photos\terkunci.jpg"), FileMode.Open, FileAccess.Read, FileShare.None))
+                file = await MakeBackupAsync(folder);
+            var media = Path.Combine(Path.GetDirectoryName(file)!, BackupRules.MediaFolderName(Path.GetFileName(file)));
+            Assert.True(File.Exists(Path.Combine(media, @"product-photos\ok.jpg")));
+            Assert.False(File.Exists(Path.Combine(media, @"product-photos\terkunci.jpg")));
+        }
+        finally { SqliteConnection.ClearAllPools(); Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
+    public void Old_picture_folders_are_removed_but_only_our_own()
+    {
+        var folder = NewFolder();
+        try
+        {
+            var now = new DateTime(2026, 12, 27, 4, 0, 0);
+            var oldMedia = BackupRules.MediaFolderName(BackupRules.FileName(now.AddDays(-31)));
+            var newMedia = BackupRules.MediaFolderName(BackupRules.FileName(now.AddDays(-1)));
+            string[] others = ["warnet-backup-catatan.media", "foto-saya", "warnet-backup-20250101-0400.media.lama"];
+            foreach (var d in others.Append(oldMedia).Append(newMedia)) Picture(folder, Path.Combine(d, "x.png"));
+            BackupService.Prune(folder, now);
+            Assert.False(Directory.Exists(Path.Combine(folder, oldMedia)));
+            Assert.True(Directory.Exists(Path.Combine(folder, newMedia)));
+            foreach (var d in others) Assert.True(Directory.Exists(Path.Combine(folder, d)));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Banner_without_its_picture_file_shows_text_only()
+    {
+        using var t = new TestDb();
+        var op = await t.BudiOnShiftAsync();
+        await t.Settings.SetBannerAsync(op, "Promo", true, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0], false);
+        var file = (await t.Settings.BannerAsync()).ImageFile!;
+        File.Delete(Path.Combine(t.Settings.BannerFolder, file));
+        var banner = await t.Settings.BannerAsync();
+        Assert.Null(banner.ImageFile);
+        Assert.Equal("Promo", banner.Text);
+    }
+
+    // ================= banner =================
     [Fact]
     public async Task Banner_picture_is_checked_by_its_content()
     {

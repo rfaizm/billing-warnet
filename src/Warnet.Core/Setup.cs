@@ -136,6 +136,11 @@ public static partial class BackupRules
 
     public static bool IsOurs(string fileName) => NamePattern().IsMatch(fileName);
 
+    // The pictures (banner + product photos) of a backup: a folder beside it, "warnet-backup-20261227-0400.media".
+    public static string MediaFolderName(string backupFileName) => Path.ChangeExtension(backupFileName, ".media");
+    public static bool IsOurMedia(string folderName) =>
+        folderName.EndsWith(".media", StringComparison.Ordinal) && IsOurs(Path.ChangeExtension(folderName, ".db"));
+
     // Date in the name (local time), or null.
     public static DateTime? DateOf(string fileName)
     {

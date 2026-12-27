@@ -479,8 +479,8 @@ public sealed class SaleService(
                 batch.AssignToTicket(ticket.Id);
                 payment.SetTicketId(ticket.Id);
                 (refType, refId) = ("GuestTicket", ticket.Id);
-                description = $"Tiket {cls.Name} {PackageText(payment.Hours)}";
-                ticketDoc = new TicketDocument(code, pin, cls.Name, PackageText(payment.Hours), payment.Amount,
+                description = $"Tiket {cls.Name} {PackageText(payment.Hours, sold)}";
+                ticketDoc = new TicketDocument(code, pin, cls.Name, PackageText(payment.Hours, sold), payment.Amount,
                     ticket.ValidUntilUtc, operatorName, now);
                 break;
             }
@@ -497,7 +497,7 @@ public sealed class SaleService(
                 batch.AssignToSession(session.Id);
                 payment.SetSessionId(session.Id);
                 (refType, refId) = ("Session", session.Id);
-                description = $"Sesi tamu PC {pc.Number:00} {PackageText(payment.Hours)}";
+                description = $"Sesi tamu PC {pc.Number:00} {PackageText(payment.Hours, sold)}";
                 db.AuditLogs.Add(new AuditLog(now, payment.OperatorId, AuditActions.SessionStarted, $"PC {pc.Number:00}"));
                 break;
             }
@@ -511,7 +511,7 @@ public sealed class SaleService(
                 if (running is not null)
                     running.HoursAdded([.. await BatchesOfAsync(db, running, cls.Id), batch], now);
                 (refType, refId) = ("Member", member.Id);
-                description = $"Member {member.Username}: beli {PackagePricing.DescribePurchase(payment.Hours)} {cls.Name}";
+                description = $"Member {member.Username}: beli {PackagePricing.DescribePurchase(payment.Hours, sold)} {cls.Name}";
                 break;
             }
             case SaleKind.MemberRegister:
@@ -556,7 +556,7 @@ public sealed class SaleService(
                 var batches = await BatchesOfAsync(db, session, pc.PcClassId);
                 session.HoursAdded([.. batches, batch], now);
                 (refType, refId) = ("Session", session.Id);
-                description = $"Tambah paket PC {pc.Number:00} {PackageText(payment.Hours)}";
+                description = $"Tambah paket PC {pc.Number:00} {PackageText(payment.Hours, sold)}";
                 break;
             }
         }
@@ -589,10 +589,10 @@ public sealed class SaleService(
             ? db.HourBatches.Where(b => b.MemberId == memberId && b.PcClassId == pcClassId).ToListAsync()
             : db.HourBatches.Where(b => b.SessionId == s.Id).ToListAsync();
 
-    // "6 Jam (5 Jam + 1 Jam)", or just "5 Jam" / "100 Jam".
-    public static string PackageText(int hours)
+    // "6 Jam (5 Jam + 1 Jam)", or just "5 Jam" / "100 Jam". sizes = the packages sold (Alur 11), default all.
+    public static string PackageText(int hours, IEnumerable<int>? sizes = null)
     {
-        var parts = PackagePricing.DescribePurchase(hours);
+        var parts = PackagePricing.DescribePurchase(hours, sizes);
         return parts == $"{hours} Jam" ? parts : $"{hours} Jam ({parts})";
     }
 }

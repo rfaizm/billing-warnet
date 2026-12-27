@@ -11,7 +11,8 @@ public sealed record BackupFile(string Path, DateTime? DateLocal, int Pcs, int M
 public sealed record BackupState(string? Folder, DateTime? LastUtc, string? LastError, bool SameDriveAsDatabase, bool TooOld);
 
 // Alur 11 (TRD 10.1): a copy of the database in the chosen folder, "Backup sekarang", automatically at shift close and
-// at 04:00, kept 30 days (only files named "warnet-backup-*.db" are ever deleted, nothing else in that folder).
+// at 04:00, kept 30 days (only files named "warnet-backup-*.db" and their ".media" picture folders are ever deleted,
+// nothing else in that folder). The pictures (banner, product photos) are copied into "<backup name>.media" beside the file.
 // A failed backup never blocks closing a shift, but it is shown (dashboard + Pengaturan).
 // Restore ("Pulihkan dari backup", first screen only): checks the file, the schema version and the owner PIN stored in it,
 // then COPIES it into place (the backup file itself is never moved or changed).
@@ -23,6 +24,36 @@ public sealed class BackupService(IDbContextFactory<WarnetDbContext> dbFactory, 
 
     public BackupState State { get; private set; } = new(null, null, null, false, false);
     public string DatabasePath => dbPath;
+    private string DataFolder => Path.GetDirectoryName(Path.GetFullPath(dbPath))!;
+
+    // Picture folders beside the database (SettingsService.BannerFolder, PhotoStore "product-photos").
+    public static readonly string[] MediaFolders = ["banner", "product-photos"];
+
+    // Copies the picture folders from one place to another, file by file. A picture that cannot be read or written is
+    // skipped (the screens show the normal icon instead): pictures never make a backup or restore fail.
+    // Existing files are never overwritten. Returns how many files were skipped.
+    public static int CopyMedia(string fromRoot, string toRoot)
+    {
+        var skipped = 0;
+        foreach (var sub in MediaFolders)
+        {
+            var src = Path.Combine(fromRoot, sub);
+            IEnumerable<string> files;
+            try { files = Directory.Exists(src) ? Directory.GetFiles(src, "*", SearchOption.AllDirectories) : []; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { skipped++; continue; }
+            foreach (var file in files)
+            {
+                try
+                {
+                    var dest = Path.Combine(toRoot, sub, Path.GetRelativePath(src, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    if (!File.Exists(dest)) File.Copy(file, dest);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { skipped++; }
+            }
+        }
+        return skipped;
+    }
 
     public async Task<BackupState> RefreshStateAsync()
     {
@@ -77,14 +108,20 @@ public sealed class BackupService(IDbContextFactory<WarnetDbContext> dbFactory, 
                     var local = Fmt.ToJakarta(now);
                     var n = 0;
                     string dest;
-                    while (File.Exists(dest = Path.Combine(folder, BackupRules.FileName(local, n)))) n++;
+                    while (File.Exists(dest = Path.Combine(folder, BackupRules.FileName(local, n)))
+                        || Directory.Exists(Path.Combine(folder, BackupRules.MediaFolderName(BackupRules.FileName(local, n))))) n++;
                     await using (var source = new SqliteConnection($"Data Source={dbPath}"))
                     await using (var target = new SqliteConnection($"Data Source={dest};Pooling=False"))
                     {
                         await source.OpenAsync();
                         await target.OpenAsync();
                         source.BackupDatabase(target);
+                        // One plain file (no -wal / -shm beside it), so reading the backup later never adds files.
+                        await using var plain = target.CreateCommand();
+                        plain.CommandText = "PRAGMA journal_mode=DELETE";
+                        await plain.ExecuteNonQueryAsync();
                     }
+                    CopyMedia(DataFolder, Path.Combine(folder, BackupRules.MediaFolderName(Path.GetFileName(dest))));
                     Prune(folder, local);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
@@ -112,6 +149,13 @@ public sealed class BackupService(IDbContextFactory<WarnetDbContext> dbFactory, 
             if (!BackupRules.IsOurs(name) || BackupRules.DateOf(name) is not { } date || nowLocal - date <= BackupRules.Keep) continue;
             File.Delete(file);
             removed++;
+        }
+        foreach (var dir in Directory.EnumerateDirectories(folder))   // our picture folders, same age rule
+        {
+            var name = Path.GetFileName(dir);
+            if (!BackupRules.IsOurMedia(name) || BackupRules.DateOf(Path.ChangeExtension(name, ".db")) is not { } date || nowLocal - date <= BackupRules.Keep) continue;
+            try { Directory.Delete(dir, recursive: true); removed++; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return removed;
     }
@@ -158,7 +202,8 @@ public sealed class BackupService(IDbContextFactory<WarnetDbContext> dbFactory, 
     {
         try
         {
-            using var c = new SqliteConnection($"Data Source={path};Mode=ReadOnly;Pooling=False");
+            // immutable: read only, and SQLite never writes anything beside the file (also older backups in WAL mode).
+            using var c = new SqliteConnection($"Data Source={new Uri(Path.GetFullPath(path)).AbsoluteUri}?immutable=1;Mode=ReadOnly;Pooling=False");
             c.Open();
             int Count(string sql) { using var cmd = c.CreateCommand(); cmd.CommandText = sql; return Convert.ToInt32(cmd.ExecuteScalar()); }
             return new BackupFile(path, BackupRules.DateOf(Path.GetFileName(path)),
@@ -204,6 +249,9 @@ public sealed class BackupService(IDbContextFactory<WarnetDbContext> dbFactory, 
             File.Copy(temp, dbPath, overwrite: true);
             await using var db = await dbFactory.CreateDbContextAsync();
             await db.Database.MigrateAsync();
+            // The pictures, when the backup has them (older backups have no ".media" folder: the screens show icons).
+            var media = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(backupPath))!, BackupRules.MediaFolderName(Path.GetFileName(backupPath)));
+            if (Directory.Exists(media)) CopyMedia(media, DataFolder);
             db.AuditLogs.Add(new AuditLog(time.GetUtcNow().UtcDateTime, null, AuditActions.Backup, $"dipulihkan dari {Path.GetFileName(backupPath)}"));
             await db.SaveChangesAsync();
         }

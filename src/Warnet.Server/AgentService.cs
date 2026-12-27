@@ -28,6 +28,13 @@ public sealed class AgentService(
     private readonly Dictionary<int, (int Fails, DateTimeOffset? Until)> _tries = []; // per PC
 
     // First message of a PC. Returns the PC id, or null when not allowed.
+    // Alur 11: the first setup (or a restore) is done. Before that, unknown keys are not "unpaired" (AgentHub).
+    public async Task<bool> IsSetUpAsync()
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.Operators.AnyAsync();
+    }
+
     // Alur 11: a paired PC is found by its key (only the hash is stored). The dev token works in Debug only.
     public async Task<int?> HelloAsync(AgentHello hello)
     {
@@ -206,12 +213,13 @@ public sealed class AgentService(
         lock (_memberAtPc) _memberAtPc.Remove(pcId);
     }
 
-    // Prices for the registration cards: 5 h (shown greyed), 10 h, 100 h.
+    // Prices for the registration cards: 5 h (shown greyed), 10 h, 100 h, with the validity saved in Pengaturan → Harga.
     public async Task<List<HourPrice>> GetRegisterPricesAsync(int pcId)
     {
         var prices = await sales.PricesAsync(await ClassOfAsync(pcId), forMember: true);
+        var validity = settings is null ? PriceRules.DefaultValidity : await settings.ValidityAsync();
         return new[] { 5, 10, PackagePricing.MemberOnlyHours }.Where(prices.ContainsKey)
-            .Select(h => new HourPrice(h, prices[h], true)).ToList();
+            .Select(h => new HourPrice(h, prices[h], true, PriceRules.ValidityText(h, validity.GetValueOrDefault(h, PriceRules.DefaultValidity[h])))).ToList();
     }
 
     // "Daftar member" on the PC. The account is made ONLY after payment (QRIS paid, or cashier TERIMA).
@@ -292,7 +300,7 @@ public sealed class AgentService(
     {
         var forMember = await MemberContextAsync(pcId) is not null;
         var prices = await sales.PricesAsync(await ClassOfAsync(pcId), forMember);
-        var list = HourInput.QuickHours.Select(h => new HourPrice(h, PackagePricing.PriceFor(prices, h), HourInput.IsPackage(h))).ToList();
+        var list = HourInput.QuickHours.Select(h => new HourPrice(h, PackagePricing.PriceFor(prices, h), h > 1 && prices.ContainsKey(h))).ToList();
         if (forMember && prices.TryGetValue(PackagePricing.MemberOnlyHours, out var big))
             list.Add(new HourPrice(PackagePricing.MemberOnlyHours, big, true));
         return list;

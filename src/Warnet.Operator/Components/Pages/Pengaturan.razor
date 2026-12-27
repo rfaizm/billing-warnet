@@ -400,7 +400,7 @@ else
                 <InputFile OnChange="PickBannerAsync" accept="image/png,image/jpeg" />
                 @if (_bannerPreview is not null)
                 {
-                    <img src="@_bannerPreview" alt="Banner" class="banner-img" />
+                    <img src="@_bannerPreview" alt="Banner" class="banner-img" onerror="this.style.display='none'" />
                     <MudButton Variant="Variant.Outlined" FullWidth="true" OnClick="() => { _bannerImage = null; _bannerPreview = null; _removeImage = true; }">Hapus gambar</MudButton>
                 }
                 @if (_error is not null) { <div class="error">@_error</div> }
@@ -419,7 +419,7 @@ else
                         @if (!_bannerOn) { <div class="muted">Banner mati: tidak ada yang tampil.</div> }
                         else
                         {
-                            @if (_bannerPreview is not null) { <img src="@_bannerPreview" alt="Banner" class="banner-img" /> }
+                            @if (_bannerPreview is not null) { <img src="@_bannerPreview" alt="Banner" class="banner-img" onerror="this.style.display='none'" /> }
                             <div class="promo-line">@(string.IsNullOrWhiteSpace(_bannerText) ? "PROMO · Paket 100 Jam Regular · khusus member" : _bannerText)</div>
                         }
                         <div class="muted small-note">Klik di mana saja untuk menutup.</div>

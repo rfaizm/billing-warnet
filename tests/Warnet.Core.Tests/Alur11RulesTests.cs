@@ -87,6 +87,10 @@ public class Alur11RulesTests
         Assert.Equal(at, BackupRules.DateOf(BackupRules.FileName(at, 2)));
         Assert.False(BackupRules.IsOurs("warnet-backup-catatan.db"));
         Assert.False(BackupRules.IsOurs("warnet-backup-20261227-0400.db.bak"));
+        Assert.Equal("warnet-backup-20261227-0400.media", BackupRules.MediaFolderName(BackupRules.FileName(at)));
+        Assert.True(BackupRules.IsOurMedia("warnet-backup-20261227-0400-2.media"));
+        Assert.False(BackupRules.IsOurMedia("warnet-backup-catatan.media"));
+        Assert.False(BackupRules.IsOurMedia("foto-saya"));
         Assert.True(BackupRules.SameDrive(@"E:\coba\a.db", @"e:\WarnetBackup"));
         Assert.False(BackupRules.SameDrive(@"E:\coba\a.db", @"D:\WarnetBackup"));
     }

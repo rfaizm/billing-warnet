@@ -13,6 +13,7 @@ public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats, P
 
     // The key is unknown (released / replaced): the PC forgets it and shows "Belum terdaftar" again.
     public const string UnpairedError = "unpaired";
+    public const string NotReadyError = "Server belum siap (setup / pulihkan backup). Coba lagi sebentar.";
 
     private int PcId => Context.Items.TryGetValue("pcId", out var id) && id is int pcId
         ? pcId : throw new HubException("Kirim Hello dulu.");
@@ -20,7 +21,10 @@ public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats, P
     public async Task<HelloResult> Hello(AgentHello hello)
     {
         if (await agents.HelloAsync(hello) is not { } pcId)
-            return new HelloResult(false, hello.Token is { Length: > 0 } ? UnpairedError : $"PC {hello.PcNumber} tidak dikenal / token salah.", null);
+            return new HelloResult(false, hello.Token is not { Length: > 0 } ? $"PC {hello.PcNumber} tidak dikenal / token salah."
+                // A new / empty database (setup or "Pulihkan dari backup" not done yet): never tell PCs to forget their key,
+                // they keep trying and connect again once the backup is restored.
+                : await agents.IsSetUpAsync() ? UnpairedError : NotReadyError, null);
         Context.Items["pcId"] = pcId;
         await Groups.AddToGroupAsync(Context.ConnectionId, Group(pcId));
         heartbeats.Beat(pcId);

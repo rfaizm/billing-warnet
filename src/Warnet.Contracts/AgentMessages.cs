@@ -111,7 +111,7 @@ public sealed record QrisDto(int PaymentId, string QrString, long Amount, DateTi
 public sealed record TicketLogin(string Code, string Pin);
 public sealed record LoginResult(bool Ok, string? Error);
 
-public sealed record HourPrice(int Hours, long Price, bool IsPackage);
+public sealed record HourPrice(int Hours, long Price, bool IsPackage, string? Validity = null);   // Validity: "48 jam" / "30 hari" from Pengaturan → Harga
 public sealed record QuoteDto(int Hours, long Price, string Breakdown, DateTime ExpiresAtUtc, bool EndsToday, int? HintHours, long? HintPrice);
 
 public enum PayMethod { Qris, Cash }
