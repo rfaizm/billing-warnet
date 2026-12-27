@@ -23,7 +23,7 @@ public sealed record ShiftSales(IReadOnlyList<SaleLine> Lines, long CashTotal, l
 // Every sale = Payment + LedgerEntry (operator + shift) + AuditLog.
 public sealed class SaleService(
     IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, MidtransClient midtrans, WriteLock writeLock,
-    HeartbeatMonitor? heartbeats = null, InternetMonitor? internet = null)
+    HeartbeatMonitor? heartbeats = null, InternetMonitor? internet = null, SettingsService? settings = null)
 {
     private static readonly PasswordHasher<GuestTicket> PinHasher = new();
     private static readonly PasswordHasher<Member> MemberHasher = new();
@@ -44,6 +44,8 @@ public sealed class SaleService(
     public bool InternetOnline => internet?.Online ?? true;
 
     public const string QrisOffText = "QRIS tidak tersedia. Pakai tunai.";
+    // Alur 11: the reason under the disabled QRIS button (no key yet vs internet down).
+    public string QrisOffReason => !midtrans.IsConfigured && !IsDebug ? "QRIS belum diatur (owner: Pengaturan → QRIS). Pakai tunai." : QrisOffText;
     public const string PaymentCheckText = "Pembayaran sedang dicek, jangan bayar dua kali.";
 
     private void NeedQris()
@@ -102,11 +104,13 @@ public sealed class SaleService(
         return new SaleQuote(
             hours,
             PackagePricing.PriceForPurchase(prices, hours),
-            PackagePricing.DescribePurchase(hours),
-            PackageValidity.ForPurchaseUtc(hours, now),
-            !big && PackagePricing.BiggestPackageHours(hours) == 1,
+            PackagePricing.DescribePurchase(hours, prices.Keys),
+            PackageValidity.ForPurchaseUtc(hours, now, prices.Keys, await ValidityAsync()),
+            !big && PackagePricing.BiggestPackageHours(hours, prices.Keys) == 1,
             big ? null : PackagePricing.CheaperBiggerPackage(prices, hours));
     }
+
+    private async Task<IReadOnlyDictionary<int, int>> ValidityAsync() => settings is null ? PriceRules.DefaultValidity : await settings.ValidityAsync();
 
     // Username free? Not used by a member, and not reserved by an open registration (cash order or QRIS).
     public static async Task<bool> UsernameTakenAsync(WarnetDbContext db, string username, DateTime nowUtc)
@@ -416,6 +420,8 @@ public sealed class SaleService(
 
         var prices = await db.Packages.Where(p => p.PcClassId == req.PcClassId && p.Active && (isMember || !p.MemberOnly))
             .ToDictionaryAsync(p => p.Hours, p => p.Price);
+        if ((req.Hours == PackagePricing.MemberOnlyHours || req.Kind == SaleKind.MemberRegister) && !prices.ContainsKey(req.Hours))
+            throw new InvalidOperationException($"Paket {req.Hours} Jam tidak dijual.");
         var payment = new Payment(req.Kind, req.PcClassId, req.Hours, PackagePricing.PriceForPurchase(prices, req.Hours), method,
             operatorId, shiftId, now, pcId, req.SessionId);
         if (req.MemberId is { } memberId) payment.SetMember(memberId);
@@ -450,7 +456,10 @@ public sealed class SaleService(
         }
 
         var cls = await db.PcClasses.SingleAsync(c => c.Id == payment.PcClassId);
-        var batch = HourBatch.Bought(payment.PcClassId, payment.Hours, now, payment.Id);
+        // Alur 11: validity from Pengaturan → Harga, split over the packages that are sold now.
+        var sold = await db.Packages.Where(p => p.PcClassId == payment.PcClassId && p.Active).Select(p => p.Hours).ToListAsync();
+        var batch = HourBatch.Bought(payment.PcClassId, payment.Hours, now, payment.Id,
+            PackageValidity.ForPurchaseUtc(payment.Hours, now, sold, settings is null ? PriceRules.DefaultValidity : await settings.ValidityAsync(db)));
         TicketDocument? ticketDoc = null;
         string refType;
         int refId;

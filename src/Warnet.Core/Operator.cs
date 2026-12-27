@@ -11,6 +11,10 @@ public sealed class Operator
 
     private Operator() { } // for EF Core
 
+    // Alur 11 (Pengaturan → Operator): never deleted, only deactivated.
+    public void SetPassword(string passwordHash) => PasswordHash = passwordHash;
+    public void SetActive(bool active) => IsActive = active;
+
     public Operator(string username, string displayName, string passwordHash)
     {
         Username = username.Trim().ToLowerInvariant();

@@ -48,7 +48,7 @@ public sealed class OpenPayments
 // Runs every second inside the operator app: takes minutes, starts grace, ends sessions.
 public sealed class SessionTicker(
     IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, OpenPayments openPayments, WriteLock writeLock,
-    OrderService? orders = null, QueueService? queue = null, ConnectionService? connection = null)
+    OrderService? orders = null, QueueService? queue = null, ConnectionService? connection = null, SettingsService? settings = null)
     : BackgroundService
 {
     public event Action? Ticked;           // screens redraw after each tick
@@ -79,6 +79,9 @@ public sealed class SessionTicker(
         var waiting = await AgentService.PcsWaitingForPaymentAsync(db, now);
 
         var warnings = new List<(int PcId, int Minutes)>();
+        if (settings is not null) await settings.LoadRulesAsync(db);   // Alur 11: warnings and grace from Pengaturan → Aturan
+        var warnAt = settings?.Warnings;
+        var grace = settings?.GraceSeconds ?? PcSession.GraceSeconds;
 
         var running = await db.Sessions.Where(s => s.State != SessionState.Ended).ToListAsync();
         var pcIds = running.Select(s => s.PcId).ToList();
@@ -89,8 +92,8 @@ public sealed class SessionTicker(
         {
             var pc = pcs[s.PcId];
             var batches = await SaleService.BatchesOfAsync(db, s, pc.PcClassId);
-            s.Tick(batches, now, openPayments.IsOpen(s.PcId) || waiting.Contains(s.PcId));
-            if (s.State == SessionState.Active && s.TakeWarning(s.SecondsLeft(batches, now)) is { } minutes)
+            s.Tick(batches, now, openPayments.IsOpen(s.PcId) || waiting.Contains(s.PcId), grace);
+            if (s.State == SessionState.Active && s.TakeWarning(s.SecondsLeft(batches, now), warnAt) is { } minutes)
                 warnings.Add((s.PcId, minutes));
             if (s.State == SessionState.Ended)
                 db.AuditLogs.Add(new AuditLog(now, null, AuditActions.SessionEnded, $"PC {pc.Number:00}, waktu habis"));

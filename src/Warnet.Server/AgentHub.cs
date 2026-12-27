@@ -11,13 +11,16 @@ public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats, P
 {
     public static string Group(int pcId) => $"pc-{pcId}";
 
+    // The key is unknown (released / replaced): the PC forgets it and shows "Belum terdaftar" again.
+    public const string UnpairedError = "unpaired";
+
     private int PcId => Context.Items.TryGetValue("pcId", out var id) && id is int pcId
         ? pcId : throw new HubException("Kirim Hello dulu.");
 
     public async Task<HelloResult> Hello(AgentHello hello)
     {
         if (await agents.HelloAsync(hello) is not { } pcId)
-            return new HelloResult(false, $"PC {hello.PcNumber} tidak dikenal / token salah.", null);
+            return new HelloResult(false, hello.Token is { Length: > 0 } ? UnpairedError : $"PC {hello.PcNumber} tidak dikenal / token salah.", null);
         Context.Items["pcId"] = pcId;
         await Groups.AddToGroupAsync(Context.ConnectionId, Group(pcId));
         heartbeats.Beat(pcId);
@@ -59,7 +62,8 @@ public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats, P
 // Pushes news to the PCs: state every second, warnings, payment done / failed.
 public sealed class AgentNotifier(
     IHubContext<AgentHub, IAgentClient> hub, AgentService agents, HeartbeatMonitor heartbeats,
-    SessionTicker ticker, SaleService sales, OrderService orders, PcControlService control, FoodService food) : IHostedService
+    SessionTicker ticker, SaleService sales, OrderService orders, PcControlService control, FoodService food,
+    PairingService? pairing = null) : IHostedService
 {
     public Task StartAsync(CancellationToken ct)
     {
@@ -69,8 +73,11 @@ public sealed class AgentNotifier(
         orders.Closed += OnFailed;
         control.CommandRequested += OnCommand;
         control.BlocklistChanged += OnBlocklist;
+        if (pairing is not null) pairing.Unpaired += OnUnpaired;
         return Task.CompletedTask;
     }
+
+    private void OnUnpaired(int pcId) => OnCommand(pcId, AgentCommand.Unpaired);
 
     public Task StopAsync(CancellationToken ct)
     {
@@ -80,6 +87,7 @@ public sealed class AgentNotifier(
         orders.Closed -= OnFailed;
         control.CommandRequested -= OnCommand;
         control.BlocklistChanged -= OnBlocklist;
+        if (pairing is not null) pairing.Unpaired -= OnUnpaired;
         return Task.CompletedTask;
     }
 

@@ -36,6 +36,16 @@ public sealed class OperatorService(IDbContextFactory<WarnetDbContext> dbFactory
         return op;
     }
 
+    // Alur 11: a deactivated account with the RIGHT password gets its own message ("Akun ini sudah nonaktif").
+    // A wrong password keeps the normal message (no hint whether the account exists).
+    public async Task<bool> IsInactiveAccountAsync(string username, string password)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var name = (username ?? "").Trim().ToLowerInvariant();
+        var op = await db.Operators.SingleOrDefaultAsync(o => o.Username == name && !o.IsActive);
+        return op is not null && PasswordMatches(op, password ?? "");
+    }
+
     // Lock the screen (button "Kunci layar" or 10 minutes idle).
     public async Task LockAsync(OperatorSession session, string reason)
     {

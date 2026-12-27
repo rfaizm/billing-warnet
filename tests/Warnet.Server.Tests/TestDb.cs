@@ -47,35 +47,46 @@ public sealed class TestDb : IDisposable
     public ConnectionService Connection { get; }   // Alur 10
     public InternetMonitor Internet { get; }
     public WriteLock WriteLock { get; }
+    public MidtransClient MidtransClient { get; }   // Alur 11
+    public SettingsService Settings { get; }
+    public PairingService Pairing { get; }
+    public QrisKeyService Qris { get; }
+    public SetupService Setup { get; }
     public const string Pin = "123456";
     // Own clock that never moves: all 24 PCs stay online unless a test says otherwise.
     public HeartbeatMonitor Heartbeats { get; } = new(new FakeTimeProvider());
 
-    public TestDb()
+    // seed: false = a brand-new installation (no operators, no PIN): the Alur 11 setup wizard case.
+    public TestDb(bool seed = true)
     {
         _conn.Open(); // the in-memory database lives as long as this connection is open
         _sp = new ServiceCollection().AddDbContextFactory<WarnetDbContext>(o => o.UseSqlite(_conn)).BuildServiceProvider();
         Factory = _sp.GetRequiredService<IDbContextFactory<WarnetDbContext>>();
         using (var db = Factory.CreateDbContext()) db.Database.Migrate();
-        DevSeed.AddDemoOperators(Factory);
+        if (seed) DevSeed.AddDemoOperators(Factory);
         Operators = new OperatorService(Factory, Time);
         Shifts = new ShiftService(Factory, Time);
         var writeLock = new WriteLock();
         for (var pcId = 1; pcId <= 24; pcId++) Heartbeats.Beat(pcId);
-        Internet = new InternetMonitor(new MidtransOptions(FakeServerKey), Time);   // never started: online unless a test sets DevDown
-        Sales = new SaleService(Factory, Time, new MidtransClient(new HttpClient(Midtrans), new MidtransOptions(FakeServerKey)), writeLock, Heartbeats, Internet);
+        MidtransClient = new MidtransClient(new HttpClient(Midtrans), new MidtransOptions(FakeServerKey));
+        Internet = new InternetMonitor(MidtransClient, Time);   // never started: online unless a test sets DevDown
+        Settings = new SettingsService(Factory, Time, Photos.Folder);
+        Sales = new SaleService(Factory, Time, MidtransClient, writeLock, Heartbeats, Internet, Settings);
         Dashboard = new DashboardService(Factory, Time, Heartbeats);
         Orders = new OrderService(Factory, Time);
         Members = new MemberService(Factory, Time);
         Food = new FoodService(Factory, Time, writeLock, Sales);
         Live = new PcLive(Time);
-        Agents = new AgentService(Factory, Time, Sales, OpenPayments, writeLock, Members, Food, Live);
+        Agents = new AgentService(Factory, Time, Sales, OpenPayments, writeLock, Members, Food, Live, Settings);
+        Pairing = new PairingService(Factory, Time, writeLock, Heartbeats, Live, Agents);
+        Qris = new QrisKeyService(Factory, Time, MidtransClient, new MidtransOptions(FakeServerKey));
+        Setup = new SetupService(Factory, Time, MidtransClient, Qris);
         Queue = new QueueService(Factory, Time, writeLock, Heartbeats, Live, OpenPayments, Agents);
         Connection = new ConnectionService(Factory, Time, Heartbeats, Live);
-        Ticker = new SessionTicker(Factory, Time, OpenPayments, writeLock, Orders, Queue, Connection);
+        Ticker = new SessionTicker(Factory, Time, OpenPayments, writeLock, Orders, Queue, Connection, Settings);
         WriteLock = writeLock;
         OwnerPin = new OwnerPinService(Factory, Time);
-        OwnerPin.SetAsync(Pin).GetAwaiter().GetResult();
+        if (seed) OwnerPin.SetAsync(Pin).GetAwaiter().GetResult();
         Tx = new TransactionService(Factory, Time, OwnerPin, writeLock);
         ShiftClose = new ShiftCloseService(Factory, Time);
         Gate = new OwnerGate(Time);
@@ -150,6 +161,8 @@ public sealed class FakeMidtrans : HttpMessageHandler
         string json;
         if (path.EndsWith("/charge"))
             json = """{"status_code":"201","qr_string":"00020101021226FAKEQR","transaction_status":"pending"}""";
+        else if (path.Contains("KEYTEST"))   // Alur 11 key test: a known key gets "order not found"
+            json = """{"status_code":"404","status_message":"Transaction doesn't exist."}""";
         else if (path.EndsWith("/status"))
         {
             var orderId = path.Split('/')[2];

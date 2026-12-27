@@ -13,6 +13,8 @@ public sealed class OwnerPinService(IDbContextFactory<WarnetDbContext> dbFactory
 
     public static bool IsValidPin(string? pin) => pin is { Length: 6 } && pin.All(char.IsDigit);
 
+    public static string HashPin(string pin) => Hasher.HashPassword(null!, pin);
+
     // Set / change the PIN (first-time setup comes in Alur 11).
     public async Task SetAsync(string pin)
     {

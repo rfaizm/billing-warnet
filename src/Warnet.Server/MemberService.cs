@@ -32,8 +32,9 @@ public sealed class MemberService(IDbContextFactory<WarnetDbContext> dbFactory, 
         var who = op.Operator ?? throw new InvalidOperationException("Operator belum login.");
         await using var db = await dbFactory.CreateDbContextAsync();
         var now = time.GetUtcNow().UtcDateTime;
-        if (!on && await db.HourBatches.AnyAsync(b => b.MemberId != null && b.MinutesBalance > 0 && b.ExpiresAtUtc > now))
-            throw new InvalidOperationException("Tidak bisa dimatikan: masih ada member yang punya jam aktif.");
+        var withHours = on ? 0 : await db.HourBatches.Where(b => b.MemberId != null && b.MinutesBalance > 0 && b.ExpiresAtUtc > now)
+            .Select(b => b.MemberId).Distinct().CountAsync();
+        if (withHours > 0) throw new InvalidOperationException($"Masih ada {withHours} member yang punya sisa jam.");
 
         var setting = await db.Settings.SingleOrDefaultAsync(s => s.Key == Setting.MemberFeatureEnabled);
         if (setting is null) db.Settings.Add(new Setting(Setting.MemberFeatureEnabled, on ? "true" : "false"));

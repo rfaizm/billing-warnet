@@ -6,7 +6,7 @@ namespace Warnet.Server;
 // Alur 10: is the internet up? Checked lightly in the background (every 20 s, 10 s while down), never on the UI thread.
 // The check is a plain HEAD request to the payment gateway's address: no keys, no personal data.
 // Down -> QRIS buttons are off ("QRIS tidak tersedia. Pakai tunai."), cash and sessions work as normal.
-public sealed class InternetMonitor(MidtransOptions midtrans, TimeProvider time) : BackgroundService
+public sealed class InternetMonitor(MidtransClient midtrans, TimeProvider time) : BackgroundService
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(5) };
     private bool _online = true;

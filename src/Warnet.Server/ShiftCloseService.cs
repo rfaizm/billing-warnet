@@ -21,7 +21,7 @@ public static class PinWarning
 }
 
 // "Tutup Shift" (FR-K16): blind count, difference note, report, logout. PCs keep running.
-public sealed class ShiftCloseService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time)
+public sealed class ShiftCloseService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, BackupService? backup = null)
 {
     public async Task<CloseWarnings> WarningsAsync(int shiftId)
     {
@@ -95,6 +95,10 @@ public sealed class ShiftCloseService(IDbContextFactory<WarnetDbContext> dbFacto
         db.AuditLogs.Add(new AuditLog(now, who.Id, AuditActions.ShiftClosed,
             $"dihitung {counted}, seharusnya {numbers.Expected}, selisih {difference}"));
         await db.SaveChangesAsync();
+
+        // Alur 11: automatic backup after every shift close. In the background: a failed backup never blocks closing
+        // (it is shown on the dashboard and in Pengaturan → Backup).
+        if (backup is not null) _ = Task.Run(() => backup.BackupNowAsync("tutup shift"));
 
         var moves = await CashService.RowsAsync(db, await db.CashMoves.Where(m => m.ShiftId == shift.Id).OrderBy(m => m.Id).ToListAsync());
         return new ShiftReport(who.DisplayName, shift.OpenedAtUtc, now, numbers, counted, difference, shift.CloseNote,

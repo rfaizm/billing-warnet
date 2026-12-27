@@ -66,6 +66,10 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             e.HasIndex(x => x.Number).IsUnique();
             e.HasOne<PcClass>().WithMany().HasForeignKey(x => x.PcClassId);
             e.Property(x => x.LockNotice).HasMaxLength(200);
+            e.Property(x => x.Registered).HasDefaultValue(true);   // existing PCs stay in use
+            e.Property(x => x.MachineName).HasMaxLength(64);
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+            e.HasIndex(x => x.TokenHash).IsUnique().HasFilter("\"TokenHash\" IS NOT NULL");
         });
         m.Entity<Package>(e => e.HasOne<PcClass>().WithMany().HasForeignKey(x => x.PcClassId));
         m.Entity<GuestTicket>(e =>
@@ -183,7 +187,7 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
             new { Id = 3, Name = "VIP", Kind = SeatClass.Vip });
 
         m.Entity<Pc>().HasData(Enumerable.Range(1, 24).Select(n =>
-            (object)new { Id = n, Number = n, PcClassId = n <= 14 ? 1 : n <= 20 ? 2 : 3, NeedsCheck = false, QueueReleased = false }).ToArray());
+            (object)new { Id = n, Number = n, PcClassId = n <= 14 ? 1 : n <= 20 ? 2 : 3, NeedsCheck = false, QueueReleased = false, Registered = true }).ToArray());
 
         m.Entity<Package>().HasData(PackagePricing.DefaultPrices.Select((p, i) => (object)new
         {

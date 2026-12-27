@@ -46,11 +46,20 @@ public interface IAgentClient
     Task Blocklist(List<string> exeNames);
 }
 
-public enum AgentCommand { Restart, Shutdown }
+// Unpaired (Alur 11): the operator released this PC ("Lepas") or gave its number to another computer: forget the key.
+public enum AgentCommand { Restart, Shutdown, Unpaired }
 
 // DEV ONLY: PC number + a dev token. Real pairing with a 6-digit code comes in Alur 11.
 // Mac = wired adapter of the PC (Alur 6d "Nyalakan PC"); null when unknown.
-public sealed record AgentHello(int PcNumber, string DevToken, string? Mac = null);
+// Alur 11: a paired PC sends its Token (from pairing); PcNumber / DevToken are only used by the Debug dev mode.
+public sealed record AgentHello(int PcNumber, string DevToken, string? Mac = null, string? Token = null);
+
+// Alur 11 pairing (REST, before the hub): POST /api/pairing/request, then GET /api/pairing/status?code=…
+public sealed record PairingRequest(string Code, string MachineName);
+public sealed record PairingStatus(string Status, string? Token = null, int? PcNumber = null)   // "waiting" / "paired" / "expired" / "unknown"
+{
+    public const string Waiting = "waiting", Paired = "paired", Expired = "expired", Unknown = "unknown";
+}
 public sealed record HelloResult(bool Ok, string? Error, PcStateDto? State, List<string>? Blocklist = null);
 
 // Paused = "PC DIKUNCI OPERATOR" (clock stopped). Checking = "PC SEDANG DICEK" (login refused).
@@ -74,7 +83,8 @@ public sealed record PcStateDto(
     QrisDto? FoodQris = null,          // Alur 8: open food QR on this PC
     FoodStatusDto? Food = null,        // Alur 8: latest food order of this PC (widget status)
     string? Notice = null,             // Alur 10: short message ("Tersambung lagi…") or the lock screen note after a long disconnect
-    bool QrisOff = false);             // Alur 10: internet down / no keys: QRIS buttons off ("QRIS tidak tersedia. Pakai tunai.")
+    bool QrisOff = false,              // Alur 10: internet down / no keys: QRIS buttons off ("QRIS tidak tersedia. Pakai tunai.")
+    string? BannerImage = null);       // Alur 11: banner picture on the lock screen ("/banner/<file>"); its text comes in Promo
 
 // Alur 8: food on the customer PC. Photo = "/photos/<file>.jpg" on the server (null = placeholder).
 public sealed record FoodMenuItemDto(int ProductId, string Name, string Category, long Price, int Available, bool Low, string? PhotoUrl);

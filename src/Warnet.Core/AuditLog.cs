@@ -69,5 +69,9 @@ public static class AuditActions
     public const string Connection = "Connection";            // Alur 10: PC disconnected / back / session ended at the limit
     public const string ReplacementTicket = "ReplacementTicket"; // Alur 10: "Jadikan tiket" (Rp0, not a sale)
     public const string AppStarted = "AppStarted";            // Alur 10: after closed / crash
+    public const string PcPaired = "PcPaired";                // Alur 11: PC didaftarkan / diganti / dilepas / kelas
+    public const string SetupDone = "SetupDone";              // Alur 11: first setup finished
+    public const string Backup = "Backup";                    // Alur 11: backup made / failed / restored
+    public const string OperatorChanged = "OperatorChanged";  // Alur 11: added / password / (de)activated (never the password)
     public const string Queue = "Queue";                      // Alur 9: Detail = "Rizal (VIP): dipanggil, PC 22"
 }

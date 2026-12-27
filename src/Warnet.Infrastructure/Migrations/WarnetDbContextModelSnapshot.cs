@@ -698,6 +698,10 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<string>("MacAddress")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("MachineName")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("NeedsCheck")
                         .HasColumnType("INTEGER");
 
@@ -707,11 +711,23 @@ namespace Warnet.Infrastructure.Migrations
                     b.Property<int>("Number")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("PairedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("PcClassId")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("QueueReleased")
                         .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Registered")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("TokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
@@ -719,6 +735,10 @@ namespace Warnet.Infrastructure.Migrations
                         .IsUnique();
 
                     b.HasIndex("PcClassId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasFilter("\"TokenHash\" IS NOT NULL");
 
                     b.ToTable("Pcs");
 
@@ -729,7 +749,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 1,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -737,7 +758,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 2,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -745,7 +767,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 3,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -753,7 +776,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 4,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -761,7 +785,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 5,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -769,7 +794,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 6,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -777,7 +803,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 7,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -785,7 +812,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 8,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -793,7 +821,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 9,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -801,7 +830,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 10,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -809,7 +839,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 11,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -817,7 +848,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 12,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -825,7 +857,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 13,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -833,7 +866,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 14,
                             PcClassId = 1,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -841,7 +875,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 15,
                             PcClassId = 2,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -849,7 +884,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 16,
                             PcClassId = 2,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -857,7 +893,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 17,
                             PcClassId = 2,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -865,7 +902,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 18,
                             PcClassId = 2,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -873,7 +911,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 19,
                             PcClassId = 2,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -881,7 +920,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 20,
                             PcClassId = 2,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -889,7 +929,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 21,
                             PcClassId = 3,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -897,7 +938,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 22,
                             PcClassId = 3,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -905,7 +947,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 23,
                             PcClassId = 3,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         },
                         new
                         {
@@ -913,7 +956,8 @@ namespace Warnet.Infrastructure.Migrations
                             NeedsCheck = false,
                             Number = 24,
                             PcClassId = 3,
-                            QueueReleased = false
+                            QueueReleased = false,
+                            Registered = true
                         });
                 });
 

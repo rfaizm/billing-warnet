@@ -31,7 +31,41 @@ public sealed class Pc
     public string? LockNotice { get; private set; }
     public void SetLockNotice(string? text) => LockNotice = text;
 
+    // ---- Alur 11: pairing ----
+    // Registered = the number is in use (shown on the Dashboard). A released number stays as a row (history, reports).
+    public bool Registered { get; private set; } = true;
+    public string? TokenHash { get; private set; }      // SHA-256 of the PC's secret key (the key itself is never stored)
+    public string? MachineName { get; private set; }    // Windows computer name of the paired PC
+    public DateTime? PairedAtUtc { get; private set; }
+
     private Pc() { } // for EF Core
+
+    public static Pc New(int number, int pcClassId) => new() { Number = number, PcClassId = pcClassId, Registered = false };
+
+    // Pair (or replace the computer of) this number. The old key stops working at once.
+    public void Pair(string tokenHash, string machineName, int pcClassId, DateTime nowUtc)
+    {
+        Registered = true;
+        TokenHash = tokenHash;
+        MachineName = machineName;
+        PcClassId = pcClassId;
+        PairedAtUtc = nowUtc;
+        QueueReleased = false;
+        LockNotice = null;
+    }
+
+    // "Lepas": the number is free again; the computer goes back to "Belum terdaftar".
+    public void Release()
+    {
+        Registered = false;
+        TokenHash = null;
+        MachineName = null;
+        PairedAtUtc = null;
+        NeedsCheck = false;
+        NeedsCheckNote = null;
+    }
+
+    public void ChangeClass(int pcClassId) => PcClassId = pcClassId;
 
     public void MarkNeedsCheck(string? note)
     {
@@ -54,7 +88,10 @@ public sealed class Package
     public int Hours { get; private set; }
     public long Price { get; private set; }
     public bool MemberOnly { get; private set; }   // 100h: members only
-    public bool Active { get; private set; } = true;
+    public bool Active { get; private set; } = true;   // "Dijual" (Alur 11): not sold = hidden everywhere
 
     private Package() { } // for EF Core
+
+    public void SetPrice(long price) => Price = price;
+    public void SetSold(bool sold) => Active = sold;
 }

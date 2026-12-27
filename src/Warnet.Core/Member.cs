@@ -72,7 +72,20 @@ public sealed class Setting
     public const string QueueHoldSeconds = "QueueHoldSeconds";   // Alur 9: how long a PC is held for the queue
     public const string ReconnectWindowSeconds = "ReconnectWindowSeconds";   // Alur 10: "Koneksi putus" limit
     public const string AppLastAliveUtc = "AppLastAliveUtc";   // Alur 10: the app was running at this time (written every 10 s)
-    public const string AppLastExit = "AppLastExit";           // Alur 10: "closed" / "crash" / "" (running)
+    public const string AppLastExit = "AppLastExit";             // Alur 10: "closed" / "crash" / "" (running)
+    // Alur 11
+    public const string SetupDone = "SetupDone";                 // the first-setup wizard was finished
+    public const string GoLiveDate = "GoLiveDate";               // "2026-12-27"
+    public const string PackageValidity = "PackageValidity";     // "5=24;10=48;100=720"
+    public const string WarningMinutes = "WarningMinutes";       // "10,5,1"
+    public const string GraceSeconds = "GraceSeconds";           // "30"
+    public const string MidtransMode = "MidtransMode";           // "sandbox" / "production"
+    public const string MidtransKey = "MidtransKey";             // DPAPI-protected (base64), never plain
+    public const string PrinterConfig = "PrinterConfig";         // JSON (USB name / LAN ip:port, width)
+    public const string BackupFolder = "BackupFolder";
+    public const string LastBackupUtc = "LastBackupUtc";
+    public const string LastBackupError = "LastBackupError";
+    public const string Banner = "Banner";                       // JSON (text, on, image file)
     public const string FoodSeqPc = "FoodSeqM";        // last M number   // 6-digit owner PIN, hash only
 
     public string Key { get; private set; } = "";

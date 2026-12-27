@@ -63,7 +63,7 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
         await using var db = await dbFactory.CreateDbContextAsync();
         var now = time.GetUtcNow().UtcDateTime;
         var classes = await db.PcClasses.ToDictionaryAsync(c => c.Id);
-        var pcs = await db.Pcs.OrderBy(p => p.Number).ToListAsync();
+        var pcs = await db.Pcs.Where(p => p.Registered).OrderBy(p => p.Number).ToListAsync();   // Alur 11: released numbers are not shown
         var sessions = await db.Sessions.Where(s => s.State != SessionState.Ended).ToDictionaryAsync(s => s.PcId);
 
         var cards = new List<PcCard>();

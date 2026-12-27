@@ -64,13 +64,13 @@ public sealed class HourBatch
     private HourBatch() { } // for EF Core
 
     // Hours bought now. Validity follows the biggest package in the split (100 h: 30 days).
-    public static HourBatch Bought(int pcClassId, int hours, DateTime nowUtc, int paymentId) => new()
+    public static HourBatch Bought(int pcClassId, int hours, DateTime nowUtc, int paymentId, DateTime? expiresAtUtc = null) => new()
     {
         PcClassId = pcClassId,
         MinutesInitial = hours * 60,
         MinutesBalance = hours * 60,
         PurchasedAtUtc = nowUtc,
-        ExpiresAtUtc = PackageValidity.ForPurchaseUtc(hours, nowUtc),
+        ExpiresAtUtc = expiresAtUtc ?? PackageValidity.ForPurchaseUtc(hours, nowUtc),
         Source = BatchSource.Purchase,
         PaymentId = paymentId
     };
@@ -222,10 +222,12 @@ public sealed class PcSession
     // "Time almost up" warnings at 10, 5 and 1 minute. Each fires ONCE.
     // Buying more time (above 10 minutes again) makes them fire again later.
     // Returns the minutes to warn about now, or null.
-    public int? TakeWarning(long secondsLeft)
+    // Alur 11: the minutes come from Pengaturan → Aturan (15 / 10 / 5 / 3 / 1, at least one).
+    public int? TakeWarning(long secondsLeft, IReadOnlyList<int>? minutes = null)
     {
-        if (secondsLeft > WarningMinutes[0] * 60) { LastWarningMinutes = null; return null; }
-        foreach (var m in WarningMinutes.Reverse())        // 1, 5, 10: smallest that applies
+        var list = (minutes is { Count: > 0 } ? minutes : WarningMinutes).OrderDescending().ToArray();
+        if (secondsLeft > list[0] * 60) { LastWarningMinutes = null; return null; }
+        foreach (var m in list.Reverse())        // 1, 5, 10: smallest that applies
         {
             if (secondsLeft > m * 60 || secondsLeft <= 0) continue;
             if (LastWarningMinutes is { } last && last <= m) return null; // already warned
@@ -248,7 +250,8 @@ public sealed class PcSession
 
     // Called every second by the ticker.
     // paymentOpen = a payment dialog for this PC is open: grace countdown waits.
-    public void Tick(IReadOnlyList<HourBatch> batches, DateTime nowUtc, bool paymentOpen)
+    // graceSeconds: Pengaturan → Aturan (30 s / 1 min / 2 min).
+    public void Tick(IReadOnlyList<HourBatch> batches, DateTime nowUtc, bool paymentOpen, int graceSeconds = GraceSeconds)
     {
         if (State == SessionState.Ended) return;
         var elapsed = nowUtc - LastTickUtc;
@@ -266,7 +269,7 @@ public sealed class PcSession
             ActiveMsCarry += (long)elapsed.TotalMilliseconds;
             while (ActiveMsCarry >= 60_000 && TakeMinute(batches, nowUtc)) ActiveMsCarry -= 60_000;
 
-            if (MinutesLeft(batches, nowUtc) == 0) StartGrace(nowUtc);
+            if (MinutesLeft(batches, nowUtc) == 0) StartGrace(nowUtc, graceSeconds);
             return;
         }
 
@@ -360,10 +363,10 @@ public sealed class PcSession
         return batch is not null;
     }
 
-    private void StartGrace(DateTime nowUtc)
+    private void StartGrace(DateTime nowUtc, int graceSeconds)
     {
         State = SessionState.Grace;
-        GraceEndsAtUtc = nowUtc.AddSeconds(GraceSeconds);
+        GraceEndsAtUtc = nowUtc.AddSeconds(graceSeconds);
         ActiveMsCarry = 0;
     }
 

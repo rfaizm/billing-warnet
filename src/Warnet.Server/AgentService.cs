@@ -9,7 +9,8 @@ namespace Warnet.Server;
 // Everything a customer PC can ask the server (the hub only forwards to here).
 public sealed class AgentService(
     IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time, SaleService sales,
-    OpenPayments openPayments, WriteLock writeLock, MemberService? memberService = null, FoodService? food = null, PcLive? live = null)
+    OpenPayments openPayments, WriteLock writeLock, MemberService? memberService = null, FoodService? food = null, PcLive? live = null,
+    SettingsService? settings = null)
 {
     private readonly MemberService _members = memberService ?? new MemberService(dbFactory, time);
     private readonly Dictionary<int, int> _memberAtPc = []; // PC -> member on the saldo screen (not playing yet)
@@ -17,23 +18,35 @@ public sealed class AgentService(
     public static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(60);
 
 #if DEBUG
-    // DEV ONLY: accepted only in Debug builds. Real pairing with a 6-digit code comes in Alur 11.
+    // DEV ONLY: accepted only in Debug builds (FakeAgent, Agent.UI --pc N). Real PCs pair with a 6-digit code (Alur 11).
     public const string DevToken = "dev-agent-token";
 #endif
+    // Debug: true (dev token works). Release: false, only paired PCs. Tests set it false to act like Release.
+    public bool AllowDevToken { get; set; } = SaleService.IsDebug;
 
     private static readonly PasswordHasher<GuestTicket> PinHasher = new();
     private readonly Dictionary<int, (int Fails, DateTimeOffset? Until)> _tries = []; // per PC
 
     // First message of a PC. Returns the PC id, or null when not allowed.
+    // Alur 11: a paired PC is found by its key (only the hash is stored). The dev token works in Debug only.
     public async Task<int?> HelloAsync(AgentHello hello)
     {
-#if DEBUG
-        if (hello.DevToken != DevToken) return null;
-#else
-        return null; // no real pairing yet (Alur 11)
-#endif
         await using var db = await dbFactory.CreateDbContextAsync();
-        var pc = await db.Pcs.SingleOrDefaultAsync(p => p.Number == hello.PcNumber);
+        Pc? pc;
+        if (hello.Token is { Length: > 0 } token)
+        {
+            var hash = PairingRules.Hash(token);
+            pc = await db.Pcs.SingleOrDefaultAsync(p => p.TokenHash == hash && p.Registered);
+        }
+        else
+        {
+#if DEBUG
+            if (!AllowDevToken || hello.DevToken != DevToken) return null;
+            pc = await db.Pcs.SingleOrDefaultAsync(p => p.Number == hello.PcNumber && p.Registered);
+#else
+            return null;
+#endif
+        }
         if (pc is null) return null;
         // Alur 6d: remember the wired MAC for "Nyalakan PC".
         if (WakeOnLanPacket.Normalize(hello.Mac) is { } mac && pc.MacAddress != mac)
@@ -417,8 +430,12 @@ public sealed class AgentService(
         var pcs = await db.Pcs.AsNoTracking().Where(p => pcIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
         var classes = await db.PcClasses.AsNoTracking().ToDictionaryAsync(c => c.Id);
         var featureOn = await MemberService.FeatureOnAsync(db);
+        // Alur 11: the banner (Pengaturan → Banner). Off: nothing. No text: the automatic 100-hour promo (members on).
+        var banner = settings is null ? new BannerSettings("", true, null) : await settings.BannerAsync(db);
         var promos = new Dictionary<int, string?>();
-        if (featureOn) foreach (var c in classes.Values) promos[c.Id] = await PromoAsync(db, c);
+        foreach (var c in classes.Values)
+            promos[c.Id] = !banner.On ? null : banner.Text.Length > 0 ? banner.Text : featureOn ? await PromoAsync(db, c) : null;
+        var bannerImage = banner is { On: true, ImageFile: { } img } ? $"/banner/{img}" : null;
         var sessions = (await db.Sessions.Where(s => pcIds.Contains(s.PcId) && s.State != SessionState.Ended).ToListAsync())
             .GroupBy(s => s.PcId).ToDictionary(g => g.Key, g => g.Single());
         var orders = (await db.PendingOrders.AsNoTracking()
@@ -441,9 +458,9 @@ public sealed class AgentService(
         {
             var pc = pcs[pcId];
             var cls = classes[pc.PcClassId];
-            result[pcId] = await StateAsync(db, now, pc, cls, featureOn, featureOn ? promos[cls.Id] : null, sessions.GetValueOrDefault(pcId),
+            result[pcId] = (await StateAsync(db, now, pc, cls, featureOn, promos[cls.Id], sessions.GetValueOrDefault(pcId),
                 orders.GetValueOrDefault(pcId), qrisOf.GetValueOrDefault(pcId), foodQrisOf.GetValueOrDefault(pcId), latestFood.GetValueOrDefault(pcId),
-                held.Contains(pcId));
+                held.Contains(pcId))) with { BannerImage = bannerImage };
         }
         return result;
     }
