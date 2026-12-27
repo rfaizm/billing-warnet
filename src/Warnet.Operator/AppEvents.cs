@@ -27,6 +27,10 @@ public sealed class AppEvents
     public event Action? TvRequested;
     public void RequestTv() => TvRequested?.Invoke();
 
+    // Alur 11 restore from backup: the app starts again with the restored database.
+    public event Action? RestartRequested;
+    public void RequestRestart() => RestartRequested?.Invoke();
+
     // DEV ONLY (Debug build, Pengaturan): simulate a crash to test the automatic restart (Alur 10).
     public event Action? CrashRequested;
     public void RequestCrash()

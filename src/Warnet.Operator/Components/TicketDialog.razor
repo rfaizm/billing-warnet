@@ -3,6 +3,7 @@
 @inject OperatorSession Session
 @inject PreviewPrinter Printer
 @inject ISnackbar Snackbar
+@inject PrinterService Paper
 
 @* After a ticket sale: show code + PIN and the printed ticket. The PIN is only known now. *@
 <div class="overlay pay-overlay">
@@ -23,6 +24,11 @@
             <button class="chip @(_paper == 58 ? "on" : "")" @onclick="() => SetPaperAsync(58)">58 mm</button>
             <button class="chip @(_paper == 80 ? "on" : "")" @onclick="() => SetPaperAsync(80)">80 mm</button>
         </div>
+        @if (_printError is not null)
+        {
+            <div class="refused">⚠ Printer: @_printError Transaksi sudah tercatat. Tulis kode &amp; PIN untuk tamu, atau cetak ulang setelah printer siap.
+                (@string.Join(" ", PrinterService.FailChecklist))</div>
+        }
         <pre class="receipt">@string.Join("\n", Printer.LastLines)</pre>
 
         <div class="row">
@@ -38,9 +44,22 @@
     [Parameter] public EventCallback OnClose { get; set; }
 
     private int _paper = 58;
+    private string? _printError;
 
-    // First print happens when the dialog opens.
-    protected override Task OnInitializedAsync() => Printer.PrintAsync(Doc, _paper);
+    // First print happens when the dialog opens: on the saved printer (Pengaturan → Printer) with its paper width.
+    // No printer set: only the preview here. A printer error never undoes the sale.
+    protected override async Task OnInitializedAsync()
+    {
+        var config = await Paper.ConfigAsync();
+        if (config.IsSet) _paper = config.Width;
+        await PrintAsync();
+    }
+
+    private async Task PrintAsync()
+    {
+        await Printer.PrintAsync(Doc, _paper);
+        _printError = await Paper.PrintAsync(Printer.LastLines);
+    }
 
     private Task SetPaperAsync(int mm)
     {
@@ -51,7 +70,7 @@
     private async Task ReprintAsync()
     {
         await Sales.ReprintAsync(TicketId, Session.Operator!.Id);
-        await Printer.PrintAsync(Doc, _paper);
+        await PrintAsync();
         Snackbar.Add("Tiket dicetak ulang (dicatat di audit log).", Severity.Info);
     }
 }

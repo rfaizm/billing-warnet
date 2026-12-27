@@ -27,6 +27,7 @@ public sealed class PipeLink(int pcNumber, string serverUrl) : IAgentLink
     public event Action<PurchaseCompletedDto>? PurchaseCompleted;
     public event Action<string>? PurchaseFailed;
     public event Action<AgentCommand>? CommandReceived;
+    public event Action<PairingInfo?>? PairingChanged;
 
     public void Start() => _ = RunAsync(_stop.Token);
 
@@ -63,6 +64,10 @@ public sealed class PipeLink(int pcNumber, string serverUrl) : IAgentLink
                 break;
             case "connection":
                 SetConnected(msg.Connected);
+                break;
+            case "pairing":   // Alur 11: the service is not registered yet (or was released)
+                var info = PipeProtocol.FromJson<PairingInfo>(msg.Result);
+                Ui(() => PairingChanged?.Invoke(info));
                 break;
             case "event":
                 var arg = msg.Args is [var a, ..] ? a : (JsonElement?)null;

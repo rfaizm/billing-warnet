@@ -7,7 +7,9 @@ namespace Warnet.Agent.UI;
 // Connection from this customer PC to the server (operator app).
 // Connects, says Hello, sends a heartbeat every 5 s, and reconnects when the server is gone.
 // All events are raised on the UI thread, so windows can use them directly.
-public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
+// Alur 11 dev: keys != null = act like a real, unregistered PC (Agent.UI --unpaired): pair with a 6-digit code first,
+// keep the key in a separate test folder. keys == null = the Debug dev token (--pc N), as before.
+public sealed class AgentClient(string serverUrl, int pcNumber, AgentKeyStore? keys = null) : IAgentLink
 {
     public const string DevToken = "dev-agent-token"; // DEV ONLY. Real pairing with a 6-digit code = Alur 11.
 
@@ -24,6 +26,9 @@ public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
     public event Action<PurchaseCompletedDto>? PurchaseCompleted;
     public event Action<string>? PurchaseFailed;
     public event Action<AgentCommand>? CommandReceived;
+    public event Action<PairingInfo?>? PairingChanged;
+    private string? _token = keys?.Load();
+    private readonly PairingClient _pairing = new(serverUrl);
 
     private DateTimeOffset _offUntil = DateTimeOffset.MinValue; // simulated restart / shutdown
 
@@ -36,6 +41,7 @@ public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
         // DEV MODE (laptop): restart / shutdown are only SIMULATED (offline 12 s / 60 s). Nothing is restarted or closed.
         _conn.On<AgentCommand>(nameof(IAgentClient.Command), cmd =>
         {
+            if (cmd == AgentCommand.Unpaired) { Forget(); _ = _conn.StopAsync(); return; }
             UiLog.Write($"Perintah {cmd} (dev: simulasi saja)");
             _offUntil = DateTimeOffset.UtcNow.AddSeconds(cmd == AgentCommand.Restart ? 12 : 60);
             Ui(() => CommandReceived?.Invoke(cmd));
@@ -53,10 +59,20 @@ public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
             try
             {
                 if (DateTimeOffset.UtcNow < _offUntil) { await Task.Delay(1000, ct); continue; }
+                if (keys is not null && _token is null)
+                {
+                    Ui(() => PairingChanged?.Invoke(_pairing.Info));
+                    var (token, _) = await _pairing.TryOnceAsync(ct);
+                    if (token is null) { Ui(() => PairingChanged?.Invoke(_pairing.Info)); await Task.Delay(3000, ct); continue; }
+                    keys.Save(token);
+                    _token = token;
+                    Ui(() => PairingChanged?.Invoke(null));
+                }
                 if (_conn.State == HubConnectionState.Disconnected)
                 {
                     await _conn.StartAsync(ct);
-                    var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(pcNumber, DevToken), ct);
+                    var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(pcNumber, keys is null ? DevToken : "", null, _token), ct);
+                    if (!hello.Ok && hello.Error == "unpaired") { Forget(); await _conn.StopAsync(); continue; }
                     if (!hello.Ok) throw new InvalidOperationException(hello.Error);
                     Ui(() => { State = hello.State; if (hello.State is { } s) StateChanged?.Invoke(s); });
                 }
@@ -99,6 +115,14 @@ public sealed class AgentClient(string serverUrl, int pcNumber) : IAgentLink
     public Task<FoodOrderResult> OrderFoodAsync(FoodOrderRequest request) => _conn.InvokeAsync<FoodOrderResult>("OrderFood", request);
     public Task CancelFoodAsync() => _conn.InvokeAsync("CancelFood");
     public Task SimulateFoodPaidAsync() => _conn.InvokeAsync("SimulateFoodPaid"); // DEV ONLY (Debug server)
+
+    private void Forget()
+    {
+        UiLog.Write("Kunci PC tidak berlaku lagi (dilepas / diganti): daftar ulang.");
+        keys?.Clear();
+        _token = null;
+        SetConnected(false);
+    }
 
     private void SetConnected(bool value)
     {

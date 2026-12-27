@@ -77,7 +77,7 @@
             </div>
         }
         <div class="hour-grid" style="grid-template-columns:repeat(2,1fr)">
-            @foreach (var h in new[] { 10, PackagePricing.MemberOnlyHours })
+            @foreach (var h in new[] { 10, PackagePricing.MemberOnlyHours }.Where(_prices.ContainsKey))   @* Alur 11: sold ones only *@
             {
                 <button class="hour-btn @(h == _newHours ? "on" : "")" @onclick="() => _newHours = h">
                     <span class="tag">PAKET</span>
@@ -159,6 +159,7 @@
     {
         _classId = classId;
         _prices = await Sales.PricesAsync(classId, forMember: true);
+        if (!_prices.ContainsKey(_newHours)) _newHours = _prices.ContainsKey(10) ? 10 : PackagePricing.MemberOnlyHours;
     }
 
     private void PayNew()

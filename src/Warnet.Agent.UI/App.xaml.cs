@@ -38,7 +38,12 @@ public partial class App : Application
         var kiosk = e.Args.Contains("--kiosk");
         UiLog.WatchCrashes(this, keepRunning: kiosk);
         UiLog.Write($"Start PC {pc} ({(kiosk ? "kiosk" : "dev")}), PID {Environment.ProcessId}");
-        _client = kiosk ? new PipeLink(pc, server) : new AgentClient(server, pc);
+        // Alur 11 dev: --unpaired = act like a new, unregistered PC (code + pairing); the key goes to a test folder
+        // (--data <folder>, default %TEMP%\warnet-agent-test\<machine>), never to C:\ProgramData.
+        var unpaired = e.Args.Contains("--unpaired");
+        var keys = unpaired ? new Warnet.Contracts.AgentKeyStore(Arg(e.Args, "--data")
+            ?? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "warnet-agent-test", Environment.MachineName)) : null;
+        _client = kiosk ? new PipeLink(pc, server) : new AgentClient(server, pc, keys);
         _main = new MainWindow(_client);
         if (kiosk)
         {
@@ -51,6 +56,7 @@ public partial class App : Application
 
         _client.StateChanged += OnState;
         _client.ConnectionChanged += OnConnection;
+        _client.PairingChanged += OnPairing;
         _client.Warning += _widget.ShowWarning;
         _client.PurchaseCompleted += p =>
         {
@@ -112,6 +118,18 @@ public partial class App : Application
     {
         _main.SetConnected(connected, _client.State);
         if (connected) { _screen = null; return; }
+        _topUp?.Close();
+        _food?.Close();
+        _widget.Hide();
+        _main.Show();
+        _main.Activate();
+    }
+
+    // Alur 11: "PC BELUM TERDAFTAR" covers everything until the operator registered this PC.
+    private void OnPairing(Warnet.Contracts.PairingInfo? info)
+    {
+        _main.ShowPairing(info);
+        if (info is null) { _screen = null; return; }
         _topUp?.Close();
         _food?.Close();
         _widget.Hide();

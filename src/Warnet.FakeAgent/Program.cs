@@ -20,6 +20,11 @@
 //
 // Alur 10 (koneksi putus): pretend a LAN cable is pulled out / plugged in again (no heartbeat, connection closed):
 //   putus 7      putus 1-6      sambung 7      sambung semua
+//
+// Alur 11 (pendaftaran PC): act like a NEW, unregistered PC. It prints a 6-digit code; type that code in the operator
+// app (Pengaturan -> PC). Then it connects with its own key (in memory only), like a real paired PC.
+//   baru         one new PC       baru 3       three new PCs
+//   --pcs none   start with no dev PCs at all (a new installation: only "baru" PCs)
 using Microsoft.AspNetCore.SignalR.Client;
 using System.Net.Http.Json;
 using Warnet.Contracts;
@@ -31,7 +36,7 @@ string[][] appSets =
     ["genshinimpact.exe"], ["pubg.exe", "chrome.exe", "steam.exe"]
 ];
 
-var pcs = ParsePcs(Arg("--pcs") ?? "1-24");
+var pcs = Arg("--pcs") == "none" ? [] : ParsePcs(Arg("--pcs") ?? "1-24");
 var server = Arg("--server") ?? "http://localhost:5000";
 var startOff = Arg("--off") is { } offList ? ParsePcs(offList).ToHashSet() : [];
 var neverWake = Arg("--never-wake") is { } nwList ? ParsePcs(nwList).ToHashSet() : [];
@@ -47,6 +52,12 @@ _ = Task.Run(async () =>
     while (Console.ReadLine() is { } line)
     {
         var parts = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts is ["baru", ..])
+        {
+            var howMany = parts.Length > 1 && int.TryParse(parts[1], out var hm) ? Math.Clamp(hm, 1, 10) : 1;
+            for (var k = 0; k < howMany; k++) _ = RunNewPcAsync(stop.Token);
+            continue;
+        }
         if (parts is ["putus", var cutList])
         {
             foreach (var n2 in ParsePcs(cutList).Where(pcs.Contains)) { cut[n2] = true; Console.WriteLine($"PC {n2:00}: kabel dicabut (simulasi)"); }
@@ -57,7 +68,7 @@ _ = Task.Run(async () =>
             foreach (var n2 in joinList == "semua" ? cut.Keys.ToList() : ParsePcs(joinList)) if (cut.TryRemove(n2, out _)) Console.WriteLine($"PC {n2:00}: kabel dicolok lagi");
             continue;
         }
-        if (parts is not ["makan", var pcText, ..] || !int.TryParse(pcText, out var n)) { if (line.Trim().Length > 0) Console.WriteLine("Perintah: makan <nomor PC> [qr] · putus <PC> · sambung <PC | semua>"); continue; }
+        if (parts is not ["makan", var pcText, ..] || !int.TryParse(pcText, out var n)) { if (line.Trim().Length > 0) Console.WriteLine("Perintah: makan <nomor PC> [qr] · putus <PC> · sambung <PC | semua> · baru [jumlah]"); continue; }
         if (!conns.TryGetValue(n, out var c) || c.State != HubConnectionState.Connected) { Console.WriteLine($"PC {n:00} tidak terhubung."); continue; }
         try
         {
@@ -76,6 +87,7 @@ _ = Task.Run(async () =>
 });
 
 await Task.WhenAll(pcs.Select(n => RunPcAsync(n, stop.Token)));
+if (pcs.Count == 0) try { await Task.Delay(Timeout.Infinite, stop.Token); } catch (OperationCanceledException) { }   // --pcs none: wait for "baru"
 Console.WriteLine("FakeAgent berhenti.");
 
 async Task RunPcAsync(int number, CancellationToken ct)
@@ -184,6 +196,53 @@ async Task RunPcAsync(int number, CancellationToken ct)
 
         try { await Task.Delay(TimeSpan.FromSeconds(off ? 3 : DateTimeOffset.UtcNow < offUntil ? 1 : 5), ct); } catch (OperationCanceledException) { break; }
     }
+    await conn.DisposeAsync();
+}
+
+// Alur 11: a new PC that pairs with a 6-digit code, then stays online with its own key (kept in memory only).
+async Task RunNewPcAsync(CancellationToken ct)
+{
+    var name = $"FAKE-{Random.Shared.Next(1000, 9999)}";
+    var pairing = new PairingClient(server, name);
+    string? shown = null, token = null;
+    int? number = null;
+    while (!ct.IsCancellationRequested && token is null)
+    {
+        try
+        {
+            if (shown != pairing.Info.Code)
+            {
+                shown = pairing.Info.Code;
+                Console.WriteLine($"{name}: BELUM TERDAFTAR · kode {shown} (berlaku {PairingClient.CodeLifetime.TotalMinutes:0.#} menit)");
+            }
+            (token, number) = await pairing.TryOnceAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { Console.WriteLine($"{name}: server belum bisa ({ex.GetBaseException().Message})"); }
+        if (token is null) await Task.Delay(3000, ct);
+    }
+    if (token is null) return;
+    Console.WriteLine($"{name}: terdaftar sebagai PC {number:00}");
+    var conn = new HubConnectionBuilder().WithUrl($"{server}/hubs/agent").Build();
+    var released = false;
+    conn.On<AgentCommand>(nameof(IAgentClient.Command), cmd => { if (cmd == AgentCommand.Unpaired) released = true; return Task.CompletedTask; });
+    conn.On<PcStateDto>(nameof(IAgentClient.PcState), _ => Task.CompletedTask);
+    while (!ct.IsCancellationRequested && !released)
+    {
+        try
+        {
+            if (conn.State == HubConnectionState.Disconnected)
+            {
+                await conn.StartAsync(ct);
+                var hello = await conn.InvokeAsync<HelloResult>("Hello", new AgentHello(number ?? 0, "", null, token), ct);
+                if (!hello.Ok) { Console.WriteLine($"{name} (PC {number:00}): ditolak ({hello.Error}). Kunci tidak berlaku lagi."); break; }
+                Console.WriteLine($"{name} (PC {number:00}): online dengan kuncinya sendiri");
+            }
+            await conn.InvokeAsync("Heartbeat", ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { Console.WriteLine($"{name}: putus ({ex.GetBaseException().Message})"); }
+        try { await Task.Delay(5000, ct); } catch (OperationCanceledException) { break; }
+    }
+    if (released) Console.WriteLine($"{name} (PC {number:00}): dilepas operator. Ketik \"baru\" untuk mendaftar lagi.");
     await conn.DisposeAsync();
 }
 

@@ -51,6 +51,7 @@ public sealed class PipeServer(ServerLink server) : BackgroundService
         {
             await SendAsync(new PipeMessage("connection", Connected: server.Connected));
             if (server.LastState is { } state) await SendAsync(state);
+                if (server.LastPairing is { } pairing) await SendAsync(pairing);   // Alur 11: PC-11 screen
 
             while (await PipeProtocol.ReadAsync(reader, ct) is { } msg)
             {

@@ -8,6 +8,8 @@
 @inject ISnackbar Snackbar
 @inject TimeProvider Time
 @using Warnet.Infrastructure
+@inject BackupService Backup
+@inject NavigationManager Nav
 
 @* All PCs, live. Click a card to open the side panel. *@
 <div class="dash">
@@ -62,6 +64,27 @@
                 <text> · </text><a class="quiet-link" @onclick="ResetFilters">Reset filter</a>
             }
         </div>
+
+        @* Alur 11: backup state (no backup for 26 h, failed, or on the same disk as the data). *@
+        @if (Backup.State is { Folder: not null } bk && (bk.TooOld || bk.LastError is not null || bk.SameDriveAsDatabase))
+        {
+            <div class="note-orange lost-warning">
+                ⚠ @(bk.LastError ?? (bk.TooOld ? $"Backup terakhir {(bk.LastUtc is { } at ? Fmt.Short(at) : "belum pernah")}." : "Backup disimpan di disk yang sama dengan data."))
+                Beri tahu owner (Pengaturan → Backup).
+            </div>
+        }
+        else if (Backup.State.Folder is null && _cards.Count > 0)
+        {
+            <div class="note-orange lost-warning">⚠ Backup belum diatur. Beri tahu owner (Pengaturan → Backup).</div>
+        }
+        @if (_cards.Count == 0)
+        {
+            <div class="card empty-pcs stack">
+                <div class="title" style="display:inline-block">BELUM ADA PC</div>
+                <div class="muted">Daftarkan PC pelanggan dulu: nyalakan PC yang sudah dipasang aplikasi C3NeT, lalu ketik kode di layarnya.</div>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => Nav.NavigateTo("pengaturan"))">Ke Pengaturan → PC</MudButton>
+            </div>
+        }
 
         @* Alur 10: several PCs lost the connection at once -> probably the switch / main cable. No blinking. *@
         @{ var lost = _cards.Where(c => c.Lost is not null).ToList(); var decide = lost.Where(c => c.Lost!.NeedsDecision).ToList(); }

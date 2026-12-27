@@ -15,6 +15,16 @@ public sealed class ServerLink(IConfiguration config, AppBlocker blocker) : Back
 
 
     private readonly int _pcNumber = int.TryParse(config["pc"], out var n) ? n : 1;
+    // Alur 11: the key from pairing lives in C:\ProgramData\Warnet\agent.json (DPAPI, this computer only).
+    // Release: always paired. Debug: the dev token (--pc N) unless "--pair true" (test pairing in Windows Sandbox).
+    private readonly AgentKeyStore _keys = new(config["data"] ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Warnet"));
+#if DEBUG
+    private readonly bool _paired = config["pair"] == "true";
+#else
+    private readonly bool _paired = true;
+#endif
+    private string? _token;
+    public PipeMessage? LastPairing { get; private set; }   // the PC-11 screen, sent to the lock screen when it (re)connects
     private HubConnection? _conn;
     private DateTimeOffset _offUntil = DateTimeOffset.MinValue;   // simulated restart / shutdown
 
@@ -37,16 +47,34 @@ public sealed class ServerLink(IConfiguration config, AppBlocker blocker) : Back
                 return Task.CompletedTask;
             });
         _conn.On<List<string>>(nameof(IAgentClient.Blocklist), list => blocker.SetBlocked(list));
+        if (_paired) _token = _keys.Load();
+        var pairing = new PairingClient(server);
 
         while (!ct.IsCancellationRequested)
         {
             try
             {
                 if (DateTimeOffset.UtcNow < _offUntil) { await Task.Delay(1000, ct); continue; }
+                if (_paired && _token is null)
+                {
+                    // Not registered yet: show the code on the lock screen and wait for the operator.
+                    SetPairing(pairing.Info);
+                    var (token, number) = await pairing.TryOnceAsync(ct);
+                    SetPairing(pairing.Info);
+                    if (token is not null)
+                    {
+                        _keys.Save(token);
+                        _token = token;
+                        SetPairing(null);
+                        FileLog.Write($"Terdaftar sebagai PC {number:00}.");
+                    }
+                    else { await Task.Delay(3000, ct); continue; }
+                }
                 if (_conn.State == HubConnectionState.Disconnected)
                 {
                     await _conn.StartAsync(ct);
-                    var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(_pcNumber, DevToken, WiredMac()), ct);
+                    var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(_pcNumber, _paired ? "" : DevToken, WiredMac(), _token), ct);
+                    if (!hello.Ok && hello.Error == "unpaired") { Forget(); await _conn.StopAsync(); continue; }
                     if (!hello.Ok) throw new InvalidOperationException(hello.Error);
                     FileLog.Write($"Terhubung ke {server} sebagai PC {_pcNumber:00}.");
                     if (hello.Blocklist is { } list) blocker.SetBlocked(list);
@@ -75,8 +103,24 @@ public sealed class ServerLink(IConfiguration config, AppBlocker blocker) : Back
     // Alur 6: restart / shut down this PC. Both are SIMULATED (offline 12 s / 60 s, then back), also in Windows Sandbox:
     // a real restart or shutdown inside Windows Sandbox ends the Sandbox ("connection to the sandbox was lost").
     // ponytail: real "shutdown /r" and "/s" for real customer PCs come with the installer (Alur 11).
+    // Released ("Lepas") or replaced by another computer: forget the key, show "PC BELUM TERDAFTAR" again.
+    private void Forget()
+    {
+        FileLog.Write("Kunci PC tidak berlaku lagi (dilepas / diganti). Kembali ke pendaftaran.");
+        _keys.Clear();
+        _token = null;
+        SetConnected(false);
+    }
+
+    private void SetPairing(PairingInfo? info)
+    {
+        LastPairing = new PipeMessage("pairing", Result: info is null ? null : PipeProtocol.ToJson(info));
+        Message?.Invoke(LastPairing);
+    }
+
     private void OnCommand(AgentCommand cmd)
     {
+        if (cmd == AgentCommand.Unpaired) { if (_paired) { Forget(); _ = _conn?.StopAsync(); } return; }
         var seconds = cmd == AgentCommand.Restart ? 12 : 60;
         FileLog.Write($"{cmd} dari operator: putus dari server {seconds} detik (simulasi).");
         _offUntil = DateTimeOffset.UtcNow.AddSeconds(seconds);

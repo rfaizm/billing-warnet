@@ -78,6 +78,7 @@ public partial class App : Application
 
         var events = sp.GetRequiredService<AppEvents>();
         events.ExitConfirmed += () => Dispatcher.Invoke(ExitForReal);
+        events.RestartRequested += () => Dispatcher.BeginInvoke(RestartForReal);
         events.CrashRequested += () => Dispatcher.BeginInvoke(() => throw new InvalidOperationException("DEV: simulasi crash dari Pengaturan."));
         events.TvRequested += () => Dispatcher.BeginInvoke(() => OpenTv(sp));
 
@@ -270,6 +271,25 @@ public partial class App : Application
         try { _web?.StopAsync().Wait(TimeSpan.FromSeconds(2)); } catch { }
         try { _singleInstance?.ReleaseMutex(); } catch { }
         Environment.Exit(1);
+    }
+
+    // Alur 11: after "Pulihkan dari backup" (not a crash: not counted).
+    private void RestartForReal()
+    {
+        _exiting = true;
+        try
+        {
+            var args = Environment.GetCommandLineArgs().Skip(1).Where(a => a != AfterCrashArg).Append(AfterCrashArg);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = false });
+        }
+        catch (Exception ex) { Log("restart after restore failed", ex); }
+        _tv?.Close();
+        _tray?.Dispose();
+        _tray = null;
+        try { _web?.StopAsync().Wait(TimeSpan.FromSeconds(2)); } catch { }
+        try { _singleInstance?.ReleaseMutex(); } catch { }
+        _singleInstance = null;
+        Environment.Exit(0);
     }
 
     private string RestartsFile => Path.Combine(Path.GetDirectoryName(_crashLog)!, "restarts.txt");

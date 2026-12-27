@@ -18,6 +18,7 @@ public interface IAgentLink : IAsyncDisposable
     event Action<PurchaseCompletedDto>? PurchaseCompleted;
     event Action<string>? PurchaseFailed;
     event Action<AgentCommand>? CommandReceived;   // Alur 6: restart / shut down (the screen shows it)
+    event Action<PairingInfo?>? PairingChanged;    // Alur 11: "PC BELUM TERDAFTAR" + code (null = registered)
 
     void Start();
     Task<LoginResult> LoginTicketAsync(string code, string pin);

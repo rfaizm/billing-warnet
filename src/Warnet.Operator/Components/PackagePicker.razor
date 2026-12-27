@@ -33,7 +33,7 @@
         @foreach (var h in QuickHours)
         {
             <button class="hour-btn @(h == _hours ? "on" : "")" @onclick="() => SelectAsync(h)">
-                @if (HourInput.IsPackage(h) || h == PackagePricing.MemberOnlyHours)
+                @if (h > 1 && _prices.ContainsKey(h))   @* Alur 11: only packages that are sold *@
                 {
                     <span class="tag">PAKET</span>
                 }
@@ -93,7 +93,8 @@
     [Parameter] public EventCallback OnCancel { get; set; }      // "Batal" / Esc. Not set -> back to 1 jam
     [Parameter] public bool ForMember { get; set; }              // member: the 100 jam package is also offered
 
-    private IEnumerable<int> QuickHours => ForMember ? [.. HourInput.QuickHours, PackagePricing.MemberOnlyHours] : HourInput.QuickHours;
+    private IEnumerable<int> QuickHours => ForMember && _prices.ContainsKey(PackagePricing.MemberOnlyHours)
+        ? [.. HourInput.QuickHours, PackagePricing.MemberOnlyHours] : HourInput.QuickHours;
 
     private ElementReference _root;
     private IReadOnlyList<PcClass> _classes = [];

@@ -52,6 +52,29 @@ public partial class MainWindow : Window
     }
 
     private DateTime? _lostAt;
+    private PairingInfo? _pairing;
+    private string? _bannerShown;
+
+    // Alur 11 PC-11: not registered. null = registered (back to the normal screens).
+    public void ShowPairing(PairingInfo? info)
+    {
+        _pairing = info;
+        PairPanel.Visibility = info is null ? Visibility.Collapsed : Visibility.Visible;
+        if (info is null) return;
+        PairDigits.ItemsSource = info.Code.Select(c => c.ToString()).ToList();
+        PairMachineText.Text = info.MachineName;
+        PairIpText.Text = info.Ip;
+        UpdatePairLeft();
+    }
+
+    private void UpdatePairLeft()
+    {
+        if (_pairing is { } p)
+        {
+            var left = p.ExpiresUtc - DateTime.UtcNow;
+            PairLeftText.Text = left > TimeSpan.Zero ? $"{(int)left.TotalMinutes:00}:{left.Seconds:00}" : "00:00";
+        }
+    }
 
     // The spinner only spins while it is shown (a hidden endless animation still costs CPU).
     // Not connected: the last known time left (it does not change: the server stopped the clock), or "PC ini belum bisa dipakai."
@@ -95,10 +118,18 @@ public partial class MainWindow : Window
         LockNoteText.Text = s.Notice ?? "";
         LockNoteBox.Visibility = s.Notice is null ? Visibility.Collapsed : Visibility.Visible;
         PcInfoText.Text = $"PC {s.PcNumber:00} · {s.ClassName}";
+        Title = $"PC {s.PcNumber:00} (dev)";   // Alur 11: a paired PC learns its number from the server
         LoginPcText.Text = $"PC {s.PcNumber:00} · kelas {s.ClassName}";
         // Member feature OFF: no member box, no promo.
         MemberBox.Visibility = s.MemberFeature ? Visibility.Visible : Visibility.Collapsed;
         PromoText.Text = s.Promo ?? "";
+        if (s.BannerImage != _bannerShown)   // Alur 11: load the picture only when it changes
+        {
+            _bannerShown = s.BannerImage;
+            BannerImage.Source = s.BannerImage is null ? null
+                : new System.Windows.Media.Imaging.BitmapImage(new Uri(_client.ServerUrl.TrimEnd('/') + s.BannerImage)) { DecodePixelWidth = 824 };
+            BannerImage.Visibility = s.BannerImage is null ? Visibility.Collapsed : Visibility.Visible;
+        }
         // A registration waiting for payment (cash code / QRIS) stays on screen.
         if (s.PendingOrder is not null || s.OpenQris is not null)
         {
@@ -161,6 +192,7 @@ public partial class MainWindow : Window
     private void Tick()
     {
         UpdateTries();
+        UpdatePairLeft();
         var now = DateTime.Now; // this PC's clock is set to WIB
         ClockText.Text = now.ToString("HH':'mm", Id);
         DateText.Text = now.ToString("dddd, dd MMMM yyyy", Id);

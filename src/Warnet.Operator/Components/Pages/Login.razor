@@ -5,6 +5,7 @@
 @inject OperatorSession Session
 @inject AppEvents Events
 @inject NavigationManager Nav
+@inject SetupService Setup
 
 <div class="card login-card stack">
     <div style="text-align:center">
@@ -25,11 +26,16 @@
                           OnAdornmentClick="() => _showPassword = !_showPassword" />
             @if (_error)
             {
-                <div class="error">Username atau password salah.</div>
+                <div class="error">@(_inactive ? "Akun ini sudah nonaktif. Hubungi owner." : "Username atau password salah.")</div>
             }
             <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary"
                        FullWidth="true" Size="Size.Large" Class="mt-3" Disabled="_busy">MASUK</MudButton>
         </EditForm>
+        <div style="text-align:center"><a class="quiet-link" @onclick="() => _forgot = true">Lupa password?</a></div>
+        @if (_forgot)
+        {
+            <div class="note-orange">Minta <b>owner</b> mengganti password kamu di <b>Pengaturan → Operator</b>.</div>
+        }
     }
     else
     {
@@ -52,9 +58,12 @@
     private bool _error;
     private bool _busy;
     private string? _blockedBy;
+    private bool _inactive, _forgot;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
+        // Alur 11: a new installation (no operator yet) starts with the setup wizard.
+        if (await Setup.IsNeededAsync()) { Nav.NavigateTo("/setup"); return; }
         // Already logged in? Go to the right page.
         if (Session.Operator is not null) Nav.NavigateTo(Session.Shift is null ? "/buka-shift" : "/dashboard");
     }
@@ -64,6 +73,7 @@
         _busy = true;
         _error = false;
         var op = await Ops.LoginAsync(_username, _password);
+        _inactive = op is null && await Ops.IsInactiveAccountAsync(_username, _password);
         _password = "";
         _busy = false;
 

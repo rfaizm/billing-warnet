@@ -3,7 +3,7 @@
 #   2. find the laptop's address (the sandbox's gateway)
 #   3. hardening
 #   4. install + start the Windows Service "WarnetAgent" (it starts the lock screen in kiosk mode)
-param([int]$Pc = 3, [int]$Port = 5000, [switch]$SelfTest, [switch]$Kendali)
+param([int]$Pc = 3, [int]$Port = 5000, [switch]$SelfTest, [switch]$Kendali, [switch]$Pair)
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\sandbox-guard.ps1"
@@ -32,7 +32,7 @@ try {
 
     Write-Host "4. Pasang Windows Service WarnetAgent (PC $Pc)"
     $exe = 'C:\Warnet\service\Warnet.Agent.Service.exe'
-    $bin = "`"$exe`" --pc $Pc --server $server --ui C:\Warnet\ui\Warnet.Agent.UI.exe --log C:\Warnet\logs"
+    $bin = "`"$exe`" --pc $Pc --server $server --ui C:\Warnet\ui\Warnet.Agent.UI.exe --log C:\Warnet\logs$(if ($Pair) { ' --pair true' })"
     sc.exe create WarnetAgent binPath= $bin start= auto DisplayName= "Warnet Agent (PC $Pc)" | Write-Host
     sc.exe failure WarnetAgent reset= 60 actions= restart/2000 | Write-Host
     sc.exe start WarnetAgent | Write-Host

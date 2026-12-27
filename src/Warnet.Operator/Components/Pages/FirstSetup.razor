@@ -1,0 +1,234 @@
+@page "/setup"
+@layout CenterLayout
+@inject SetupService Setup
+@inject SettingsService Settings
+@inject BackupService Backup
+@inject NavigationManager Nav
+@inject AppEvents Events
+
+@* Alur 11 first setup (empty database only). Nothing is saved before the last step. *@
+@if (_step == 0)
+{
+    <div class="card setup-card stack" style="text-align:center">
+        <div class="logo"><span class="c">C</span><span class="three">3</span><span class="net">NeT</span></div>
+        <div class="title" style="display:inline-block">SELAMAT DATANG</div>
+        <div>Aplikasi ini baru dipasang. Isi 6 langkah singkat dulu.</div>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Size="Size.Large" OnClick="() => _step = 1">MULAI SETUP</MudButton>
+        <MudButton Variant="Variant.Outlined" FullWidth="true" OnClick="OpenRestore">Pulihkan dari backup</MudButton>
+        <div class="muted small-note">Sebaiknya diisi oleh <b class="txt-white">owner</b>.</div>
+    </div>
+}
+else if (_step == RestoreStep)
+{
+    <div class="card setup-card stack">
+        <div class="title" style="font-size:1.5rem">PULIHKAN DARI BACKUP</div>
+        <div class="muted small-note">Folder backup (atau file .db)</div>
+        <div class="row" style="justify-content:stretch">
+            <MudTextField @bind-Value="_restoreFolder" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Placeholder="D:\WarnetBackup" />
+            <MudButton Variant="Variant.Outlined" OnClick="ListBackups">Cari</MudButton>
+        </div>
+        @foreach (var b in _backups)
+        {
+            <button class="restore-item @(_chosen == b.Path ? "on" : "")" disabled="@(b.Error is not null)" @onclick="() => _chosen = b.Path">
+                <span>@(b.DateLocal is { } d ? d.ToString("dd MMM yyyy HH:mm", Fmt.Id) : System.IO.Path.GetFileName(b.Path))</span>
+                <span class="muted">@(b.Error ?? $"{b.Pcs} PC · {b.Members} member")</span>
+            </button>
+        }
+        @if (_listed && _backups.Count == 0)
+        {
+            <div class="muted">Tidak ada file backup C3NeT di sini.</div>
+        }
+        <div class="muted small-note">PIN owner (yang dipakai di data backup itu)</div>
+        <MudTextField @bind-Value="_restorePin" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="6" Placeholder="6 angka" />
+        @if (_error is not null)
+        {
+            <div class="error">@_error</div>
+        }
+        <div class="row">
+            <MudButton Variant="Variant.Outlined" OnClick="() => { _step = 0; _error = null; }">Kembali</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || _chosen is null)" OnClick="RestoreAsync">PULIHKAN</MudButton>
+        </div>
+        <div class="muted small-note">File backup tidak diubah (disalin). Yang terjadi setelah backup itu tidak ikut kembali. PC yang sudah terdaftar tersambung lagi tanpa didaftarkan ulang.</div>
+    </div>
+}
+else if (_step == 7)
+{
+    <div class="card setup-card stack" style="text-align:center">
+        <div class="done-check">✔</div>
+        <div class="title" style="display:inline-block">SETUP SELESAI</div>
+        <div class="kv"><span>Operator</span><b>@_d.Name</b></div>
+        <div class="kv"><span>PIN owner</span><b>Tersimpan</b></div>
+        <div class="kv"><span>Mulai pakai</span><b>@_d.GoLive.ToString("dd MMMM yyyy", Fmt.Id)</b></div>
+        <div class="kv"><span>QRIS</span><b>@(string.IsNullOrWhiteSpace(_d.MidtransKey) ? "Nanti" : "Terpasang")</b></div>
+        <div class="kv"><span>Backup</span><b>@_d.BackupFolder</b></div>
+        <div>Setelah ini: <b>login</b>, buka shift, lalu <b>daftarkan PC</b> dan atur <b>printer</b> di Pengaturan.</div>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" OnClick="@(() => Nav.NavigateTo("/"))">KE HALAMAN LOGIN</MudButton>
+    </div>
+}
+else
+{
+    <div class="card setup-card stack">
+        <div class="muted small-note">Langkah @_step dari 6</div>
+        <div class="title" style="font-size:1.5rem">@StepTitles[_step - 1].ToUpperInvariant()</div>
+        <div class="sbar">@for (var i = 1; i <= 6; i++) { <i class="@(i <= _step ? "on" : "")"></i> }</div>
+        @switch (_step)
+        {
+            case 1:
+                <div class="muted">Akun untuk masuk dan membuka shift. Operator lain bisa ditambah nanti.</div>
+                <MudTextField @bind-Value="_name" Label="Nama" Placeholder="contoh: Budi" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="20" AutoFocus="true" />
+                <MudTextField @bind-Value="_username" Label="Username" Placeholder="contoh: budi" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="20" />
+                <div class="g2">
+                    <MudTextField @bind-Value="_password" Label="Password (min. 4)" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
+                    <MudTextField @bind-Value="_password2" Label="Ulangi password" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
+                </div>
+                break;
+            case 2:
+                <div class="muted">Untuk membuka Laporan, Pengaturan, dan ambil uang kas. <b class="gold-text">Jangan beri tahu operator.</b></div>
+                <div class="g2">
+                    <MudTextField @bind-Value="_pin" Label="PIN owner (6 angka)" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="6" AutoFocus="true" />
+                    <MudTextField @bind-Value="_pin2" Label="Ulangi PIN" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="6" />
+                </div>
+                <div class="note-orange">Catat di tempat aman. Kalau lupa, PIN tidak bisa dilihat lagi.</div>
+                break;
+            case 3:
+                <div class="muted">Hari pertama warnet memakai aplikasi ini.</div>
+                <input type="date" class="date-input" value="@_goLive.ToString("yyyy-MM-dd")" @onchange="e => DateOnly.TryParse(e.Value?.ToString(), out _goLive)" />
+                <div class="muted small-note">Pemasukan sebelum tanggal ini nanti diisi di menu <b class="txt-white">Data Awal</b>.</div>
+                break;
+            case 4:
+                <div class="muted">Sudah terisi sesuai daftar harga C3NeT. Bisa diubah nanti di Pengaturan → Harga.</div>
+                <table class="tx">
+                    <thead><tr><th>PAKET</th>@foreach (var c in _prices.Select(p => p.ClassName).Distinct()) { <th class="num">@c.ToUpperInvariant()</th> }</tr></thead>
+                    <tbody>
+                        @foreach (var h in _prices.Select(p => p.Hours).Distinct().Order())
+                        {
+                            <tr><td><b>@h Jam</b></td>@foreach (var p in _prices.Where(p => p.Hours == h)) { <td class="num">@Fmt.Rp(p.Price)</td> }</tr>
+                        }
+                    </tbody>
+                </table>
+                break;
+            case 5:
+                <div class="muted">Tempel Server Key dari Midtrans. Belum punya? <b class="txt-white">Lewati</b> saja, tunai tetap bisa.</div>
+                <div class="seg seg-full">
+                    <button class="@(!_production ? "on" : "")" @onclick="() => _production = false">Uji coba (sandbox)</button>
+                    <button class="@(_production ? "on" : "")" @onclick="() => _production = true">Asli (uang sungguhan)</button>
+                </div>
+                <MudTextField @bind-Value="_key" Label="Server Key" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="120" Placeholder="boleh dikosongkan" />
+                <div class="muted small-note">Kunci dites ke Midtrans saat setup selesai, lalu disimpan terkunci di komputer ini. Tidak pernah ditampilkan lagi.</div>
+                break;
+            case 6:
+                <div class="muted">Salinan data otomatis setiap tutup shift dan jam 04:00. Disimpan 30 hari.</div>
+                <div class="chips">
+                    @foreach (var d in FolderChoices)
+                    {
+                        <button class="chip @(_folder == d ? "on" : "")" @onclick="() => _folder = d">@d</button>
+                    }
+                </div>
+                <MudTextField @bind-Value="_folder" Label="Folder" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
+                @if (!string.IsNullOrWhiteSpace(_folder) && SameDrive(_folder))
+                {
+                    <div class="note-orange">⚠ Disk yang sama dengan data aplikasi. Kalau disk rusak, backup ikut hilang. Lebih aman disk lain (D: / E:) atau flashdisk.</div>
+                }
+                break;
+        }
+        @if (_error is not null)
+        {
+            <div class="error">@_error</div>
+        }
+        <div class="row">
+            <MudButton Variant="Variant.Outlined" OnClick="Back">Kembali</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="NextAsync">@NextText</MudButton>
+        </div>
+    </div>
+}
+
+@code {
+    private const int RestoreStep = 99;
+    private static readonly string[] StepTitles = ["Akun operator pertama", "PIN owner", "Tanggal mulai pakai", "Cek harga", "QRIS", "Folder backup"];
+
+    private int _step;
+    private bool _busy;
+    private string? _error;
+    // Typed values stay when going back.
+    private string? _name, _username, _password, _password2, _pin, _pin2, _key, _folder;
+    private bool _production;
+    private DateOnly _goLive;
+    private IReadOnlyList<PriceRow> _prices = [];
+    private SetupData _d = null!;
+    private string[] FolderChoices = [];
+    // restore
+    private string? _restoreFolder, _restorePin, _chosen;
+    private IReadOnlyList<BackupFile> _backups = [];
+    private bool _listed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Setup.IsNeededAsync()) { Nav.NavigateTo("/"); return; }
+        _goLive = Setup.Today;
+        _prices = await Settings.PricesAsync();
+        FolderChoices = System.IO.DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType is System.IO.DriveType.Fixed or System.IO.DriveType.Removable)
+            .Select(d => d.Name + "WarnetBackup").OrderBy(d => SameDrive(d)).ToArray();
+        _folder = FolderChoices.FirstOrDefault();
+        _restoreFolder = _folder;
+    }
+
+    private bool SameDrive(string folder) =>
+        System.IO.Path.IsPathFullyQualified(folder) && BackupRules.SameDrive(folder, Backup.DatabasePath);
+
+    private string NextText => _step == 6 ? "SELESAI" : _step == 5 && string.IsNullOrWhiteSpace(_key) ? "LEWATI" : "LANJUT";
+
+    private SetupData Data => new(_name, _username, _password, _password2, _pin, _pin2, _goLive, _key, _production, _folder);
+
+    private void Back()
+    {
+        _error = null;
+        _step--;
+    }
+
+    private async Task NextAsync()
+    {
+        _error = Setup.StepError(_step, Data);
+        if (_error is not null) return;
+        if (_step < 6) { _step++; return; }
+        _busy = true;
+        try
+        {
+            _d = Data;
+            await Setup.CompleteAsync(_d);
+            _ = Backup.BackupNowAsync("setup");   // first backup right away: proves the folder works, no "belum pernah" warning
+            _step = 7;
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private void OpenRestore()
+    {
+        _step = RestoreStep;
+        _error = null;
+        ListBackups();
+    }
+
+    private void ListBackups()
+    {
+        _error = null;
+        _chosen = null;
+        var path = (_restoreFolder ?? "").Trim();
+        _backups = path.EndsWith(".db", StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(path)
+            ? [BackupService.Describe(path)] : BackupService.List(path);
+        _listed = true;
+    }
+
+    private async Task RestoreAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Backup.RestoreAsync(_chosen!, _restorePin);
+            Events.RequestRestart();   // the app starts again with the restored data
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        finally { _busy = false; _restorePin = null; }
+    }
+}

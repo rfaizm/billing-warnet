@@ -1,0 +1,793 @@
+@page "/pengaturan"
+@implements IDisposable
+@inject OwnerGate Gate
+@inject OwnerPinService OwnerPin
+@inject OperatorSession Session
+@inject ISnackbar Snackbar
+@inject SessionTicker Ticker
+@inject PairingService Pairing
+@inject SettingsService Settings
+@inject MemberService Members
+@inject QueueService Queue
+@inject ConnectionService Connection
+@inject PrinterService Printer
+@inject QrisKeyService Qris
+@inject BackupService Backup
+@inject DashboardService Dash
+@inject AppEvents Events
+
+@* Alur 11 Pengaturan (owner PIN). Every saved change keeps owner mode open 5 more minutes and is written to the log. *@
+@if (!Gate.IsOpen(Area))
+{
+    <OwnerGateBox Area="@Area" What="Pengaturan" OnOpened="LoadAsync" />
+}
+else
+{
+    <div class="chips set-tabs">
+        @foreach (var t in Tabs)
+        {
+            <button class="chip @(_tab == t ? "on" : "")" @onclick="() => OpenTab(t)">@t
+                @if (t == "PC" && _waiting.Count > 0) { <span class="badge">@_waiting.Count</span> }
+            </button>
+        }
+    </div>
+
+    @switch (_tab)
+    {
+        case "PC":
+            <div class="setg">
+                <div class="stack">
+                    <div class="card stack">
+                        <div class="step-label">Daftarkan PC baru</div>
+                        @if (_waiting.Count == 0)
+                        {
+                            <div class="muted small-note">Belum ada PC yang menunggu. Nyalakan PC yang sudah dipasang aplikasi C3NeT.</div>
+                        }
+                        @foreach (var w in _waiting)
+                        {
+                            <div class="wait-row"><span>🖥 <b class="txt-white">@w.MachineName</b><br /><span class="muted small-note">@w.Ip</span></span><span class="gold-text">Menunggu</span></div>
+                        }
+                        <MudTextField @bind-Value="_code" Label="Kode di layar PC (6 angka)" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="6" Placeholder="contoh: 482913" />
+                        <div class="muted small-note">Lihat kodenya langsung di layar PC itu, supaya nomornya tidak tertukar.</div>
+                        <MudNumericField T="int" @bind-Value="_number" Label="Nomor PC" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="99" HideSpinButtons="true" />
+                        <div class="muted small-note">Kelas</div>
+                        <div class="seg seg-full">
+                            @foreach (var c in _classes)
+                            {
+                                <button class="@(_classId == c.Id ? "on" : "")" @onclick="() => _classId = c.Id">@c.Name</button>
+                            }
+                        </div>
+                        @if (_error is not null) { <div class="error">@_error</div> }
+                        @if (_taken is { } taken)
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true" OnClick="() => _confirmReplace = taken">Ganti PC @taken.ToString("00") dengan komputer ini</MudButton>
+                        }
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Disabled="_busy" OnClick="() => PairAsync(false)">DAFTARKAN</MudButton>
+                    </div>
+                    <div class="card stack">
+                        <div class="step-label">Alamat komputer kasir</div>
+                        @if (_lan.Count == 0) { <div class="muted">Tidak ada jaringan LAN yang tersambung.</div> }
+                        @for (var i = 0; i < _lan.Count; i++)
+                        {
+                            <div class="@(i == 0 ? "big-ip" : "muted")">@_lan[i]@(i == 0 && _lan.Count > 1 ? "  (paling mungkin)" : "")</div>
+                        }
+                        <div class="muted small-note">Isi alamat ini saat memasang aplikasi di PC pelanggan. Alamat ini tidak boleh berubah (atur IP tetap di router).</div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="step-label">PC terdaftar (@_registered.Count)</div>
+                    <table class="tx">
+                        <thead><tr><th>PC</th><th>KELAS</th><th>KOMPUTER</th><th>STATUS</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var p in _registered)
+                            {
+                                var card = _cards.FirstOrDefault(c => c.PcId == p.PcId);
+                                <tr>
+                                    <td><b>PC @p.Number.ToString("00")</b></td>
+                                    <td>
+                                        @if (_editClass == p.PcId)
+                                        {
+                                            @foreach (var c in _classes)
+                                            {
+                                                <button class="chip @(c.Id == p.ClassId ? "on" : "")" @onclick="() => ChangeClassAsync(p, c.Id)">@c.Name</button>
+                                            }
+                                        }
+                                        else { <span class="cls-badge cls-@ClassKind(p.ClassId)">@p.ClassName</span> }
+                                    </td>
+                                    <td>@(p.MachineName ?? "(dev)")<div class="muted small-note">@(p.PairedAtUtc is { } at ? Fmt.Short(at) : "")</div></td>
+                                    <td>@(card?.Lost is not null ? "Terputus" : card is null ? "-" : card.Online ? (card.SessionId is null ? "Kosong" : "Dipakai") : "Offline")</td>
+                                    <td class="num" style="white-space:nowrap">
+                                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="() => _editClass = _editClass == p.PcId ? null : p.PcId">@(_editClass == p.PcId ? "Batal" : "Ubah kelas")</MudButton>
+                                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" OnClick="() => _confirmRelease = p">Lepas</MudButton>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    @if (_registered.Count == 0) { <div class="muted">Belum ada PC.</div> }
+                </div>
+            </div>
+            break;
+
+        case "Harga":
+            <div class="setg">
+                <div>
+                    @if (_editPrice is { } ep)
+                    {
+                        <div class="card stack">
+                            <div class="step-label">@ep.ClassName · @ep.Hours Jam</div>
+                            <div class="muted">Harga sekarang: <b class="txt-white">@Fmt.Rp(ep.Price)</b></div>
+                            <MudNumericField T="long" @bind-Value="_price" Label="Harga baru" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                                             Adornment="Adornment.Start" AdornmentText="Rp" HideSpinButtons="true" Format="N0" Culture="Fmt.Id" />
+                            @if (PriceRules.Warning(ep.Hours, _price, ep.Price, HourlyRate(ep.ClassId)) is { } warn) { <div class="note-orange">⚠ @warn</div> }
+                            @if (ep.Hours == 1)
+                            {
+                                <div class="muted small-note">Ini juga tarif per jam kelas @ep.ClassName. Berlaku sampai 23:59 hari itu. Selalu dijual.</div>
+                            }
+                            else
+                            {
+                                <div class="muted small-note">Masa berlaku (semua kelas)</div>
+                                <div class="seg seg-full">
+                                    @foreach (var vh in PriceRules.ValidityOptions[ep.Hours])
+                                    {
+                                        <button class="@(_validity == vh ? "on" : "")" @onclick="() => _validity = vh">@PriceRules.ValidityText(ep.Hours, vh)</button>
+                                    }
+                                </div>
+                                <div class="muted small-note">Dijual?</div>
+                                <div class="seg seg-full">
+                                    <button class="@(_sold ? "on" : "")" @onclick="() => _sold = true">Ya</button>
+                                    <button class="@(!_sold ? "on" : "")" @onclick="() => _sold = false">Tidak</button>
+                                </div>
+                            }
+                            @if (_error is not null) { <div class="error">@_error</div> }
+                            <div class="row">
+                                <MudButton Variant="Variant.Outlined" OnClick="() => _editPrice = null">Batal</MudButton>
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SavePriceAsync">SIMPAN</MudButton>
+                            </div>
+                            <div class="muted small-note">Hanya untuk pembelian baru. Paket yang sudah dibeli, pesanan yang sudah dibuat, dan laporan lama tidak berubah.</div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="card stack">
+                            <div class="step-label">Ubah harga</div>
+                            <div class="muted">Klik <b class="txt-white">Ubah</b> di salah satu paket.</div>
+                            <div class="muted small-note">Harga baru hanya untuk <b class="txt-white">pembelian baru</b>. Paket yang tidak dijual hilang dari Penjualan, layar PC, daftar member, dan hitungan "Pilih jam".</div>
+                        </div>
+                    }
+                </div>
+                <div class="card">
+                    <div class="chips">
+                        @foreach (var c in _classes)
+                        {
+                            <button class="chip @(_priceClass == c.Id ? "on" : "")" @onclick="() => { _priceClass = c.Id; _editPrice = null; }">@c.Name</button>
+                        }
+                    </div>
+                    <table class="tx">
+                        <thead><tr><th>PAKET</th><th>HARGA</th><th>MASA BERLAKU</th><th>DIJUAL</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var p in _prices.Where(p => p.ClassId == _priceClass))
+                            {
+                                <tr style="@(p.Sold ? "" : "opacity:.55")">
+                                    <td><b>@p.Hours Jam</b>@if (p.MemberOnly) { <div class="gold-text small-note">khusus member</div> }</td>
+                                    <td>@Fmt.Rp(p.Price)<div class="muted small-note">@Fmt.Rp(p.Price / p.Hours)/jam</div></td>
+                                    <td>@PriceRules.ValidityText(p.Hours, _validityMap.GetValueOrDefault(p.Hours))</td>
+                                    <td class="@(p.Sold ? "green-text" : "red-text")">@(p.Sold ? "Ya" : "Tidak")</td>
+                                    <td class="num"><MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="() => EditPrice(p)">Ubah</MudButton></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <div class="muted small-note">Tambah kelas atau paket baru belum ada di versi pertama.</div>
+                </div>
+            </div>
+            break;
+
+        case "Aturan":
+            <div class="setg">
+                <div class="card stack">
+                    <div class="step-label">Fitur member · <b class="@(_memberOn ? "green-text" : "red-text")">@(_memberOn ? "AKTIF" : "MATI")</b></div>
+                    <div class="muted small-note">Kalau mati: menu Member, login & daftar member di PC, dan paket 100 Jam disembunyikan.</div>
+                    @if (_ruleError is not null) { <div class="refused">@_ruleError</div> }
+                    <MudButton Variant="Variant.Outlined" FullWidth="true" Disabled="_busy" OnClick="ToggleMemberAsync">@(_memberOn ? "Matikan" : "Nyalakan")</MudButton>
+                    <div class="muted small-note">Tidak bisa dimatikan selama masih ada member yang punya sisa jam.</div>
+                </div>
+                <div class="card stack">
+                    <div class="step-label">Waktu habis</div>
+                    <div class="muted small-note">Peringatan sebelum habis</div>
+                    <div class="seg seg-full">
+                        @foreach (var m in RuleOptions.WarningChoices)
+                        {
+                            <button class="@(_warnings.Contains(m) ? "on" : "")" disabled="@_busy" @onclick="() => ToggleWarningAsync(m)">@m mnt</button>
+                        }
+                    </div>
+                    <div class="muted small-note">Masa tenggang setelah habis</div>
+                    <div class="seg seg-full">
+                        @foreach (var g in RuleOptions.GraceChoices)
+                        {
+                            <button class="@(_grace == g ? "on" : "")" disabled="@_busy" @onclick="() => SetGraceAsync(g)">@(g < 60 ? $"{g} dtk" : $"{g / 60} mnt")</button>
+                        }
+                    </div>
+                    <div class="muted small-note">Selama masa tenggang, aplikasi pelanggan masih terbuka.</div>
+                </div>
+                <div class="card stack">
+                    <div class="step-label">Antrean</div>
+                    <div class="muted small-note">Lama PC ditahan untuk antrean</div>
+                    <div class="seg seg-full">
+                        @foreach (var s in HoldOptions)
+                        {
+                            <button class="@(_hold == s ? "on" : "")" disabled="@_busy" @onclick="() => SetHoldAsync(s)">@QueueRules.HoldText(s)@(s < 60 ? " (tes)" : "")</button>
+                        }
+                    </div>
+                    <div class="muted small-note">Berlaku untuk tahanan berikutnya.</div>
+                </div>
+                <div class="card stack">
+                    <div class="step-label">Koneksi putus</div>
+                    <div class="muted small-note">Tunggu berapa lama sebelum sesi selesai?</div>
+                    <div class="seg seg-full">
+                        @foreach (var s in ConnectionRules.WindowSecondsOptions)
+                        {
+                            <button class="@(_window == s ? "on" : "")" disabled="@_busy" @onclick="() => SetWindowAsync(s)">@(s / 60) menit</button>
+                        }
+                    </div>
+                    <div class="muted small-note">Selama menunggu, waktu pelanggan berhenti.</div>
+                    @if (SaleService.IsDebug)
+                    {
+                        <button class="dev-btn" @onclick="Events.RequestCrash">DEV: simulasi crash (aplikasi jalan ulang sendiri)</button>
+                    }
+                </div>
+            </div>
+            break;
+
+        case "Operator":
+            <div class="setg">
+                <div class="card stack">
+                    <div class="step-label">Tambah operator</div>
+                    <MudTextField @bind-Value="_opName" Label="Nama" Placeholder="contoh: Citra" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="20" />
+                    <MudTextField @bind-Value="_opUser" Label="Username untuk login" Placeholder="contoh: citra" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="20" />
+                    <MudTextField @bind-Value="_opPass" Label="Password (min. 4)" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
+                    @if (_error is not null && _pwFor is null) { <div class="error">@_error</div> }
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Disabled="_busy" OnClick="AddOperatorAsync">TAMBAH</MudButton>
+                </div>
+                <div class="card">
+                    <div class="step-label">Operator</div>
+                    <table class="tx">
+                        <thead><tr><th>NAMA</th><th>USERNAME</th><th>STATUS</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var o in _operators)
+                            {
+                                <tr style="@(o.Active ? "" : "opacity:.6")">
+                                    <td><b>@o.Name</b></td>
+                                    <td>@o.Username</td>
+                                    <td class="@(o.Active ? "green-text" : "red-text")">@(!o.Active ? "Nonaktif" : o.OnShift ? "Sedang shift" : "Aktif")</td>
+                                    <td class="num" style="white-space:nowrap">
+                                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="() => { _pwFor = _pwFor == o.Id ? null : o.Id; _newPw = null; _error = null; }">Ganti password</MudButton>
+                                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="@(o.Active ? Color.Error : Color.Success)" OnClick="() => ToggleOperator(o)">@(o.Active ? "Nonaktifkan" : "Aktifkan")</MudButton>
+                                    </td>
+                                </tr>
+                                @if (_pwFor == o.Id)
+                                {
+                                    <tr><td colspan="4">
+                                        <div class="row" style="justify-content:stretch">
+                                            <MudTextField @bind-Value="_newPw" Label="@($"Password baru untuk {o.Name}")" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
+                                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="() => SetPasswordAsync(o)">SIMPAN</MudButton>
+                                        </div>
+                                        @if (_error is not null) { <div class="error">@_error</div> }
+                                    </td></tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                    <div class="muted small-note">Akun tidak dihapus, hanya dinonaktifkan, supaya laporan lama tetap benar.</div>
+                </div>
+            </div>
+            break;
+
+        case "Printer":
+            <div class="setg">
+                <div class="card stack">
+                    <div class="step-label">Printer tiket</div>
+                    @if (!_savedPrinter.IsSet) { <div class="note-orange">Printer belum diatur. Tiket tetap bisa dijual, kode dan PIN tampil di layar.</div> }
+                    <div class="muted small-note">Sambungan</div>
+                    <div class="seg seg-full">
+                        <button class="@(_pr.Kind == "USB" ? "on" : "")" @onclick="@(() => { _pr = _pr with { Kind = "USB" }; _test = null; })">USB</button>
+                        <button class="@(_pr.Kind == "LAN" ? "on" : "")" @onclick="@(() => { _pr = _pr with { Kind = "LAN" }; _test = null; })">LAN</button>
+                    </div>
+                    @if (_pr.Kind == "LAN")
+                    {
+                        <div class="g2">
+                            <MudTextField T="string" Value="_pr.Ip" ValueChanged="v => _pr = _pr with { Ip = v }" Label="Alamat IP printer" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Placeholder="192.168.1.50" />
+                            <MudNumericField T="int" Value="_pr.Port" ValueChanged="v => _pr = _pr with { Port = v }" Label="Port" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
+                        </div>
+                    }
+                    else
+                    {
+                        <MudSelect T="string" Value="_pr.UsbName" ValueChanged="v => _pr = _pr with { UsbName = v }" Label="Printer di komputer ini" Variant="Variant.Outlined" Dense="true">
+                            @foreach (var name in _usb) { <MudSelectItem T="string" Value="@name">@name</MudSelectItem> }
+                        </MudSelect>
+                    }
+                    <div class="muted small-note">Lebar kertas</div>
+                    <div class="seg seg-full">
+                        <button class="@(_pr.Width == 58 ? "on" : "")" @onclick="() => _pr = _pr with { Width = 58 }">58 mm</button>
+                        <button class="@(_pr.Width == 80 ? "on" : "")" @onclick="() => _pr = _pr with { Width = 80 }">80 mm</button>
+                    </div>
+                    @if (_error is not null) { <div class="error">@_error</div> }
+                    <div class="row">
+                        <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="TestPrinterAsync">Cetak halaman tes</MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SavePrinterAsync">SIMPAN</MudButton>
+                    </div>
+                </div>
+                <div class="card stack">
+                    <div class="step-label">Hasil tes</div>
+                    @if (_test is null)
+                    {
+                        <div class="muted">Klik <b class="txt-white">Cetak halaman tes</b>. Kertas harus keluar dari printer.</div>
+                    }
+                    else if (_test == "")
+                    {
+                        <div class="ok-box">✓ Terkirim ke printer. Cek kertasnya: kalau baris angka tidak terpotong, ukuran kertas sudah benar.</div>
+                    }
+                    else
+                    {
+                        <div class="refused">✕ @_test<br />@for (var i = 0; i < Checklist.Length; i++) { @($"{i + 1}. {Checklist[i]}")<br /> }</div>
+                    }
+                </div>
+            </div>
+            break;
+
+        case "QRIS":
+            <div class="card stack" style="max-width:560px">
+                <div class="step-label">QRIS (Midtrans) ·
+                    <b class="@(Qris.Status.Configured ? "green-text" : "gold-text")">@(Qris.Status.Configured ? $"TERPASANG · {(Qris.Status.Production ? "ASLI" : "UJI COBA")}" : "BELUM DIATUR")</b>
+                </div>
+                @if (Qris.Status.Unreadable)
+                {
+                    <div class="note-orange">Kunci dari backup tidak bisa dibuka di komputer ini. Isi lagi Server Key-nya.</div>
+                }
+                else if (!Qris.Status.Configured)
+                {
+                    <div class="note-orange">Tombol QRIS mati di semua layar. Tunai tetap bisa.</div>
+                }
+                <div class="muted small-note">Mode</div>
+                <div class="seg seg-full">
+                    <button class="@(!_qProd ? "on" : "")" @onclick="() => { _qProd = false; _qConfirm = false; }">Uji coba (sandbox)</button>
+                    <button class="@(_qProd ? "on" : "")" @onclick="() => _qProd = true">Asli (uang sungguhan)</button>
+                </div>
+                <MudTextField @bind-Value="_qKey" Label="Server Key dari Midtrans" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                              MaxLength="120" Placeholder="@(Qris.Status.Configured ? "•••••••• (sudah tersimpan)" : "tempel di sini")" />
+                @if (_qProd)
+                {
+                    <MudCheckBox T="bool" @bind-Value="_qConfirm" Label="Saya paham: mode Asli memakai uang sungguhan." Color="Color.Warning" />
+                }
+                <div class="muted small-note">Kunci dites ke Midtrans dulu (tanpa membuat pembayaran), lalu disimpan terkunci di komputer kasir dan <b class="txt-white">tidak pernah ditampilkan lagi</b>.</div>
+                @if (_error is not null) { <div class="error">@_error</div> }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Disabled="_busy" OnClick="SaveQrisAsync">TES &amp; SIMPAN</MudButton>
+            </div>
+            break;
+
+        case "Backup":
+            var bs = Backup.State;
+            <div class="card stack" style="max-width:640px">
+                <div class="step-label">Backup data</div>
+                @if (bs.Folder is null) { <div class="refused">Backup belum diatur.</div> }
+                else if (bs.LastError is { } be) { <div class="refused">⚠ @be</div> }
+                else if (bs.LastUtc is { } last) { <div class="@(bs.TooOld ? "refused" : "ok-box")">@(bs.TooOld ? "⚠" : "✓") Backup terakhir: <b>@Fmt.Short(last)</b></div> }
+                <div class="muted small-note">Simpan di folder</div>
+                <div class="chips">
+                    @foreach (var d in _drives) { <button class="chip @(_folder == d ? "on" : "")" @onclick="() => _folder = d">@d</button> }
+                </div>
+                <MudTextField @bind-Value="_folder" Label="Folder" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
+                @if (!string.IsNullOrWhiteSpace(_folder) && System.IO.Path.IsPathFullyQualified(_folder) && BackupRules.SameDrive(_folder, Backup.DatabasePath))
+                {
+                    <div class="note-orange">⚠ Ini disk yang sama dengan data aplikasi. Kalau disk rusak, backup ikut hilang. Lebih aman disk lain atau flashdisk.</div>
+                }
+                <div class="muted small-note">Otomatis setiap <b class="txt-white">tutup shift</b> dan jam <b class="txt-white">04:00</b>. Disimpan 30 hari (hanya file backup C3NeT yang dihapus).</div>
+                @if (_error is not null) { <div class="error">@_error</div> }
+                <div class="row">
+                    <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="BackupNowAsync">Backup sekarang</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SaveFolderAsync">SIMPAN FOLDER</MudButton>
+                </div>
+                <div class="muted small-note">Komputer kasir rusak? Pasang aplikasi di komputer baru, lalu pilih <b class="txt-white">Pulihkan dari backup</b> di layar pertama.</div>
+            </div>
+            break;
+
+        case "Banner":
+            <div class="card stack" style="max-width:640px">
+                <div class="step-label">Banner promo · <b class="@(_bannerOn ? "green-text" : "red-text")">@(_bannerOn ? "TAMPIL" : "MATI")</b></div>
+                <div class="muted small-note">Muncul di layar kunci semua PC.</div>
+                <MudTextField @bind-Value="_bannerText" Label="Teks" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="90" Placeholder="Kosong = promo paket 100 Jam otomatis" />
+                <div class="muted small-note">Gambar (PNG / JPG, paling besar 2 MB)</div>
+                <InputFile OnChange="PickBannerAsync" accept="image/png,image/jpeg" />
+                @if (_bannerPreview is not null)
+                {
+                    <img src="@_bannerPreview" alt="Banner" class="banner-img" />
+                    <MudButton Variant="Variant.Outlined" FullWidth="true" OnClick="() => { _bannerImage = null; _bannerPreview = null; _removeImage = true; }">Hapus gambar</MudButton>
+                }
+                @if (_error is not null) { <div class="error">@_error</div> }
+                <div class="row">
+                    <MudButton Variant="Variant.Outlined" OnClick="() => _bannerOn = !_bannerOn">@(_bannerOn ? "Matikan banner" : "Tampilkan banner")</MudButton>
+                    <MudButton Variant="Variant.Outlined" OnClick="() => _previewBanner = true">Lihat di layar PC</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SaveBannerAsync">SIMPAN</MudButton>
+                </div>
+            </div>
+            @if (_previewBanner)
+            {
+                <div class="overlay pay-overlay" @onclick="() => _previewBanner = false">
+                    <div class="card pc-preview stack">
+                        <div class="logo"><span class="c">C</span><span class="three">3</span><span class="net">NeT</span></div>
+                        <div class="muted">Layar kunci PC (contoh)</div>
+                        @if (!_bannerOn) { <div class="muted">Banner mati: tidak ada yang tampil.</div> }
+                        else
+                        {
+                            @if (_bannerPreview is not null) { <img src="@_bannerPreview" alt="Banner" class="banner-img" /> }
+                            <div class="promo-line">@(string.IsNullOrWhiteSpace(_bannerText) ? "PROMO · Paket 100 Jam Regular · khusus member" : _bannerText)</div>
+                        }
+                        <div class="muted small-note">Klik di mana saja untuk menutup.</div>
+                    </div>
+                </div>
+            }
+            break;
+
+        case "PIN Owner":
+            <div class="card stack" style="max-width:420px">
+                <div class="step-label">Ganti PIN owner</div>
+                <MudTextField @bind-Value="_old" Label="PIN lama" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="6" />
+                <MudTextField @bind-Value="_new" Label="PIN baru" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="6" />
+                <MudTextField @bind-Value="_repeat" Label="Ulangi PIN baru" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="6" />
+                @if (_error is not null) { <div class="error">@_error</div> }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="ChangePinAsync">SIMPAN PIN BARU</MudButton>
+                <div class="muted small-note">PIN baru langsung berlaku. <b>Jangan beri tahu operator.</b></div>
+            </div>
+            break;
+    }
+}
+
+@if (_confirmReplace is { } rn)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:460px">
+            <div class="title" style="font-size:1.3rem;margin:0">Ganti komputer PC @rn.ToString("00")?</div>
+            <div>PC @rn.ToString("00") pindah ke komputer baru. Kelas dan riwayat tetap. Komputer lama langsung tidak bisa dipakai (harus didaftarkan lagi kalau mau dipakai).</div>
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _confirmReplace = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Warning" Disabled="_busy" OnClick="() => PairAsync(true)">Ganti</MudButton>
+            </div>
+        </div>
+    </div>
+}
+@if (_confirmRelease is { } rp)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:460px">
+            <div class="title" style="font-size:1.3rem;margin:0">Lepas PC @rp.Number.ToString("00")?</div>
+            <div>PC ini tidak bisa dipakai sampai didaftarkan lagi. Riwayat dan laporan <b>tetap ada</b>. Nomornya bisa dipakai lagi.</div>
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _confirmRelease = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_busy" OnClick="ReleaseAsync">Lepas</MudButton>
+            </div>
+        </div>
+    </div>
+}
+@if (_confirmDeactivate is { } od)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:440px">
+            <div class="title" style="font-size:1.3rem;margin:0">Nonaktifkan @od.Name?</div>
+            <div>Dia tidak bisa login lagi. Laporan lamanya tetap ada.</div>
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _confirmDeactivate = null">Batal</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_busy" OnClick="() => SetActiveAsync(od, false)">Nonaktifkan</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private const string Area = "pengaturan";
+    private static readonly string[] Tabs = ["PC", "Harga", "Aturan", "Operator", "Printer", "QRIS", "Backup", "Banner", "PIN Owner"];
+    private static readonly string[] Checklist = [.. PrinterService.FailChecklist, "Alamat IP benar? (LAN)"];
+    private static readonly int[] HoldOptions =
+#if DEBUG
+        [QueueRules.DevHoldSeconds, .. QueueRules.HoldSecondsOptions];
+#else
+        QueueRules.HoldSecondsOptions;
+#endif
+
+    private string _tab = "PC";
+    private bool _busy;
+    private string? _error;
+    private IReadOnlyList<PcClass> _classes = [];
+    // PC
+    private IReadOnlyList<WaitingPc> _waiting = [];
+    private IReadOnlyList<PairingService.RegisteredPc> _registered = [];
+    private IReadOnlyList<PcCard> _cards = [];
+    private IReadOnlyList<string> _lan = [];
+    private string? _code;
+    private int _number = 1, _classId = 1;
+    private int? _taken, _confirmReplace, _editClass;
+    private PairingService.RegisteredPc? _confirmRelease;
+    // Harga
+    private IReadOnlyList<PriceRow> _prices = [];
+    private IReadOnlyDictionary<int, int> _validityMap = PriceRules.DefaultValidity;
+    private int _priceClass = 1;
+    private PriceRow? _editPrice;
+    private long _price;
+    private bool _sold;
+    private int _validity;
+    // Aturan
+    private bool _memberOn;
+    private string? _ruleError;
+    private int[] _warnings = [];
+    private int _grace, _hold, _window;
+    // Operator
+    private IReadOnlyList<OperatorRow> _operators = [];
+    private string? _opName, _opUser, _opPass, _newPw;
+    private int? _pwFor;
+    private OperatorRow? _confirmDeactivate;
+    // Printer
+    private PrinterConfig _pr = PrinterConfig.None, _savedPrinter = PrinterConfig.None;
+    private IReadOnlyList<string> _usb = [];
+    private string? _test;
+    // QRIS
+    private bool _qProd, _qConfirm;
+    private string? _qKey;
+    // Backup
+    private string? _folder;
+    private string[] _drives = [];
+    // Banner
+    private string? _bannerText, _bannerPreview;
+    private bool _bannerOn, _removeImage, _previewBanner;
+    private byte[]? _bannerImage;
+    // PIN
+    private string? _old, _new, _repeat;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Gate.Changed += Redraw;
+        Ticker.Ticked += OnTick;
+        if (Gate.IsOpen(Area)) await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _classes = await Dash.GetClassesAsync();
+        _waiting = Pairing.Waiting();
+        _registered = await Pairing.RegisteredAsync();
+        _cards = await Dash.GetCardsAsync();
+        _lan = PairingService.LanAddresses();
+        _number = await Pairing.NextFreeNumberAsync();
+        _prices = await Settings.PricesAsync();
+        _validityMap = await Settings.ValidityAsync();
+        _memberOn = await Members.FeatureOnAsync();
+        _warnings = Settings.Warnings;
+        _grace = Settings.GraceSeconds;
+        _hold = await Queue.HoldSecondsAsync();
+        _window = await Connection.WindowSecondsAsync();
+        _operators = await Settings.OperatorsAsync();
+        _savedPrinter = await Printer.ConfigAsync();
+        _pr = _savedPrinter.IsSet ? _savedPrinter : PrinterConfig.None with { Kind = "USB" };
+        _usb = PrinterService.UsbPrinters();
+        _qProd = Qris.Status.Production;
+        var state = await Backup.RefreshStateAsync();
+        _drives = System.IO.DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType is System.IO.DriveType.Fixed or System.IO.DriveType.Removable)
+            .Select(d => d.Name + "WarnetBackup").ToArray();
+        _folder = state.Folder ?? _drives.FirstOrDefault();
+        var banner = await Settings.BannerAsync();
+        _bannerText = banner.Text;
+        _bannerOn = banner.On;
+        _bannerPreview = banner.ImageFile is { } img ? $"{Photos.BaseUrl}/banner/{img}" : null;
+        StateHasChanged();
+    }
+
+    [Inject] private PhotoStore Photos { get; set; } = null!;
+
+    // The waiting list and PC states follow the clock (no extra query each second: only on the PC tab).
+    private void OnTick() => InvokeAsync(async () =>
+    {
+        if (!Gate.IsOpen(Area) || _tab != "PC") return;
+        _waiting = Pairing.Waiting();
+        _cards = await Dash.GetCardsAsync();
+        StateHasChanged();
+    });
+
+    private void OpenTab(string t)
+    {
+        _tab = t;
+        _error = null;
+        _ruleError = null;
+        _test = null;
+    }
+
+    private string ClassKind(int classId) => _classes.FirstOrDefault(c => c.Id == classId)?.Kind.ToString().ToLower() ?? "";
+    private long HourlyRate(int classId) => _prices.FirstOrDefault(p => p.ClassId == classId && p.Hours == 1)?.Price ?? 0;
+
+    // Run a change: owner mode +5 minutes, message, reload.
+    private async Task RunAsync(Func<Task<string?>> action)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var msg = await action();
+            Gate.Open(Area);
+            if (!string.IsNullOrEmpty(msg)) Snackbar.Add(msg, Severity.Success);
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    // ---- PC ----
+    private async Task PairAsync(bool replace)
+    {
+        _taken = null;
+        var number = replace ? _confirmReplace ?? _number : _number;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var msg = await Pairing.PairAsync(Session, _code, number, _classId, replace);
+            Gate.Open(Area);
+            Snackbar.Add(msg, Severity.Success);
+            _code = null;
+            await LoadAsync();
+        }
+        catch (PcNumberTakenException ex) { _error = ex.Message; _taken = ex.Number; }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        finally { _busy = false; _confirmReplace = null; }
+    }
+
+    private Task ChangeClassAsync(PairingService.RegisteredPc p, int classId) => RunAsync(async () =>
+    {
+        try { return await Pairing.ChangeClassAsync(Session, p.PcId, classId); }
+        finally { _editClass = null; }
+    });
+
+    private async Task ReleaseAsync()
+    {
+        var p = _confirmRelease!;
+        _confirmRelease = null;
+        await RunAsync(() => Pairing.ReleaseAsync(Session, p.PcId)!);
+        if (_error is not null) { Snackbar.Add(_error, Severity.Error); _error = null; }
+    }
+
+    // ---- Harga ----
+    private void EditPrice(PriceRow p)
+    {
+        _editPrice = p;
+        _price = p.Price;
+        _sold = p.Sold;
+        _validity = _validityMap.GetValueOrDefault(p.Hours);
+        _error = null;
+    }
+
+    private Task SavePriceAsync() => RunAsync(async () =>
+    {
+        var p = _editPrice!;
+        var msg = await Settings.SetPackageAsync(Session, p.PackageId, _price, p.Hours == 1 || _sold, p.Hours == 1 ? null : _validity);
+        _editPrice = null;
+        return msg;
+    });
+
+    // ---- Aturan ----
+    private async Task ToggleMemberAsync()
+    {
+        _ruleError = null;
+        try
+        {
+            await Members.SetFeatureAsync(Session, !_memberOn);
+            Gate.Open(Area);
+            Snackbar.Add(_memberOn ? "Fitur member dimatikan." : "Fitur member dinyalakan.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (InvalidOperationException ex) { _ruleError = "Belum bisa. " + ex.Message; }
+    }
+
+    private Task ToggleWarningAsync(int m) => RunAsync(async () =>
+    {
+        var list = _warnings.Contains(m) ? _warnings.Where(x => x != m).ToArray() : [.. _warnings, m];
+        if (list.Length == 0) { Snackbar.Add("Minimal satu peringatan.", Severity.Warning); return null; }
+        await Settings.SetWarningsAsync(Session, list);
+        return "Peringatan diganti.";
+    });
+
+    private Task SetGraceAsync(int g) => RunAsync(async () => { await Settings.SetGraceAsync(Session, g); return "Masa tenggang diganti."; });
+    private Task SetHoldAsync(int s) => RunAsync(async () => { await Queue.SetHoldSecondsAsync(Session, s); return $"PC sekarang ditahan {QueueRules.HoldText(s)} untuk antrean."; });
+    private Task SetWindowAsync(int s) => RunAsync(async () => { await Connection.SetWindowSecondsAsync(Session, s); return $"Batas koneksi putus sekarang {s / 60} menit."; });
+
+    // ---- Operator ----
+    private Task AddOperatorAsync() => RunAsync(async () =>
+    {
+        _pwFor = null;
+        var msg = await Settings.AddOperatorAsync(Session, _opName, _opUser, _opPass);
+        _opName = _opUser = _opPass = null;
+        return msg;
+    });
+
+    private Task SetPasswordAsync(OperatorRow o) => RunAsync(async () =>
+    {
+        var msg = await Settings.SetOperatorPasswordAsync(Session, o.Id, _newPw);
+        _pwFor = null;
+        _newPw = null;
+        return msg;
+    });
+
+    private void ToggleOperator(OperatorRow o)
+    {
+        if (o.Active) _confirmDeactivate = o;
+        else _ = SetActiveAsync(o, true);
+    }
+
+    private async Task SetActiveAsync(OperatorRow o, bool active)
+    {
+        _confirmDeactivate = null;
+        _pwFor = null;
+        await RunAsync(() => Settings.SetOperatorActiveAsync(Session, o.Id, active)!);
+        if (_error is not null) { Snackbar.Add(_error, Severity.Error); _error = null; }
+    }
+
+    // ---- Printer ----
+    private async Task TestPrinterAsync()
+    {
+        _busy = true;
+        _error = PrinterService.Error(_pr);
+        if (_error is null) _test = await PrinterService.TestAsync(_pr) ?? "";
+        _busy = false;
+    }
+
+    private Task SavePrinterAsync() => RunAsync(async () => { await Printer.SaveAsync(Session, _pr); return "Pengaturan printer disimpan."; });
+
+    // ---- QRIS ----
+    private Task SaveQrisAsync() => RunAsync(async () =>
+    {
+        try { return await Qris.SaveAsync(Session, _qKey, _qProd, _qConfirm); }
+        finally { _qKey = null; }
+    });
+
+    // ---- Backup ----
+    private Task SaveFolderAsync() => RunAsync(async () => { await Backup.SetFolderAsync(Session, _folder); return $"Backup berikutnya disimpan di {_folder}."; });
+
+    private Task BackupNowAsync() => RunAsync(async () =>
+    {
+        if (Backup.State.Folder is null) await Backup.SetFolderAsync(Session, _folder);
+        return await Backup.BackupNowAsync("manual") is { } err ? throw new InvalidOperationException(err) : $"Backup selesai: {Backup.State.Folder}";
+    });
+
+    // ---- Banner ----
+    private async Task PickBannerAsync(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        if (e.File.Size > BannerRules.MaxBytes) { _error = "Gambar harus PNG atau JPG, paling besar 2 MB."; return; }
+        using var ms = new System.IO.MemoryStream();
+        await e.File.OpenReadStream(BannerRules.MaxBytes).CopyToAsync(ms);
+        var bytes = ms.ToArray();
+        if (BannerRules.ImageError(bytes) is { } err) { _error = err; return; }
+        _bannerImage = bytes;
+        _removeImage = false;
+        _bannerPreview = $"data:image/{(BannerRules.ImageKind(bytes) == "jpg" ? "jpeg" : "png")};base64,{Convert.ToBase64String(bytes)}";
+    }
+
+    private Task SaveBannerAsync() => RunAsync(async () =>
+    {
+        var msg = await Settings.SetBannerAsync(Session, _bannerText, _bannerOn, _bannerImage, _removeImage);
+        _bannerImage = null;
+        _removeImage = false;
+        return msg;
+    });
+
+    // ---- PIN ----
+    private Task ChangePinAsync() => RunAsync(async () =>
+    {
+        try { await OwnerPin.ChangeAsync(Session, _old, _new, _repeat); }
+        finally { _old = _new = _repeat = null; }
+        return "PIN owner diganti. Mulai sekarang pakai PIN baru.";
+    });
+
+    private void Redraw() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Gate.Changed -= Redraw;
+        Ticker.Ticked -= OnTick;
+    }
+}

@@ -58,6 +58,8 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
+                <!-- Alur 11: banner picture from Pengaturan -> Banner -->
+                <Image x:Name="BannerImage" MaxHeight="170" MaxWidth="824" Stretch="UniformToFill" Margin="0,20,0,0" Visibility="Collapsed" />
                 <TextBlock x:Name="PromoText" HorizontalAlignment="Center" Foreground="{StaticResource Gold}" FontWeight="SemiBold" Margin="0,20,0,0" />
             </StackPanel>
         </Grid>
@@ -121,6 +123,41 @@
                 </Border>
                 <TextBlock Text="Lebih dari 2 menit? Panggil operator." Foreground="{StaticResource Muted}" FontSize="15" Margin="0,16,0,0" HorizontalAlignment="Center" />
                 <TextBlock x:Name="ConnectingPcText" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,4,0,0" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Alur 11 PC-11: not registered yet. The operator types this code in Pengaturan -> PC. No buttons. -->
+        <Grid x:Name="PairPanel" Background="{StaticResource Bg}" Visibility="Collapsed">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="680">
+                <TextBlock HorizontalAlignment="Center" FontSize="56" FontWeight="Bold">
+                    <Run Text="C" Foreground="{StaticResource Blue}" /><Run Text="3" Foreground="{StaticResource Gold}" /><Run Text="NeT" Foreground="{StaticResource Silver}" />
+                </TextBlock>
+                <TextBlock Text="PC BELUM TERDAFTAR" FontSize="34" FontWeight="Bold" Foreground="White" Margin="0,16,0,0" HorizontalAlignment="Center" />
+                <TextBlock FontSize="18" Foreground="{StaticResource Silver}" TextAlignment="Center" Margin="0,8,0,0" HorizontalAlignment="Center">
+                    Ketik kode ini di aplikasi kasir:<LineBreak /><Bold Foreground="White">Pengaturan → PC</Bold>
+                </TextBlock>
+                <ItemsControl x:Name="PairDigits" HorizontalAlignment="Center" Margin="0,20,0,0">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Width="64" Height="80" Margin="5,0" CornerRadius="10" BorderBrush="{StaticResource Gold}" BorderThickness="2" Background="#151C2E">
+                                <TextBlock Text="{Binding}" FontSize="48" FontWeight="Bold" Foreground="{StaticResource Gold}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Grid Margin="0,20,0,0" Width="380">
+                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                    <TextBlock Text="Nama komputer" Foreground="{StaticResource Muted}" FontSize="15" />
+                    <TextBlock x:Name="PairMachineText" Grid.Column="1" Foreground="White" FontWeight="SemiBold" FontSize="15" />
+                    <TextBlock Grid.Row="1" Text="Alamat IP" Foreground="{StaticResource Muted}" FontSize="15" Margin="0,4,0,0" />
+                    <TextBlock x:Name="PairIpText" Grid.Row="1" Grid.Column="1" Foreground="White" FontWeight="SemiBold" FontSize="15" Margin="0,4,0,0" />
+                    <TextBlock Grid.Row="2" Text="Kode berlaku" Foreground="{StaticResource Muted}" FontSize="15" Margin="0,4,0,0" />
+                    <TextBlock x:Name="PairLeftText" Grid.Row="2" Grid.Column="1" Foreground="{StaticResource Gold}" FontWeight="SemiBold" FontSize="15" Margin="0,4,0,0" />
+                </Grid>
+                <TextBlock Text="Menunggu didaftarkan…" Foreground="#4FC3FF" FontSize="16" Margin="0,18,0,0" HorizontalAlignment="Center" />
+                <TextBlock Text="Kode ganti sendiri setiap 10 menit." Foreground="{StaticResource Muted}" FontSize="14" Margin="0,4,0,0" HorizontalAlignment="Center" />
             </StackPanel>
         </Grid>
 
