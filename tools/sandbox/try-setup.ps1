@@ -19,7 +19,7 @@ $out = Join-Path $root 'artifacts\sandbox-setup'
 $scripts = Join-Path $out 'scripts'
 $logs = Join-Path $out 'logs'
 New-Item -ItemType Directory -Force $scripts, $logs | Out-Null
-Copy-Item (Join-Path $PSScriptRoot 'sandbox-guard.ps1'), (Join-Path $PSScriptRoot 'setup-selftest.ps1') $scripts -Force
+Copy-Item (Join-Path $PSScriptRoot 'sandbox-guard.ps1'), (Join-Path $PSScriptRoot 'setup-selftest.ps1'), (Join-Path $PSScriptRoot '1-alamat-kasir.cmd'), (Join-Path $PSScriptRoot '2-lihat-layar-pc.cmd') $scripts -Force
 
 $desk = 'C:\Users\WDAGUtilityAccount\Desktop'
 $command = if ($SelfTest) {

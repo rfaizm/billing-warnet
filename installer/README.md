@@ -36,6 +36,9 @@ powershell -ExecutionPolicy Bypass -File tools\sandbox\try-setup.ps1 -Setup Agen
 Automatic test (install, upgrade over itself, uninstall, all values back): add `-SelfTest`.
 Result: `artifacts\sandbox-setup\logs\selftest-operator.log` / `selftest-agent.log`.
 
+By hand: at the end answer **Tidak, restart nanti**, then double-click `Desktop\scripts\1-alamat-kasir.cmd` (the address to type)
+and `Desktop\scripts\2-lihat-layar-pc.cmd` (opens the lock screen with the 6-digit code; close the Sandbox window to stop).
+
 PC pairing test: start the cashier app on the laptop with `$env:WARNET_URLS="http://0.0.0.0:5000"`, open Pengaturan -> PC, then
 `try-setup.ps1 -Setup Agent -SelfTest -Pair`. The code appears in `artifacts\sandbox-setup\logs\pc11-kode.png`.
 
