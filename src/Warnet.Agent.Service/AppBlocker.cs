@@ -6,7 +6,7 @@ namespace Warnet.Agent.Service;
 // - Task Manager, always (it can end the lock screen or a session; the policy "DisableTaskMgr" is not always enough)
 // - Alur 6: apps the operator blocked ("Blokir" = all PCs), e.g. steam.exe
 // This service only runs on customer PCs / inside Windows Sandbox, never on the dev laptop.
-public sealed class AppBlocker : BackgroundService
+public sealed class AppBlocker(IConfiguration config) : BackgroundService
 {
     // Windows and our own programs are never closed, whatever the list says.
     private static readonly HashSet<string> Never =
@@ -26,11 +26,20 @@ public sealed class AppBlocker : BackgroundService
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(ct))
         {
+            // Alur 11: on an installed PC only the Pelanggan session (the owner's admin session is left alone).
+            var kioskUser = config["kiosk-user"];
+            uint? only = null;
+            if (!string.IsNullOrEmpty(kioskUser))
+            {
+                if (SessionProcess.ActiveSession() is not { } s || !string.Equals(s.User, kioskUser, StringComparison.OrdinalIgnoreCase)) continue;
+                only = s.Id;
+            }
             foreach (var name in _blocked.Prepend("taskmgr"))
                 foreach (var p in Process.GetProcessesByName(name))
                 {
                     try
                     {
+                        if (only is { } sid && p.SessionId != sid) continue;
                         p.Kill();
                         FileLog.Write($"{p.ProcessName}.exe ditutup (PID {p.Id}){(name == "taskmgr" ? "" : ", diblokir operator")}.");
                     }

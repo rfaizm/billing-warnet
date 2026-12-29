@@ -18,18 +18,31 @@ public sealed class UiLauncher(IConfiguration config) : BackgroundService
             return;
         }
 
+        // Alur 11: --kiosk-user Pelanggan (installed PCs) = only in the Pelanggan session. When the owner signs in with the
+        // admin account for maintenance, no lock screen (and the app blocker leaves that session alone).
+        var kioskUser = config["kiosk-user"];
+        uint? uiSession = null;
         while (!ct.IsCancellationRequested)
         {
-            if (_ui is null || _ui.HasExited)
+            var active = SessionProcess.ActiveSession();
+            var allowed = active is { } a && (string.IsNullOrEmpty(kioskUser) || string.Equals(a.User, kioskUser, StringComparison.OrdinalIgnoreCase));
+            if (_ui is { HasExited: false } && (!allowed || active?.Id != uiSession))
+            {
+                try { _ui.Kill(); } catch { }
+                _ui = null;
+            }
+            if (allowed && (_ui is null || _ui.HasExited))
             {
                 try
                 {
                     _ui = SessionProcess.StartInUserSession(exe, $"--kiosk --pc {config["pc"]} --server {config["server"] ?? "http://localhost:5000"}");
+                    uiSession = active!.Value.Id;
                     FileLog.Write($"Layar kunci dijalankan (PID {_ui.Id}).");
                 }
                 catch (Exception ex) { FileLog.Write($"Gagal menjalankan layar kunci: {ex.Message}"); }
             }
-            try { await Task.Delay(3000, ct); } catch (OperationCanceledException) { break; }
+            // Checked every second: a closed lock screen is back within 2 seconds.
+            try { await Task.Delay(1000, ct); } catch (OperationCanceledException) { break; }
         }
 
         // Service stops -> close the lock screen too.
@@ -66,6 +79,15 @@ internal static class SessionProcess
         finally { CloseHandle(userToken); }
     }
 
+    // The active session and the user signed in there (null = nobody).
+    public static (uint Id, string User)? ActiveSession()
+    {
+        if (ActiveSessionId() is not { } id) return null;
+        if (!WTSQuerySessionInformation(IntPtr.Zero, id, 5 /* WTSUserName */, out var buf, out _)) return (id, "");
+        try { return (id, Marshal.PtrToStringUni(buf) ?? ""); }
+        finally { WTSFreeMemory(buf); }
+    }
+
     // The session that is "Active" (console or remote, e.g. Windows Sandbox).
     private static uint? ActiveSessionId()
     {
@@ -100,6 +122,8 @@ internal static class SessionProcess
     [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSQueryUserToken(uint sessionId, out IntPtr token);
     [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr sessions, out int count);
     [DllImport("wtsapi32.dll")] private static extern void WTSFreeMemory(IntPtr memory);
+    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool WTSQuerySessionInformation(IntPtr server, uint sessionId, int infoClass, out IntPtr buffer, out int bytes);
     [DllImport("advapi32.dll", SetLastError = true)] private static extern bool DuplicateTokenEx(IntPtr token, uint access, IntPtr attributes, int level, int type, out IntPtr newToken);
     [DllImport("userenv.dll", SetLastError = true)] private static extern bool CreateEnvironmentBlock(out IntPtr env, IntPtr token, bool inherit);
     [DllImport("userenv.dll")] private static extern bool DestroyEnvironmentBlock(IntPtr env);

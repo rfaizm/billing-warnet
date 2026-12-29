@@ -8,7 +8,11 @@ namespace Warnet.Agent.Service;
 // lock screen to the hub, and hub events back to the lock screen (as JSON).
 public sealed class ServerLink(IConfiguration config, AppBlocker blocker) : BackgroundService
 {
-    public const string DevToken = "dev-agent-token"; // DEV ONLY. Real pairing with a 6-digit code = Alur 11.
+#if DEBUG
+    public const string DevToken = "dev-agent-token"; // DEV ONLY (Debug build). Real PCs pair with a 6-digit code (Alur 11).
+#else
+    public const string DevToken = "";               // Release: no dev token at all
+#endif
     private static readonly string[] HubEvents =
         [nameof(IAgentClient.PcState), nameof(IAgentClient.ShowWarning), nameof(IAgentClient.PurchaseCompleted), nameof(IAgentClient.PurchaseFailed),
          nameof(IAgentClient.Command)];
@@ -73,10 +77,10 @@ public sealed class ServerLink(IConfiguration config, AppBlocker blocker) : Back
                 if (_conn.State == HubConnectionState.Disconnected)
                 {
                     await _conn.StartAsync(ct);
-                    var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(_pcNumber, _paired ? "" : DevToken, WiredMac(), _token), ct);
+                    var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(_pcNumber, _paired ? "" : DevToken, WiredMac(), _token, AppVersion.Text), ct);
                     if (!hello.Ok && hello.Error == "unpaired") { Forget(); await _conn.StopAsync(); continue; }
                     if (!hello.Ok) throw new InvalidOperationException(hello.Error);
-                    FileLog.Write($"Terhubung ke {server} sebagai PC {_pcNumber:00}.");
+                    FileLog.Write(_paired ? $"Terhubung ke {server} (PC terdaftar)." : $"Terhubung ke {server} sebagai PC {_pcNumber:00} (dev).");
                     if (hello.Blocklist is { } list) blocker.SetBlocked(list);
                     if (hello.State is { } s)
                     {
@@ -103,6 +107,14 @@ public sealed class ServerLink(IConfiguration config, AppBlocker blocker) : Back
     // Alur 6: restart / shut down this PC. Both are SIMULATED (offline 12 s / 60 s, then back), also in Windows Sandbox:
     // a real restart or shutdown inside Windows Sandbox ends the Sandbox ("connection to the sandbox was lost").
     // ponytail: real "shutdown /r" and "/s" for real customer PCs come with the installer (Alur 11).
+    private static bool IsInstalledCustomerPc()
+    {
+        string? marker = null;
+        try { if (File.Exists(AgentInstallRules.MarkerPath)) marker = File.ReadAllText(AgentInstallRules.MarkerPath); } catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return AgentInstallRules.IsInstalledCustomerPc(marker, Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService());
+    }
+
     // Released ("Lepas") or replaced by another computer: forget the key, show "PC BELUM TERDAFTAR" again.
     private void Forget()
     {
@@ -121,6 +133,15 @@ public sealed class ServerLink(IConfiguration config, AppBlocker blocker) : Back
     private void OnCommand(AgentCommand cmd)
     {
         if (cmd == AgentCommand.Unpaired) { if (_paired) { Forget(); _ = _conn?.StopAsync(); } return; }
+        // Alur 11: a PC installed by WarnetAgentSetup (marker + Windows service) really restarts / shuts down.
+        if (IsInstalledCustomerPc())
+        {
+            FileLog.Write($"{cmd} dari operator: PC sungguhan, Windows {(cmd == AgentCommand.Restart ? "restart" : "dimatikan")} dalam 5 detik.");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe",
+                cmd == AgentCommand.Restart ? "/r /t 5 /c \"Restart dari kasir\"" : "/s /t 5 /c \"Dimatikan dari kasir\"") { CreateNoWindow = true, UseShellExecute = false });
+            _ = _conn?.StopAsync();
+            return;
+        }
         var seconds = cmd == AgentCommand.Restart ? 12 : 60;
         FileLog.Write($"{cmd} dari operator: putus dari server {seconds} detik (simulasi).");
         _offUntil = DateTimeOffset.UtcNow.AddSeconds(seconds);
