@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Warnet.Contracts;
 using Warnet.Core;
 using Warnet.Infrastructure;
 
@@ -12,8 +13,12 @@ public sealed record PcCard(
     string? UserLabel, long SecondsLeft, int GraceSecondsLeft, int? SessionId, bool Online = true,
     bool Paused = false, bool Restarting = false, bool NeedsCheck = false, bool PoweredOff = false,
     bool Waiting = false, bool Waking = false, bool TooLong = false, bool MacKnown = false, QueueItem? Hold = null, bool Released = false,
-    DisconnectInfo? Lost = null)   // Alur 10: the PC lost its connection during a session ("Terputus" / "Perlu keputusan")
+    DisconnectInfo? Lost = null,   // Alur 10: the PC lost its connection during a session ("Terputus" / "Perlu keputusan")
+    string? AgentVersion = null)   // Alur 11: version the PC agent reported (null = unknown / not connected)
 {
+    // The PC runs another version than this operator app: small yellow badge on the card.
+    public bool VersionDiffers => AgentVersion is not null && AppVersion.Compare(AgentVersion, AppVersion.Text) != 0;
+
     // Extra word on the card (Alur 6): "Restart…", "Dijeda", "Perlu dicek", "Dimatikan" (by the operator),
     // Alur 6d: "Menunggu menyala" / "Tidak menyala" (sesi tunggu), "Menyala…" / "Tidak merespons" (Nyalakan PC).
     // Alur 9: "Ditahan" = held for someone in the queue.
@@ -80,7 +85,7 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
                 cards.Add(new PcCard(pc.Id, pc.Number, cls.Id, cls.Name, cls.Kind, online ? PcStatus.Kosong : PcStatus.Offline,
                     null, 0, 0, null, online, false, restarting, pc.NeedsCheck, off,
                     Waking: waking, TooLong: waking && live!.WakeTooLong(pc.Id), MacKnown: pc.MacAddress is not null,
-                    Hold: q?.HoldOn(pc.Id), Released: q?.ReleasedPcIds.Contains(pc.Id) == true));
+                    Hold: q?.HoldOn(pc.Id), Released: q?.ReleasedPcIds.Contains(pc.Id) == true, AgentVersion: live?.VersionOf(pc.Id)));
                 continue;
             }
 
@@ -95,7 +100,7 @@ public sealed class DashboardService(IDbContextFactory<WarnetDbContext> dbFactor
                 s.SecondsLeft(batches, now), s.GraceSecondsLeft(now), s.Id, online,
                 s.Paused == PauseKind.Operator, restarting, pc.NeedsCheck, off,
                 Waiting: s.IsWaiting, TooLong: s.IsWaiting && now - s.StartedAtUtc >= WakeOnLanPacket.WaitLimit,
-                MacKnown: pc.MacAddress is not null, Lost: connection?.Info(s, now)));
+                MacKnown: pc.MacAddress is not null, Lost: connection?.Info(s, now), AgentVersion: live?.VersionOf(pc.Id)));
         }
         return cards;
     }

@@ -52,7 +52,7 @@ public enum AgentCommand { Restart, Shutdown, Unpaired }
 // DEV ONLY: PC number + a dev token. Real pairing with a 6-digit code comes in Alur 11.
 // Mac = wired adapter of the PC (Alur 6d "Nyalakan PC"); null when unknown.
 // Alur 11: a paired PC sends its Token (from pairing); PcNumber / DevToken are only used by the Debug dev mode.
-public sealed record AgentHello(int PcNumber, string DevToken, string? Mac = null, string? Token = null);
+public sealed record AgentHello(int PcNumber, string DevToken, string? Mac = null, string? Token = null, string? Version = null);   // Version: AppVersion.Text
 
 // Alur 11 pairing (REST, before the hub): POST /api/pairing/request, then GET /api/pairing/status?code=…
 public sealed record PairingRequest(string Code, string MachineName);

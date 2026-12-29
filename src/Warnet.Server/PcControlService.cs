@@ -16,6 +16,7 @@ public sealed class PcLive(TimeProvider time)
     private readonly Dictionary<int, DateTimeOffset> _restarting = [];
     private readonly HashSet<int> _off = [];
     private readonly Dictionary<int, List<string>> _apps = [];
+    private readonly Dictionary<int, string> _versions = [];   // Alur 11: agent version from Hello
     private readonly Dictionary<int, DateTimeOffset> _waking = [];   // "Nyalakan PC" sent, PC not connected yet
     private readonly Dictionary<string, DateTimeOffset> _wokenMacs = [];   // DEV: FakeAgent asks "was I woken?"
 
@@ -37,6 +38,16 @@ public sealed class PcLive(TimeProvider time)
     public bool IsOff(int pcId)
     {
         lock (_gate) return _off.Contains(pcId);
+    }
+
+    public void SetVersion(int pcId, string? version)
+    {
+        lock (_gate) { if (version is null) _versions.Remove(pcId); else _versions[pcId] = version; }
+    }
+
+    public string? VersionOf(int pcId)
+    {
+        lock (_gate) return _versions.GetValueOrDefault(pcId);
     }
 
     // The agent said Hello: the PC is on again.

@@ -182,6 +182,40 @@ public sealed class BackupService(IDbContextFactory<WarnetDbContext> dbFactory, 
         }
     }
 
+    // ================= before an upgrade (Alur 11 part 2) =================
+
+    // A newer app version found database changes to apply (and the database is not new): copy it first.
+    public static bool NeedsUpgradeCopy(int pendingMigrations, bool anyApplied) => pendingMigrations > 0 && anyApplied;
+
+    // "<data folder>\sebelum-upgrade\warnet-sebelum-upgrade-yyyyMMdd-HHmm.db" (SQLite backup API, one plain file).
+    // Never throws: the upgrade goes on, the reason is written to the log folder.
+    public static string? CopyBeforeUpgrade(string dbPath, DateTime nowLocal)
+    {
+        try
+        {
+            var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath))!, "sebelum-upgrade");
+            Directory.CreateDirectory(folder);
+            var dest = Path.Combine(folder, $"warnet-sebelum-upgrade-{nowLocal:yyyyMMdd-HHmm}.db");
+            for (var n = 1; File.Exists(dest); n++) dest = Path.Combine(folder, $"warnet-sebelum-upgrade-{nowLocal:yyyyMMdd-HHmm}-{n}.db");
+            using (var source = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
+            using (var target = new SqliteConnection($"Data Source={dest};Pooling=False"))
+            {
+                source.Open();
+                target.Open();
+                source.BackupDatabase(target);
+                using var plain = target.CreateCommand();
+                plain.CommandText = "PRAGMA journal_mode=DELETE";
+                plain.ExecuteNonQuery();
+            }
+            return dest;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            try { File.AppendAllText(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath))!, "logs", "upgrade.log"), $"{nowLocal:O} backup sebelum upgrade gagal: {ex.Message}\n"); } catch { }
+            return null;
+        }
+    }
+
     // ================= restore (first screen, empty database only) =================
 
     public async Task<bool> DatabaseHasDataAsync()

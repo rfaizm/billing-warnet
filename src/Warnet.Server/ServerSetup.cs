@@ -123,7 +123,13 @@ public static class ServerSetup
     public static void InitializeDatabase(IServiceProvider sp)
     {
         var factory = sp.GetRequiredService<IDbContextFactory<WarnetDbContext>>();
-        using (var db = factory.CreateDbContext()) db.Database.Migrate();
+        using (var db = factory.CreateDbContext())
+        {
+            // Alur 11: after an upgrade with database changes, keep a copy of the old database first.
+            if (BackupService.NeedsUpgradeCopy(db.Database.GetPendingMigrations().Count(), db.Database.GetAppliedMigrations().Any()))
+                BackupService.CopyBeforeUpgrade(sp.GetRequiredService<BackupService>().DatabasePath, Fmt.ToJakarta(DateTime.UtcNow));
+            db.Database.Migrate();
+        }
         sp.GetRequiredService<QrisKeyService>().LoadAsync().GetAwaiter().GetResult();   // Alur 11: the stored Midtrans key
 #if DEBUG
         // DEV ONLY: WARNET_NO_SEED=1 starts an empty database in the first-setup wizard (no demo data).
@@ -137,6 +143,7 @@ public static class ServerSetup
     }
 }
 
+#if DEBUG
 // DEV / DEMO ONLY (Debug build): two test operators with password "1234".
 // A real installation starts with the first-setup wizard (Alur 11).
 public static class DevSeed
@@ -152,3 +159,4 @@ public static class DevSeed
         db.SaveChanges();
     }
 }
+#endif

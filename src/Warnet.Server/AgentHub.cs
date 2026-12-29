@@ -26,6 +26,7 @@ public sealed class AgentHub(AgentService agents, HeartbeatMonitor heartbeats, P
                 // they keep trying and connect again once the backup is restored.
                 : await agents.IsSetUpAsync() ? UnpairedError : NotReadyError, null);
         Context.Items["pcId"] = pcId;
+        live.SetVersion(pcId, hello.Version);   // Alur 11: dashboard badge when it differs from this app
         await Groups.AddToGroupAsync(Context.ConnectionId, Group(pcId));
         heartbeats.Beat(pcId);
         await control.AgentConnectedAsync(pcId);   // back after a restart: the session continues

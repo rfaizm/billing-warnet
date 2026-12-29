@@ -11,7 +11,11 @@ namespace Warnet.Agent.UI;
 // keep the key in a separate test folder. keys == null = the Debug dev token (--pc N), as before.
 public sealed class AgentClient(string serverUrl, int pcNumber, AgentKeyStore? keys = null) : IAgentLink
 {
-    public const string DevToken = "dev-agent-token"; // DEV ONLY. Real pairing with a 6-digit code = Alur 11.
+#if DEBUG
+    public const string DevToken = "dev-agent-token"; // DEV ONLY (Debug build). Real PCs pair with a 6-digit code (Alur 11).
+#else
+    public const string DevToken = "";               // Release: no dev token at all
+#endif
 
     private readonly HubConnection _conn = new HubConnectionBuilder().WithUrl($"{serverUrl}/hubs/agent").Build();
     private readonly CancellationTokenSource _stop = new();
@@ -71,7 +75,7 @@ public sealed class AgentClient(string serverUrl, int pcNumber, AgentKeyStore? k
                 if (_conn.State == HubConnectionState.Disconnected)
                 {
                     await _conn.StartAsync(ct);
-                    var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(pcNumber, keys is null ? DevToken : "", null, _token), ct);
+                    var hello = await _conn.InvokeAsync<HelloResult>("Hello", new AgentHello(pcNumber, keys is null ? DevToken : "", null, _token, AppVersion.Text), ct);
                     if (!hello.Ok && hello.Error == "unpaired") { Forget(); await _conn.StopAsync(); continue; }
                     if (!hello.Ok) throw new InvalidOperationException(hello.Error);
                     Ui(() => { State = hello.State; if (hello.State is { } s) StateChanged?.Invoke(s); });

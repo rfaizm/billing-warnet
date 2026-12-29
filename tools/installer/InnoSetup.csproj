@@ -1,0 +1,11 @@
+<!-- Build-only: brings Inno Setup (ISCC.exe) from NuGet into the normal package cache. Nothing is installed in Windows.
+     Not part of Warnet.sln; used by build-installer.ps1 ("dotnet restore" only). -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Tools.InnoSetup" Version="7.1.1" PrivateAssets="all" ExcludeAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+</Project>

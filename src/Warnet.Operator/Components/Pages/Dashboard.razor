@@ -113,6 +113,10 @@
                      @onclick="() => _selectedId = c.PcId">
                     <div class="pc-top">
                         <span class="pc-num">PC @c.Number.ToString("00")</span>
+                        @if (c.VersionDiffers)
+                        {
+                            <span class="ver-badge" title="@($"Aplikasi di PC ini versi {c.AgentVersion}, aplikasi kasir versi {Warnet.Contracts.AppVersion.Text}. Pasang ulang WarnetAgentSetup versi yang sama.")">v@(c.AgentVersion)</span>
+                        }
                         <span class="cls-badge">@c.ClassName</span>
                     </div>
                     <div class="pc-status">@(c.Lost is not null ? c.Flag : c.Hold is not null ? "Ditahan" : StatusText(c.Status))

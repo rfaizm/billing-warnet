@@ -25,9 +25,32 @@ public partial class App : Application
     private string _urls = ServerUrl;
 
     public const string ServerUrl = "http://localhost:5000";
+    // Alur 11: an installed app (Release) listens on the LAN, port 5000 (the setup opens it in the firewall, Private only).
+    // Debug stays on this laptop only unless WARNET_URLS says otherwise.
+#if DEBUG
+    private const string DefaultUrls = ServerUrl;
+#else
+    private const string DefaultUrls = "http://0.0.0.0:5000";
+#endif
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Alur 11 installer helpers (no window, no server):
+        //   --quit            ask the running copy (same Windows user) to close cleanly, then exit (upgrade / uninstall)
+        //   --lan-ip-to FILE  write this PC's LAN addresses (most likely first) for the last setup page, then exit
+        if (e.Args.Contains("--quit"))
+        {
+            if (EventWaitHandle.TryOpenExisting(QuitEventName, out var quit)) { quit.Set(); quit.Dispose(); }
+            Shutdown();
+            return;
+        }
+        if (e.Args.SkipWhile(a => a != "--lan-ip-to").Skip(1).FirstOrDefault() is { } ipFile)
+        {
+            try { File.WriteAllLines(ipFile, PairingService.LanAddresses()); } catch (IOException) { }
+            Shutdown();
+            return;
+        }
+
         // 1. Only one copy of the app may run (it is also the server). A second start shows the hidden window.
         //    After a crash the new copy waits a little for the old one to be gone.
         _singleInstance = new Mutex(true, MutexName, out var isFirst);
@@ -43,9 +66,14 @@ public partial class App : Application
         }
         base.OnStartup(e);
         ListenForShowRequests();
+        ListenForQuitRequests();
 
         // 2. Settings. Midtrans keys come from "dotnet user-secrets" (never from a file in git).
+#if DEBUG
         var config = new ConfigurationBuilder().AddUserSecrets<App>(optional: true).Build();
+#else
+        var config = new ConfigurationBuilder().Build();   // Release: no user-secrets (keys are typed in Pengaturan -> QRIS)
+#endif
         var midtrans = new MidtransOptions(
             config["Midtrans:ServerKey"],
             IsProduction: bool.TryParse(config["Midtrans:IsProduction"], out var prod) && prod);
@@ -54,7 +82,7 @@ public partial class App : Application
         //    Default: this laptop only (localhost). For the Windows Sandbox test set WARNET_URLS=http://0.0.0.0:5000
         //    so the sandbox can reach it (and add the firewall rule from tools/sandbox/README.md).
         var web = WebApplication.CreateSlimBuilder();
-        _urls = Environment.GetEnvironmentVariable("WARNET_URLS") ?? ServerUrl;
+        _urls = Environment.GetEnvironmentVariable("WARNET_URLS") ?? DefaultUrls;
         web.WebHost.UseUrls(_urls);
         var services = web.Services;
         services.AddWpfBlazorWebView();
@@ -216,6 +244,14 @@ public partial class App : Application
 
     private const string MutexName = @"Local\Warnet.Operator";
     private const string ShowEventName = @"Local\Warnet.Operator.Show";
+    private const string QuitEventName = @"Local\Warnet.Operator.Quit";
+
+    // Alur 11: the setup (upgrade / uninstall) asks this copy to close cleanly, after it warned the person.
+    private void ListenForQuitRequests()
+    {
+        var quit = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
+        new Thread(() => { if (quit.WaitOne()) Dispatcher.BeginInvoke(ExitForReal); }) { IsBackground = true, Name = "quit" }.Start();
+    }
     private const string AfterCrashArg = "--after-crash";
     private const int MaxRestarts = 3;
     private static readonly TimeSpan RestartPeriod = TimeSpan.FromMinutes(5);

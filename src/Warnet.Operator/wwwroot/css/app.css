@@ -452,3 +452,5 @@ tr.inactive .pp { filter: grayscale(1); }
 .pc-preview { width: 560px; text-align: center; }
 .promo-line { border: 1px dashed var(--gold); border-radius: 10px; padding: 10px; color: var(--gold); font-weight: 600; }
 .empty-pcs { text-align: center; padding: 40px; }
+/* Alur 11: agent version differs from the operator app */
+.ver-badge { font-size: .7rem; font-weight: 700; color: #1a1300; background: var(--gold); border-radius: 6px; padding: 0 5px; margin-left: 4px; cursor: help; }

@@ -145,7 +145,7 @@ async Task RunPcAsync(int number, CancellationToken ct)
 
     async Task HelloAsync()
     {
-        var r = await conn.InvokeAsync<HelloResult>("Hello", new AgentHello(number, DevToken, mac), ct);
+        var r = await conn.InvokeAsync<HelloResult>("Hello", new AgentHello(number, DevToken, mac, null, AppVersion.Text), ct);
         if (!r.Ok) Console.WriteLine($"PC {number:00}: ditolak: {r.Error}");
         if (r.Blocklist is { } list) ApplyBlocklist(list);
     }
@@ -233,7 +233,7 @@ async Task RunNewPcAsync(CancellationToken ct)
             if (conn.State == HubConnectionState.Disconnected)
             {
                 await conn.StartAsync(ct);
-                var hello = await conn.InvokeAsync<HelloResult>("Hello", new AgentHello(number ?? 0, "", null, token), ct);
+                var hello = await conn.InvokeAsync<HelloResult>("Hello", new AgentHello(number ?? 0, "", null, token, AppVersion.Text), ct);
                 if (!hello.Ok) { Console.WriteLine($"{name} (PC {number:00}): ditolak ({hello.Error}). Kunci tidak berlaku lagi."); break; }
                 Console.WriteLine($"{name} (PC {number:00}): online dengan kuncinya sendiri");
             }
