@@ -13,6 +13,10 @@ public sealed class Member
     public bool MustChangePassword { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
     public MemberStatus Status { get; private set; } = MemberStatus.Active;
+    // Alur 12: the customer's name / phone (Data Awal), and the first time the member really got in (null = never).
+    public string? FullName { get; private set; }
+    public string? Phone { get; private set; }
+    public DateTime? FirstLoginAtUtc { get; private set; }
 
     private Member() { } // for EF Core
 
@@ -28,6 +32,22 @@ public sealed class Member
     {
         PasswordHash = newHash;
         MustChangePassword = false;
+    }
+
+    public void SetContact(string? fullName, string? phone)
+    {
+        if (!string.IsNullOrWhiteSpace(fullName)) FullName = fullName.Trim();
+        if (!string.IsNullOrWhiteSpace(phone)) Phone = phone.Trim();
+    }
+
+    public void MarkLoggedIn(DateTime nowUtc) => FirstLoginAtUtc ??= nowUtc;
+
+    // Alur 12 void: an account made by a wrong Data Awal entry and never used. The username becomes free again;
+    // the account stays (blocked, renamed) so the voided entry and the log remain readable.
+    public void FreeUsername(int entryId)
+    {
+        Username = $"{Username}#batal{entryId}";
+        Status = MemberStatus.Blocked;
     }
 
     // Operator reset: a temporary password that must be changed at the next login.

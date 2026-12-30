@@ -78,6 +78,7 @@ public static class ServerSetup
         // Alur 11: setup, pairing, Pengaturan, backup. Banner pictures and backups live next to the database.
         var dataFolder = Path.GetDirectoryName(dbPath)!;
         services.AddSingleton<PairingService>();
+        services.AddSingleton<StartingDataService>();   // Alur 12 Data Awal
         services.AddSingleton(sp => new SettingsService(sp.GetRequiredService<IDbContextFactory<WarnetDbContext>>(), sp.GetRequiredService<TimeProvider>(), dataFolder));
         services.AddSingleton(sp => new QrisKeyService(sp.GetRequiredService<IDbContextFactory<WarnetDbContext>>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<MidtransClient>(), midtrans));

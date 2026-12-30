@@ -164,6 +164,11 @@ public sealed class AgentService(
             return Fail($"Akun sedang dipakai di PC {otherPc:00}. Keluar dulu di sana.");
 
         lock (_memberAtPc) _memberAtPc[pcId] = member.Id;
+        if (!member.MustChangePassword && member.FirstLoginAtUtc is null)   // Alur 12: a new password first, then counted
+        {
+            db.Members.Attach(member);
+            member.MarkLoggedIn(now.UtcDateTime);
+        }
         db.AuditLogs.Add(new AuditLog(now.UtcDateTime, null, AuditActions.MemberLoginOk, $"PC {pc.Number:00}, member {member.Username}"));
         await db.SaveChangesAsync();
         return new LoginResult(true, null);
@@ -528,7 +533,8 @@ public sealed class AgentService(
         var others = usable.Where(b => b.PcClassId != cls.Id).GroupBy(b => b.PcClassId)
             .Select(g => new ClassBalanceDto(names[g.Key], g.Sum(b => (long)b.MinutesBalance))).ToList();
         return new MemberHomeDto(member.Username, member.MustChangePassword, cls.Name, mine.Sum(b => (long)b.MinutesBalance),
-            mine.Select((b, i) => new MemberBatchDto(b.PackageName, b.MinutesBalance, b.ExpiresAtUtc, i == 0)).ToList(), others);
+            mine.Select((b, i) => new MemberBatchDto(b.PackageName, b.MinutesBalance, b.ExpiresAtUtc, i == 0)).ToList(), others,
+            member.MustChangePassword && member.FirstLoginAtUtc is null);
     }
 
     // "PROMO · Paket 100 Jam Regular Rp600.000 · khusus member"

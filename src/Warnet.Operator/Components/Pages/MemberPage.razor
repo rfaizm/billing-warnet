@@ -15,7 +15,7 @@
         </div>
         <div class="row" style="align-items:center">
             <MudSwitch T="bool" Value="_featureOn" ValueChanged="AskFeatureAsync" Color="Color.Primary" Label="@(_featureOn ? "Fitur member ON" : "Fitur member OFF")" />
-            <MudTextField @bind-Value="_search" Placeholder="Cari username" Variant="Variant.Outlined" Immediate="true" Margin="Margin.Dense"
+            <MudTextField @bind-Value="_search" Placeholder="Cari username atau nama" Variant="Variant.Outlined" Immediate="true" Margin="Margin.Dense"
                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" TextChanged="LoadAsync" Style="width:220px" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd"
                        Disabled="!_featureOn" OnClick="() => _boxFor = (null, true)">Member baru</MudButton>
@@ -39,7 +39,7 @@
         {
             <tr>
                 <td>
-                    <b>@m.Username</b>
+                    <b>@m.Username</b>@if (m.FullName is not null) { <span class="muted"> · @m.FullName</span> }
                     <div class="muted small-note">sejak @Fmt.ToJakarta(m.CreatedAtUtc).ToString("dd MMM yyyy", Fmt.Id)</div>
                     @if (m.MustChangePassword)
                     {
@@ -70,7 +70,7 @@
                         @foreach (var b in _detail)
                         {
                             <div class="batch-row">
-                                <span>@b.ClassName · @b.PackageName @if (b.UsedFirst) { <span class="tag-green">Dipakai duluan</span> }</span>
+                                <span>@b.ClassName · @b.PackageName @if (b.UsedFirst) { <span class="tag-green">Dipakai duluan</span> } @if (b.Pindahan) { <span class="tag-gray">Pindahan</span> }</span>
                                 <span class="muted">sisa @MemberBox.Hm(b.MinutesLeft) · hangus @Fmt.Short(b.ExpiresAtUtc)</span>
                             </div>
                         }

@@ -15,9 +15,12 @@ public sealed record ShiftRow(
     long? Counted, long? Difference, string? Note,
     long TopUp = 0, long Withdraw = 0, int WrongPins = 0);   // Alur 7: Tambah / Tarik Kas, wrong owner PINs
 
-public sealed record MonthRow(int Year, int Month, long Billing, long Fnb, bool OldData)
+// Alur 12: OldPart = income typed in Data Awal (Pemasukan Lama). OldData = the whole month is old data;
+// Partial = the go-live month ("Sebagian data lama"): days before the app + the app.
+public sealed record MonthRow(int Year, int Month, long Billing, long Fnb, bool OldData, long Other = 0, long OldPart = 0, bool Partial = false)
 {
-    public long Total => Billing + Fnb;
+    public long Total => Billing + Fnb + Other;
+    public long AppPart => Total - OldPart;
     public string Label => new DateTime(Year, Month, 1).ToString("MMM yyyy", Fmt.Id);
 }
 
@@ -78,8 +81,30 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
         return rows;
     }
 
-    // Income per month of a year (system data; old manual months come with Data Awal, Alur 12).
+    // Income per month of a year: the app (ledger) + the old months typed in Data Awal (never mixed into the ledger).
     public async Task<IReadOnlyList<MonthRow>> MonthsAsync(int year)
+    {
+        var app = await AppMonthsAsync(year);
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var prefix = $"{year:0000}-";
+        var old = await db.HistoricalIncomes.Where(h => h.Month.StartsWith(prefix)).ToListAsync();
+        var goLive = await StartingDataService.GoLiveAsync(db);
+        var months = app.Select(m => m.Month).Union(old.Select(h => int.Parse(h.Month[5..]))).Order();
+        return months.Select(month =>
+        {
+            var a = app.FirstOrDefault(m => m.Month == month);
+            var o = old.Where(h => h.Month == StartingDataRules.MonthKey(year, month)).ToList();
+            long Of(IncomeSource s) => o.Where(h => h.Source == s).Sum(h => h.Amount);
+            var oldPart = o.Sum(h => h.Amount);
+            var isGoLiveMonth = goLive is { } g && g.Year == year && g.Month == month;
+            return new MonthRow(year, month, (a?.Billing ?? 0) + Of(IncomeSource.Billing), (a?.Fnb ?? 0) + Of(IncomeSource.Fnb),
+                OldData: a is null && oldPart > 0 && !isGoLiveMonth, Other: Of(IncomeSource.Other), OldPart: oldPart,
+                Partial: oldPart > 0 && (a is not null || isGoLiveMonth));
+        }).ToList();
+    }
+
+    // Ledger only (daily, shift and operator reports never read Data Awal).
+    private async Task<IReadOnlyList<MonthRow>> AppMonthsAsync(int year)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var (from, _) = TransactionService.DayUtc(new DateOnly(year, 1, 1));
@@ -119,7 +144,10 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
             .Where(b => b.PurchasedAtUtc >= from && b.PurchasedAtUtc < to && b.Source == BatchSource.Purchase).ToListAsync();
         long sold = batches.Sum(b => (long)b.MinutesInitial), expired = batches.Sum(b => (long)b.MinutesExpired),
              voided = batches.Sum(b => (long)b.MinutesVoided), left = batches.Sum(b => (long)b.MinutesBalance);
-        return new HoursRow(sold, sold - left - expired - voided, expired, voided, 0);
+        // Alur 12: hours carried over (Data Awal) entered this month, not voided. Not sold: no money in this app.
+        var carried = await db.PindahanEntries.Where(e => e.CreatedAtUtc >= from && e.CreatedAtUtc < to && e.VoidedAtUtc == null)
+            .SumAsync(e => (long)e.MinutesRemaining);
+        return new HoursRow(sold, sold - left - expired - voided, expired, voided, carried);
     }
 
     // Laba F&B of one Jakarta day: paid orders (not voided, not "tidak bisa disajikan"), cost at the time of sale; plus stock adjustments.
@@ -272,11 +300,19 @@ public sealed class ReportService(IDbContextFactory<WarnetDbContext> dbFactory, 
 
         // 7. Ringkasan bulanan: "Data lama" months (from Data Awal) in gray italic.
         ws = NewSheet(wb, "Ringkasan Bulanan", $"Tahun {day.Year}", printed, "#CA8A04");
-        Table(ws, HeadRow, 1, "TblBulanan", ["Bulan", "Billing", "F&B", "Total", "Data lama"],
-            [.. months.Select(m => new object?[] { m.Label, new Money(m.Billing), new Money(m.Fnb), new Money(m.Total), m.OldData ? "ya" : "" })],
-            sum: [1, 2, 3], emptyNote: "Belum ada pemasukan tahun ini.");
+        // LAINNYA only when used; "Data lama" = typed in Data Awal, "Sebagian" = go-live month (old days + app).
+        var withOther = months.Any(m => m.Other != 0);
+        string OldText(MonthRow m) => m.OldData ? "Data lama" : m.Partial ? $"Sebagian data lama ({Fmt.Rp(m.OldPart)})" : "";
+        if (withOther)
+            Table(ws, HeadRow, 1, "TblBulanan", ["Bulan", "Billing", "F&B", "Lainnya", "Total", "Data lama"],
+                [.. months.Select(m => new object?[] { m.Label, new Money(m.Billing), new Money(m.Fnb), new Money(m.Other), new Money(m.Total), OldText(m) })],
+                sum: [1, 2, 3, 4], emptyNote: "Belum ada pemasukan tahun ini.");
+        else
+            Table(ws, HeadRow, 1, "TblBulanan", ["Bulan", "Billing", "F&B", "Total", "Data lama"],
+                [.. months.Select(m => new object?[] { m.Label, new Money(m.Billing), new Money(m.Fnb), new Money(m.Total), OldText(m) })],
+                sum: [1, 2, 3], emptyNote: "Belum ada pemasukan tahun ini.");
         for (var i = 0; i < months.Count; i++)
-            if (months[i].OldData) ws.Range(HeadRow + 1 + i, 1, HeadRow + 1 + i, 5).Style.Font.SetItalic().Font.SetFontColor(Gray);
+            if (months[i].OldData || months[i].Partial) ws.Range(HeadRow + 1 + i, 1, HeadRow + 1 + i, withOther ? 6 : 5).Style.Font.SetItalic().Font.SetFontColor(Gray);
         Fit(ws);
 
         wb.Worksheet(1).SetTabActive();

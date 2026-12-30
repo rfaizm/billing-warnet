@@ -73,5 +73,7 @@ public static class AuditActions
     public const string SetupDone = "SetupDone";              // Alur 11: first setup finished
     public const string Backup = "Backup";                    // Alur 11: backup made / failed / restored
     public const string OperatorChanged = "OperatorChanged";  // Alur 11: added / password / (de)activated (never the password)
+    public const string Pindahan = "Pindahan";                // Alur 12: carried-over package added / voided / Excel upload
+    public const string OldIncome = "OldIncome";              // Alur 12: Detail = "2026-11 Billing: Rp0 -> Rp15.000.000"
     public const string Queue = "Queue";                      // Alur 9: Detail = "Rizal (VIP): dipanggil, PC 22"
 }

@@ -35,6 +35,9 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
     public DbSet<FoodOrder> FoodOrders => Set<FoodOrder>();
     public DbSet<FoodOrderItem> FoodOrderItems => Set<FoodOrderItem>();
     public DbSet<QueueEntry> QueueEntries => Set<QueueEntry>();
+    public DbSet<PindahanEntry> PindahanEntries => Set<PindahanEntry>();      // Alur 12
+    public DbSet<HistoricalIncome> HistoricalIncomes => Set<HistoricalIncome>();
+    public DbSet<ImportBatch> ImportBatches => Set<ImportBatch>();
 
     // Every context gets the guard that keeps AuditLog and LedgerEntry append-only.
     protected override void OnConfiguring(DbContextOptionsBuilder b) => b.AddInterceptors(AppendOnlyGuard.Instance);
@@ -94,8 +97,30 @@ public sealed class WarnetDbContext(DbContextOptions<WarnetDbContext> options) :
         m.Entity<Member>(e =>
         {
             e.HasIndex(x => x.Username).IsUnique();
-            e.Property(x => x.Username).HasMaxLength(20);
+            e.Property(x => x.Username).HasMaxLength(40);   // 20 typed + "#batalN" after a Data Awal void
+            e.Property(x => x.FullName).HasMaxLength(40);
+            e.Property(x => x.Phone).HasMaxLength(20);
         });
+        // Alur 12 Data Awal.
+        m.Entity<PindahanEntry>(e =>
+        {
+            e.HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId);
+            e.HasOne<HourBatch>().WithMany().HasForeignKey(x => x.HourBatchId);
+            e.HasIndex(x => x.MemberId);
+            e.HasIndex(x => x.CreatedAtUtc);
+            e.Property(x => x.CustomerName).HasMaxLength(40);
+            e.Property(x => x.Username).HasMaxLength(20);
+            e.Property(x => x.Phone).HasMaxLength(20);
+            e.Property(x => x.ExpiryProof).HasMaxLength(200);
+            e.Property(x => x.VoidReason).HasMaxLength(200);
+        });
+        m.Entity<HistoricalIncome>(e =>
+        {
+            e.HasIndex(x => new { x.Month, x.Source }).IsUnique();
+            e.Property(x => x.Month).HasMaxLength(7);
+            e.Property(x => x.Note).HasMaxLength(200);
+        });
+        m.Entity<ImportBatch>(e => e.Property(x => x.FileName).HasMaxLength(120));
         m.Entity<Setting>(e =>
         {
             e.HasKey(x => x.Key);

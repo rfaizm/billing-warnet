@@ -41,7 +41,7 @@ public sealed class GuestTicket
     public void Void(DateTime nowUtc) => VoidedAtUtc = nowUtc;
 }
 
-public enum BatchSource { Purchase, DevSeed, Compensation }
+public enum BatchSource { Purchase, DevSeed, Compensation, Pindahan }
 
 // Hours from ONE purchase. Each batch has its own expiry (buying more never extends older ones).
 // The owner is a guest ticket, a member, OR an operator-started session.
@@ -87,6 +87,18 @@ public sealed class HourBatch
         Source = BatchSource.DevSeed
     };
 
+    // Alur 12 Data Awal: hours a customer bought BEFORE the app (no payment, no ledger line).
+    public static HourBatch Pindahan(int memberId, int pcClassId, int minutesRemaining, DateTime purchasedUtc, DateTime expiresAtUtc) => new()
+    {
+        MemberId = memberId,
+        PcClassId = pcClassId,
+        MinutesInitial = minutesRemaining,
+        MinutesBalance = minutesRemaining,
+        PurchasedAtUtc = purchasedUtc,
+        ExpiresAtUtc = expiresAtUtc,
+        Source = BatchSource.Pindahan
+    };
+
     // Alur 6 "Atur Waktu": free minutes from the operator. Not a sale; lost after 24 hours.
     public static HourBatch Compensation(int pcClassId, int minutes, DateTime nowUtc) => new()
     {
@@ -99,7 +111,8 @@ public sealed class HourBatch
     };
 
     // Package name for screens, from the size at purchase: "10 Jam", "100 Jam", "6 Jam".
-    public string PackageName => $"{MinutesInitial / 60} Jam";
+    // Alur 12 Data Awal: carried-over hours have no package here, only the remaining time at the move ("63:30 jam").
+    public string PackageName => Source == BatchSource.Pindahan ? $"{MinutesInitial / 60}:{MinutesInitial % 60:00} jam" : $"{MinutesInitial / 60} Jam";
 
     public void AssignToTicket(int ticketId) => TicketId = ticketId;
     public void AssignToMember(int memberId) => MemberId = memberId;

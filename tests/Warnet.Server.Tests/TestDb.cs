@@ -52,6 +52,8 @@ public sealed class TestDb : IDisposable
     public PairingService Pairing { get; }
     public QrisKeyService Qris { get; }
     public SetupService Setup { get; }
+    public StartingDataService StartingData { get; }   // Alur 12
+    public ReportService Reports { get; }
     public const string Pin = "123456";
     // Own clock that never moves: all 24 PCs stay online unless a test says otherwise.
     public HeartbeatMonitor Heartbeats { get; } = new(new FakeTimeProvider());
@@ -95,6 +97,8 @@ public sealed class TestDb : IDisposable
         Sales.Paid += p => Control.OnPaidAsync(p).GetAwaiter().GetResult();   // like AgentNotifier in the app
         Cash = new CashService(Factory, Time, OwnerPin, writeLock);
         Stock = new StockService(Factory, Time, writeLock, Gate, Photos);
+        StartingData = new StartingDataService(Factory, Time, writeLock, Gate, Settings);
+        Reports = new ReportService(Factory, Tx);
     }
 
     public WarnetDbContext Db() => Factory.CreateDbContext();

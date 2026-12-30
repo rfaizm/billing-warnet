@@ -109,17 +109,34 @@ else
 
             case Tab.Months:
                 var max = Math.Max(1, _months.Count == 0 ? 1 : _months.Max(m => m.Total));
+                @* Alur 12: gray = Data lama (typed in Data Awal), blue = this app; the go-live month has both. *@
+                var withOther = _months.Any(m => m.Other != 0);
                 <div class="bars">
                     @foreach (var m in _months)
                     {
                         <div class="bar-row">
-                            <span class="bar-label">@m.Label</span>
-                            <div class="bar @(m.OldData ? "old" : "")" style="width:@(Math.Max(2, m.Total * 100 / max))%"></div>
+                            <span class="bar-label">@m.Label@if (m.OldData) { <small class="muted"> · Data lama</small> } else if (m.Partial) { <small class="muted"> · Sebagian data lama</small> }</span>
+                            <div class="bar-split" style="width:@(Math.Max(2, m.Total * 100 / max))%">
+                                @if (m.OldPart > 0) { <div class="bar old" style="flex:@m.OldPart" title="@($"Data lama {Fmt.Rp(m.OldPart)}")"></div> }
+                                @if (m.AppPart > 0) { <div class="bar" style="flex:@m.AppPart" title="@($"Aplikasi {Fmt.Rp(m.AppPart)}")"></div> }
+                            </div>
                             <b>@Fmt.Rp(m.Total)</b>
                         </div>
                     }
                 </div>
-                <div class="muted small-note">Bulan lama (data manual, abu-abu "Data lama") muncul setelah Data Awal diisi (Alur 12).</div>
+                <table class="tx" style="width:100%">
+                    <thead><tr><th>BULAN</th><th class="num">BILLING</th><th class="num">F&amp;B</th>@if (withOther) { <th class="num">LAINNYA</th> }<th class="num">TOTAL</th></tr></thead>
+                    <tbody>
+                        @foreach (var m in _months)
+                        {
+                            <tr class="@(m.OldData ? "old-row" : "")">
+                                <td>@m.Label @if (m.Partial) { <div class="muted small-note">Data lama @Fmt.Rp(m.OldPart) + aplikasi @Fmt.Rp(m.AppPart)</div> }</td>
+                                <td class="num">@Fmt.Rp(m.Billing)</td><td class="num">@Fmt.Rp(m.Fnb)</td>@if (withOther) { <td class="num">@Fmt.Rp(m.Other)</td> }<td class="num"><b>@Fmt.Rp(m.Total)</b></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <div class="muted small-note"><span class="legend old"></span> Data lama (diketik di Data Awal) · <span class="legend"></span> dari aplikasi</div>
                 break;
 
             case Tab.Fnb when _fnb is { } f:

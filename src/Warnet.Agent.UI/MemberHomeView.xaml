@@ -81,7 +81,7 @@
                 HorizontalAlignment="Center" VerticalAlignment="Center" Padding="32">
             <StackPanel>
                 <TextBlock Text="GANTI PASSWORD" Style="{StaticResource Title}" />
-                <TextBlock Text="Password kamu baru di-reset kasir. Buat password baru dulu (minimal 4 karakter)."
+                <TextBlock x:Name="ChangePasswordText" Text="Password kamu baru di-reset kasir. Buat password baru dulu (minimal 4 karakter)."
                            Foreground="{StaticResource Silver}" TextWrapping="Wrap" Margin="0,6,0,8" />
                 <TextBlock Text="PASSWORD BARU" Style="{StaticResource Label}" />
                 <PasswordBox x:Name="NewPassword" FontSize="20" />

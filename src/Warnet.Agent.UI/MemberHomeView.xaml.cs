@@ -24,6 +24,10 @@ public partial class MemberHomeView : UserControl
     {
         if (s.Member is not { } m) return;
         ChangePasswordView.Visibility = m.MustChangePassword ? Visibility.Visible : Visibility.Collapsed;
+        // Alur 12: an account from Data Awal (password from the slip) the very first time.
+        ChangePasswordText.Text = m.FirstLogin
+            ? "Selamat datang! Ini pertama kali kamu masuk. Buat password baru dulu (minimal 4 karakter); password dari kertas kasir tidak dipakai lagi."
+            : "Password kamu baru di-reset kasir. Buat password baru dulu (minimal 4 karakter).";
         SaldoView.Visibility = m.MustChangePassword ? Visibility.Collapsed : Visibility.Visible;
 
         HelloText.Text = $"HALO, {m.Username.ToUpperInvariant()}";

@@ -97,7 +97,7 @@ public sealed record FoodStatusDto(string No, string Status, string Items, bool 
 // Member on this PC: name, balance of this PC's class, active packages (soonest expiry first).
 public sealed record MemberHomeDto(
     string Username, bool MustChangePassword, string ClassName, long ClassMinutes,
-    List<MemberBatchDto> Batches, List<ClassBalanceDto> OtherClasses);
+    List<MemberBatchDto> Batches, List<ClassBalanceDto> OtherClasses, bool FirstLogin = false);   // FirstLogin: Data Awal account, never used (Alur 12)
 public sealed record MemberBatchDto(string PackageName, long MinutesLeft, DateTime ExpiresAtUtc, bool UsedFirst);
 public sealed record ClassBalanceDto(string ClassName, long Minutes);
 

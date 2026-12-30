@@ -8,9 +8,10 @@ namespace Warnet.Server;
 // One row on the operator "Member" page.
 public sealed record MemberRow(
     int Id, string Username, DateTime CreatedAtUtc, bool MustChangePassword,
-    IReadOnlyDictionary<SeatClass, long> MinutesByClass, DateTime? NearestExpiryUtc, int? PlayingOnPcNumber);
+    IReadOnlyDictionary<SeatClass, long> MinutesByClass, DateTime? NearestExpiryUtc, int? PlayingOnPcNumber, string? FullName = null);
 
-public sealed record MemberBatchRow(string ClassName, string PackageName, long MinutesLeft, DateTime ExpiresAtUtc, bool UsedFirst);
+// Pindahan: hours carried over in Data Awal (Alur 12), shown with a tag.
+public sealed record MemberBatchRow(string ClassName, string PackageName, long MinutesLeft, DateTime ExpiresAtUtc, bool UsedFirst, bool Pindahan = false);
 
 // Members: the feature switch, list, password reset (operator), password change (member).
 public sealed class MemberService(IDbContextFactory<WarnetDbContext> dbFactory, TimeProvider time)
@@ -59,6 +60,7 @@ public sealed class MemberService(IDbContextFactory<WarnetDbContext> dbFactory, 
         await using var db = await dbFactory.CreateDbContextAsync();
         var member = await db.Members.SingleAsync(m => m.Id == memberId);
         member.ChangePassword(SaleService.HashMemberPassword(password));
+        member.MarkLoggedIn(time.GetUtcNow().UtcDateTime);   // Alur 12: the first login is complete
         db.AuditLogs.Add(new AuditLog(time.GetUtcNow().UtcDateTime, null, AuditActions.MemberPasswordChanged, $"member {member.Username}"));
         await db.SaveChangesAsync();
     }
@@ -84,7 +86,10 @@ public sealed class MemberService(IDbContextFactory<WarnetDbContext> dbFactory, 
         await using var db = await dbFactory.CreateDbContextAsync();
         var now = time.GetUtcNow().UtcDateTime;
         var q = MemberRules.Normalize(search);
-        var members = await db.Members.Where(m => q == "" || m.Username.Contains(q)).OrderBy(m => m.Username).ToListAsync();
+        // Alur 12: the customer name (Data Awal) is searched too. Accounts freed by a void are not listed.
+        var members = await db.Members.Where(m => m.Status == MemberStatus.Active || !m.Username.Contains("#batal"))
+            .Where(m => q == "" || m.Username.Contains(q) || (m.FullName != null && m.FullName.ToLower().Contains(q)))
+            .OrderBy(m => m.Username).ToListAsync();
         var classes = await db.PcClasses.ToDictionaryAsync(c => c.Id, c => c.Kind);
         var ids = members.Select(m => m.Id).ToList();
         var batches = await db.HourBatches
@@ -101,7 +106,7 @@ public sealed class MemberService(IDbContextFactory<WarnetDbContext> dbFactory, 
                 k => (long)mine.Where(b => classes[b.PcClassId] == k).Sum(b => b.MinutesBalance));
             return new MemberRow(m.Id, m.Username, m.CreatedAtUtc, m.MustChangePassword, byClass,
                 mine.Count == 0 ? null : mine.Min(b => b.ExpiresAtUtc),
-                playing.TryGetValue(m.Id, out var pc) ? pc : null);
+                playing.TryGetValue(m.Id, out var pc) ? pc : null, m.FullName);
         }).ToList();
     }
 
@@ -118,7 +123,7 @@ public sealed class MemberService(IDbContextFactory<WarnetDbContext> dbFactory, 
             .ToListAsync();
         var firstPerClass = list.GroupBy(b => b.PcClassId).Select(g => g.First().Id).ToHashSet();
         return list.Select(b => new MemberBatchRow(names[b.PcClassId], b.PackageName, b.MinutesBalance, b.ExpiresAtUtc,
-            firstPerClass.Contains(b.Id))).ToList();
+            firstPerClass.Contains(b.Id), b.Source == BatchSource.Pindahan)).ToList();
     }
 
 #if DEBUG

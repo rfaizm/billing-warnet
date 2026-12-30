@@ -1,0 +1,562 @@
+@page "/data-awal"
+@implements IDisposable
+@inject OwnerGate Gate
+@inject OperatorSession Session
+@inject ISnackbar Snackbar
+@inject StartingDataService Data
+@inject MemberService Members
+@inject DashboardService Dash
+@inject PrinterService Printer
+
+@* Alur 12 "Data Awal" (PRD 8.12): carried-over packages and old monthly income. Owner PIN once (FR-D14). *@
+@if (!Gate.IsOpen(StartingDataService.Area))
+{
+    @if (_typing || _name is not null || _preview is not null) { <div class="note-orange" style="margin-bottom:10px">Mode owner habis. Masukkan PIN owner lagi; data yang sudah diketik tetap ada.</div> }
+    <OwnerGateBox Area="@StartingDataService.Area" What="Data Awal" OnOpened="LoadAsync" />
+}
+else
+{
+    <div class="chips set-tabs">
+        <button class="chip @(_tab == 0 ? "on" : "")" @onclick="() => _tab = 0">Pindahan Paket</button>
+        <button class="chip @(_tab == 1 ? "on" : "")" @onclick="OpenIncomeAsync">Pemasukan Lama</button>
+    </div>
+
+    @if (_tab == 0)
+    {
+        <div class="da-grid">
+            @* ---------- left: one customer ---------- *@
+            <div class="card stack">
+                <div class="step-label">Pelanggan lama (sudah bayar sebelum aplikasi)</div>
+                @if (!_memberOn)
+                {
+                    <div class="note-orange">Fitur member sedang mati. Nyalakan dulu di <b>Pengaturan → Aturan</b>. Daftar di kanan tetap bisa dilihat.</div>
+                }
+                else
+                {
+                    <MudTextField @bind-Value="_name" Label="Nama pelanggan" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="40" />
+                    <div class="g2">
+                        <MudTextField @bind-Value="_username" Label="Username (boleh kosong)" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="20" />
+                        <MudTextField @bind-Value="_phone" Label="No HP (boleh kosong)" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="16" />
+                    </div>
+                    <div class="muted small-note">Kelas</div>
+                    <div class="seg seg-full">
+                        @foreach (var c in _classes) { <button class="@(_classId == c.Id ? "on" : "")" @onclick="() => _classId = c.Id">@c.Name</button> }
+                    </div>
+                    <div class="muted small-note">Paket</div>
+                    <div class="seg seg-full">
+                        @foreach (var p in StartingDataRules.Packages) { <button class="@(_package == p ? "on" : "")" @onclick="() => _package = p">@p Jam</button> }
+                    </div>
+                    <div class="g2">
+                        <MudNumericField T="int" @bind-Value="_hours" Label="Sisa jam" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Max="100" HideSpinButtons="true" Immediate="true" />
+                        <MudNumericField T="int" @bind-Value="_minutes" Label="Sisa menit" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Max="59" HideSpinButtons="true" Immediate="true" />
+                    </div>
+                    <div class="muted small-note">Tanggal beli paket</div>
+                    <input type="date" class="date-input" value="@_bought?.ToString("yyyy-MM-dd")" max="@_today.ToString("yyyy-MM-dd")"
+                           @onchange="e => _bought = DateOnly.TryParse(e.Value?.ToString(), out var d) ? d : null" />
+                    @if (Expiry is { } exp && !_typedExpiry)
+                    {
+                        <div class="@(exp <= DateTime.UtcNow ? "refused" : "muted")">Berlaku sampai <b>@Fmt.ToJakarta(exp).ToString("dd MMM yyyy HH:mm", Fmt.Id)</b>@(exp <= DateTime.UtcNow ? " — sudah habis" : "")</div>
+                    }
+                    <MudCheckBox T="bool" @bind-Value="_typedExpiry" Label="Tanggal habis lain (pelanggan punya bukti)" Dense="true" />
+                    @if (_typedExpiry)
+                    {
+                        <input type="date" class="date-input" value="@_expiry?.ToString("yyyy-MM-dd")" min="@_today.ToString("yyyy-MM-dd")"
+                               @onchange="e => _expiry = DateOnly.TryParse(e.Value?.ToString(), out var d) ? d : null" />
+                        <MudTextField @bind-Value="_proof" Label="Bukti / alasan (contoh: nota kasir 5 Des)" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="200" />
+                    }
+                    @if (_errors.Count > 0) { <div class="error">@foreach (var e in _errors) { <div>@e</div> }</div> }
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Disabled="_busy" OnClick="CheckAsync">LANJUT</MudButton>
+                    <div class="muted small-note">Tidak dihitung pemasukan hari ini (uangnya diterima sebelum aplikasi dipakai).</div>
+                }
+            </div>
+
+            <div class="stack">
+                @* ---------- right: Excel ---------- *@
+                <div class="card stack">
+                    <div class="step-label">Banyak pelanggan? Pakai Excel</div>
+                    <div class="row">
+                        <MudButton Variant="Variant.Outlined" OnClick="() => _showColumns = !_showColumns">Lihat template</MudButton>
+                        <MudButton Variant="Variant.Outlined" OnClick="DownloadTemplate">Download template</MudButton>
+                    </div>
+                    @if (_showColumns)
+                    {
+                        <table class="tx">
+                            <thead><tr>@foreach (var c in StartingDataRules.Columns) { <th>@c</th> }</tr></thead>
+                            <tbody><tr><td>Nanda Pratama</td><td>nanda</td><td>081234567890</td><td>Regular</td><td>100</td><td>63:30</td><td>05/12/2026</td></tr></tbody>
+                        </table>
+                        <div class="muted small-note">username dan no_hp boleh kosong. sisa_jam = jam:menit (63:30, jangan 63.30). tanggal_beli = dd/mm/yyyy.</div>
+                    }
+                    @if (_memberOn)
+                    {
+                        <div class="muted small-note">Pilih file .xlsx yang sudah diisi (paling besar 5 MB, 1000 baris):</div>
+                        <InputFile @key="_fileKey" OnChange="PickExcelAsync" accept=".xlsx" />
+                    }
+                    @if (_excelError is not null) { <div class="refused">@_excelError</div> }
+                    @if (_preview is { } pv)
+                    {
+                        <div><b class="green-text">@pv.OkCount OK</b> · <b class="red-text">@(pv.Rows.Count - pv.OkCount) belum bisa</b> · @pv.FileName</div>
+                        <div style="max-height:320px;overflow:auto">
+                            <table class="tx">
+                                <thead><tr><th>BARIS</th><th>NAMA</th><th>USERNAME</th><th>KELAS · PAKET</th><th>SISA</th><th>BERLAKU</th><th>KETERANGAN</th></tr></thead>
+                                <tbody>
+                                    @foreach (var r in pv.Rows)
+                                    {
+                                        <tr class="@(r.Ok ? "row-ok" : "row-bad")">
+                                            <td>@r.Row</td><td>@r.Form.Name</td><td>@r.Username</td><td>@r.ClassName · @r.Form.PackageHours Jam</td>
+                                            <td>@TransactionService.Hm(r.Form.Hours * 60 + r.Form.Minutes)</td>
+                                            <td>@(r.ExpiresAtUtc is { } x ? Fmt.ToJakarta(x).ToString("dd/MM/yyyy") : "-")</td>
+                                            <td class="@(r.Ok ? "muted" : "red-text")">@(r.Error ?? r.Note ?? "OK")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="row">
+                            <MudButton Variant="Variant.Outlined" OnClick="() => _preview = null">Batal</MudButton>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || pv.OkCount == 0)" OnClick="SaveExcelAsync">SIMPAN @pv.OkCount YANG OK</MudButton>
+                        </div>
+                    }
+                </div>
+
+                @* ---------- right: list ---------- *@
+                <div class="card">
+                    <div class="step-label">Sudah dipindahkan (@_rows.Count(r => !r.Voided))</div>
+                    <table class="tx">
+                        <thead><tr><th>PELANGGAN</th><th>PAKET · KELAS</th><th>SISA</th><th>BERLAKU</th><th>OLEH</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var r in _rows)
+                            {
+                                <tr class="@(r.Voided ? "voided" : "")">
+                                    <td><b>@r.CustomerName</b><div class="muted small-note">@r.Username@(r.FromExcel ? " · Excel" : "")</div></td>
+                                    <td>@r.PackageHours Jam · @r.ClassName</td>
+                                    <td>@TransactionService.Hm(r.MinutesRemaining)@if (!r.Voided) { <div class="muted small-note">sekarang @TransactionService.Hm(r.MinutesLeftNow)</div> }</td>
+                                    <td>@Fmt.ToJakarta(r.ExpiresAtUtc).ToString("dd/MM/yyyy HH:mm")</td>
+                                    <td>@r.OperatorName<div class="muted small-note">@Fmt.Short(r.CreatedAtUtc)</div></td>
+                                    <td class="num keep">
+                                        @if (r.Voided) { <span class="muted small-note">Dibatalkan: @r.VoidReason</span> }
+                                        else { <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" OnClick="() => AskVoidAsync(r)">Batalkan</MudButton> }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    @if (_rows.Count == 0) { <div class="muted">Belum ada.</div> }
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="da-grid">
+            <div class="card stack">
+                <div class="step-label">Pemasukan sebelum aplikasi dipakai</div>
+                <div class="muted small-note">Bulan</div>
+                <select class="date-input" @onchange="e => PickMonth(e.Value?.ToString())">
+                    @foreach (var m in _months)
+                    {
+                        <option value="@m.Key" selected="@(m.Key == _month?.Key)">@(new DateTime(m.Year, m.Month, 1).ToString("MMMM yyyy", Fmt.Id)) @m.GoLiveNote @(m.Total > 0 ? "✓" : "")</option>
+                    }
+                </select>
+                @if (_month?.GoLiveNote is { } gn)
+                {
+                    <div class="note-orange">Bulan mulai pakai aplikasi: isi hanya pemasukan @gn. Hari setelahnya sudah tercatat di aplikasi.</div>
+                }
+                <MudNumericField T="long?" @bind-Value="_billing" Label="Billing" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentText="Rp" HideSpinButtons="true" Format="N0" Culture="Fmt.Id" />
+                <MudNumericField T="long?" @bind-Value="_fnb" Label="F&B" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentText="Rp" HideSpinButtons="true" Format="N0" Culture="Fmt.Id" />
+                <MudNumericField T="long?" @bind-Value="_other" Label="Lainnya" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentText="Rp" HideSpinButtons="true" Format="N0" Culture="Fmt.Id" />
+                <MudTextField @bind-Value="_incomeNote" Label="Catatan (boleh kosong)" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="200" />
+                <div>Total: <b class="gold-text">@Fmt.Rp((_billing ?? 0) + (_fnb ?? 0) + (_other ?? 0))</b></div>
+                @if (_incomeError is not null) { <div class="error">@_incomeError</div> }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Disabled="_busy" OnClick="AskSaveIncome">SIMPAN</MudButton>
+                <div class="muted small-note">Hanya untuk perbandingan di Laporan → Bulanan (abu-abu "Data lama"). Tidak masuk kas shift atau laporan harian.</div>
+            </div>
+            <div class="card">
+                <div class="step-label">Riwayat perubahan</div>
+                <table class="tx">
+                    <thead><tr><th>WAKTU</th><th>OLEH</th><th>PERUBAHAN</th></tr></thead>
+                    <tbody>@foreach (var h in _history) { <tr><td>@Fmt.Short(h.AtUtc)</td><td>@h.OperatorName</td><td>@h.Detail</td></tr> }</tbody>
+                </table>
+                @if (_history.Count == 0) { <div class="muted">Belum ada.</div> }
+            </div>
+        </div>
+    }
+}
+
+@* ---------- dialogs ---------- *@
+@if (_match is { } mm)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:480px">
+            <div class="title" style="font-size:1.3rem;margin:0">Orangnya sama?</div>
+            <div>Sudah ada member <b>@mm.Username</b>@(mm.FullName is null ? "" : $" ({mm.FullName})") dengan @(mm.SameUsername ? "username" : "nama") yang sama.</div>
+            <div class="muted">Saldonya sekarang: @(mm.Balance.Count == 0 ? "kosong" : string.Join(", ", mm.Balance.Select(b => $"{b.ClassName} {TransactionService.Hm(b.Minutes)}")))</div>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Confirm(true)">YA, TAMBAHKAN KE AKUN @mm.Username.ToUpperInvariant()</MudButton>
+            <MudButton Variant="Variant.Outlined" OnClick="() => Confirm(false)">Bukan, buat akun baru</MudButton>
+            <MudButton Variant="Variant.Text" OnClick="() => _match = null">Kembali</MudButton>
+        </div>
+    </div>
+}
+@if (_confirm is { } cf)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:480px">
+            <div class="title" style="font-size:1.3rem;margin:0">Simpan pindahan?</div>
+            <div class="kv"><span>Pelanggan</span><b>@cf.Form.Name</b></div>
+            <div class="kv"><span>Akun</span><b>@(cf.Same == true ? $"{cf.Check.Match!.Username} (akun lama)" : $"{cf.Username} (baru)")</b></div>
+            <div class="kv"><span>Kelas · paket</span><b>@ClassName(cf.Form.ClassId) · @cf.Form.PackageHours Jam</b></div>
+            <div class="kv"><span>Sisa</span><b>@TransactionService.Hm(cf.Form.Hours * 60 + cf.Form.Minutes)</b></div>
+            <div class="kv"><span>Berlaku sampai</span><b>@Fmt.ToJakarta(cf.Check.ExpiresAtUtc!.Value).ToString("dd MMM yyyy HH:mm", Fmt.Id)</b></div>
+            @if (cf.Check.DuplicateWarning is { } dw) { <div class="note-orange">⚠ @dw</div> }
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _confirm = null">Kembali</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SaveAsync">SIMPAN</MudButton>
+            </div>
+        </div>
+    </div>
+}
+@if (_slips is { Count: > 0 } slips)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:560px;max-height:90vh;overflow:auto">
+            <div class="title" style="font-size:1.3rem;margin:0">Tersimpan · @slips.Count akun</div>
+            @if (_notSaved > 0) { <div class="note-orange">@_notSaved baris belum masuk. Perbaiki di Excel lalu upload lagi (yang sudah masuk akan ditolak "Sudah pernah dimasukkan").</div> }
+            <div class="note-orange">Password sementara hanya tampil SEKARANG. Berikan ke pelanggan (slip), lalu tutup.</div>
+            @foreach (var s in slips)
+            {
+                <div class="kv"><span>@s.CustomerName · <b>@s.Username</b></span>@if (s.TempPassword is null) { <span class="muted">Password: pakai yang lama</span> } else { <span class="pw-big">@s.TempPassword</span> }</div>
+            }
+            @if (_printError is not null) { <div class="refused">⚠ @_printError Data sudah tersimpan. Tulis username &amp; password untuk pelanggan.</div> }
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="PrintSlipsAsync">Cetak lagi</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CloseSlips">SELESAI</MudButton>
+            </div>
+        </div>
+    </div>
+}
+@if (_void is { } vd)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:500px">
+            <div class="title" style="font-size:1.3rem;margin:0">Batalkan pindahan?</div>
+            <div><b>@vd.Row.CustomerName</b> (@vd.Row.Username) · @vd.Row.PackageHours Jam @vd.Row.ClassName · sisa awal @TransactionService.Hm(vd.Row.MinutesRemaining)</div>
+            <div class="muted">Sudah dipakai: <b class="txt-white">@TransactionService.Hm(vd.Played)</b>. Sisa jamnya dihapus; data ini tetap terlihat (dicoret).</div>
+            <div class="chips">
+                @foreach (var r in StartingDataRules.VoidReasons) { <button class="chip @(_voidReason == r ? "on" : "")" @onclick="() => _voidReason = r">@r</button> }
+            </div>
+            <MudTextField @bind-Value="_voidNote" Label="@(_voidReason == "Lainnya" ? "Alasan (wajib)" : "Catatan (boleh kosong)")" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="150" />
+            @if (_voidError is not null) { <div class="error">@_voidError</div> }
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _void = null">Kembali</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="_busy" OnClick="() => VoidAsync(false)">Batalkan saja</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_busy" OnClick="() => VoidAsync(true)">Batalkan &amp; ketik ulang</MudButton>
+            </div>
+        </div>
+    </div>
+}
+@if (_incomeConfirm is { } ic)
+{
+    <div class="overlay pay-overlay">
+        <div class="card pay-card stack" style="width:480px">
+            <div class="title" style="font-size:1.3rem;margin:0">@(ic.Delete ? "Hapus pemasukan lama?" : "Ganti pemasukan lama?")</div>
+            <div>@ic.Label</div>
+            @foreach (var line in ic.Lines) { <div class="kv"><span>@line.Name</span><b>@line.Text</b></div> }
+            <div class="row">
+                <MudButton Variant="Variant.Outlined" OnClick="() => _incomeConfirm = null">Kembali</MudButton>
+                <MudButton Variant="Variant.Filled" Color="@(ic.Delete ? Color.Error : Color.Primary)" Disabled="_busy" OnClick="SaveIncomeAsync">@(ic.Delete ? "HAPUS" : "SIMPAN")</MudButton>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private int _tab;
+    private bool _busy, _memberOn, _typing, _showColumns;
+    private DateOnly _today;
+    private IReadOnlyList<PcClass> _classes = [];
+    private IReadOnlyList<PindahanRow> _rows = [];
+    private IReadOnlyDictionary<int, int> _validity = PriceRules.DefaultValidity;
+    [Inject] private SettingsService Settings { get; set; } = null!;
+
+    // form
+    private string? _name, _username, _phone, _proof;
+    private int _classId = 1, _package = 100, _hours, _minutes;
+    private DateOnly? _bought, _expiry;
+    private bool _typedExpiry;
+    private List<string> _errors = [];
+    private MemberMatch? _match;
+    private sealed record Pending(PindahanForm Form, PindahanCheck Check, bool? Same, string Username);
+    private Pending? _confirm;
+    private Pending? _lastCheck;
+
+    // slips
+    private List<PindahanSlip>? _slips;
+    private int _notSaved;
+    private string? _printError;
+
+    // Excel
+    private ExcelPreview? _preview;
+    private int _fileKey;   // a new file picker after each pick: the same file can be chosen again
+    private string? _excelError;
+
+    // void
+    private sealed record VoidAsk(PindahanRow Row, int Played);
+    private VoidAsk? _void;
+    private string? _voidReason, _voidNote, _voidError;
+
+    // old income
+    private IReadOnlyList<IncomeMonth> _months = [];
+    private IncomeMonth? _month;
+    private long? _billing, _fnb, _other;
+    private string? _incomeNote, _incomeError;
+    private IReadOnlyList<IncomeHistoryRow> _history = [];
+    private sealed record IncomeLine(string Name, string Text);
+    private sealed record IncomeAsk(string Label, IReadOnlyList<IncomeLine> Lines, bool Delete);
+    private IncomeAsk? _incomeConfirm;
+
+    private DateTime? Expiry => _bought is { } b && StartingDataRules.PackageError(_package) is null
+        ? StartingDataRules.ExpiresAtUtc(b, _package, _validity) : null;
+
+    private PindahanForm CurrentForm => new(_name, _username, _phone, _classId, _package, _hours, _minutes, _bought,
+        _typedExpiry ? _expiry : null, _typedExpiry ? _proof : null);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Gate.Changed += Redraw;
+        _today = DateOnly.FromDateTime(Fmt.ToJakarta(DateTime.UtcNow));
+        if (Gate.IsOpen(StartingDataService.Area)) await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _classes = await Dash.GetClassesAsync();
+        _memberOn = await Members.FeatureOnAsync();
+        _validity = await Settings.ValidityAsync();
+        _rows = await Data.ListAsync();
+        if (_tab == 1) await LoadIncomeAsync();
+        StateHasChanged();
+    }
+
+    private string ClassName(int id) => _classes.FirstOrDefault(c => c.Id == id)?.Name ?? "?";
+
+    // Owner mode ended: keep everything typed, ask for the PIN (FR-D14).
+    private bool OwnerEnded(Exception ex)
+    {
+        if (ex is not OwnerModeEndedException) return false;
+        _typing = true;
+        _confirm = null; _match = null; _void = null; _incomeConfirm = null;
+        StateHasChanged();
+        return true;
+    }
+
+    // ---------- one customer ----------
+    private async Task CheckAsync()
+    {
+        _busy = true;
+        try
+        {
+            var form = CurrentForm;
+            var check = await Data.CheckAsync(form);
+            _errors = [.. check.Errors];
+            if (!check.Ok) return;
+            _lastCheck = new Pending(form, check, null, check.Username);
+            if (check.Match is not null) _match = check.Match;
+            else _confirm = _lastCheck;
+        }
+        finally { _busy = false; }
+    }
+
+    private void Confirm(bool same)
+    {
+        _match = null;
+        var p = _lastCheck!;
+        _confirm = p with { Same = same };
+    }
+
+    private async Task SaveAsync()
+    {
+        var p = _confirm!;
+        _busy = true;
+        try
+        {
+            var slip = await Data.AddAsync(Session, p.Form, p.Check.Match is null ? null : p.Same);
+            _confirm = null;
+            _name = _username = _phone = _proof = null;
+            _hours = _minutes = 0;
+            _bought = _expiry = null;
+            _typedExpiry = false;
+            _typing = false;
+            _slips = [slip];
+            _notSaved = 0;
+            await PrintSlipsAsync();
+            _rows = await Data.ListAsync();
+        }
+        catch (Exception ex) when (OwnerEnded(ex)) { }
+        catch (InvalidOperationException ex) { _confirm = null; _errors = [ex.Message]; }
+        finally { _busy = false; }
+    }
+
+    private async Task PrintSlipsAsync()
+    {
+        _printError = null;
+        var config = await Printer.ConfigAsync();
+        if (!config.IsSet) { _printError = "Printer belum diatur (Pengaturan → Printer)."; return; }
+        foreach (var s in _slips ?? [])
+            if (await Printer.PrintAsync(StartingDataService.SlipLines(s, config.Width)) is { } error) { _printError = error; return; }
+    }
+
+    private async Task CloseSlips()
+    {
+        _slips = null;
+        _printError = null;
+        _rows = await Data.ListAsync();
+    }
+
+    // ---------- Excel ----------
+    private void DownloadTemplate()
+    {
+        var bytes = StartingDataService.TemplateBytes();
+        System.Windows.Application.Current.Dispatcher.Invoke(() =>
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                FileName = "template-pindahan-paket.xlsx", Filter = "Excel (*.xlsx)|*.xlsx", DefaultExt = ".xlsx",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            };
+            if (dialog.ShowDialog() != true) return;
+            try
+            {
+                System.IO.File.WriteAllBytes(dialog.FileName, bytes);
+                Snackbar.Add($"Template disimpan: {dialog.FileName}", Severity.Success);
+            }
+            catch (System.IO.IOException) { Snackbar.Add("Tidak bisa menyimpan. File itu sedang dibuka di Excel? Tutup dulu.", Severity.Error); }
+        });
+    }
+
+    private async Task PickExcelAsync(InputFileChangeEventArgs e)
+    {
+        _excelError = null;
+        _preview = null;
+        if (e.File.Size > StartingDataRules.MaxFileBytes) { _excelError = "File lebih dari 5 MB."; return; }
+        try
+        {
+            await using var stream = e.File.OpenReadStream(StartingDataRules.MaxFileBytes);
+            _preview = await Data.PreviewAsync(stream, e.File.Name);
+        }
+        catch (InvalidOperationException ex) { _excelError = ex.Message; }
+        catch (Exception ex) when (ex is System.IO.IOException or Microsoft.JSInterop.JSException)
+        {
+            _excelError = "File tidak bisa dibaca. Sedang dibuka di Excel? Tutup dulu, lalu pilih lagi.";
+        }
+        finally { _fileKey++; }   // after reading: a fresh picker, so the same file can be chosen again
+    }
+
+    private async Task SaveExcelAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await Data.SaveImportAsync(Session, _preview!);
+            _preview = null;
+            _typing = false;
+            _slips = [.. result.Slips];
+            _notSaved = result.NotSaved;
+            await PrintSlipsAsync();
+            _rows = await Data.ListAsync();
+        }
+        catch (Exception ex) when (OwnerEnded(ex)) { }
+        catch (InvalidOperationException ex) { _excelError = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    // ---------- void ----------
+    private async Task AskVoidAsync(PindahanRow r)
+    {
+        _voidReason = null; _voidNote = null; _voidError = null;
+        _void = new VoidAsk(r, await Data.PlayedMinutesAsync(r.Id));
+    }
+
+    private async Task VoidAsync(bool retype)
+    {
+        if (_voidReason is null) { _voidError = "Pilih alasan."; return; }
+        _busy = true;
+        try
+        {
+            var old = await Data.VoidAsync(Session, _void!.Row.Id, _voidReason, _voidNote);
+            Snackbar.Add($"Pindahan {_void.Row.CustomerName} dibatalkan.", Severity.Success);
+            _void = null;
+            _typing = false;
+            if (retype)
+            {
+                (_name, _username, _phone, _classId, _package, _hours, _minutes, _bought) =
+                    (old.Name, old.Username, old.Phone, old.ClassId, old.PackageHours, old.Hours, old.Minutes, old.PurchaseDate);
+                _typedExpiry = old.TypedExpiry is not null;
+                (_expiry, _proof) = (old.TypedExpiry, old.ExpiryProof);
+                _errors = [];
+            }
+            _rows = await Data.ListAsync();
+        }
+        catch (Exception ex) when (OwnerEnded(ex)) { }
+        catch (InvalidOperationException ex) { _voidError = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    // ---------- old income ----------
+    private async Task OpenIncomeAsync()
+    {
+        _tab = 1;
+        await LoadIncomeAsync();
+    }
+
+    private async Task LoadIncomeAsync()
+    {
+        var key = _month?.Key;
+        _months = await Data.IncomeMonthsAsync();
+        _history = await Data.IncomeHistoryAsync();
+        PickMonth(key ?? _months.FirstOrDefault()?.Key);
+    }
+
+    private void PickMonth(string? key)
+    {
+        _month = _months.FirstOrDefault(m => m.Key == key) ?? _months.FirstOrDefault();
+        (_billing, _fnb, _other, _incomeNote) = (_month?.Billing, _month?.Fnb, _month?.Other, _month?.Note);
+        _incomeError = null;
+    }
+
+    private void AskSaveIncome()
+    {
+        _incomeError = new[] { _billing, _fnb, _other }.Select(StartingDataRules.AmountError).FirstOrDefault(e => e is not null);
+        if (_incomeError is not null || _month is not { } m) return;
+        var label = new DateTime(m.Year, m.Month, 1).ToString("MMMM yyyy", Fmt.Id);
+        var changes = new List<IncomeLine>();
+        void Add(string name, long? before, long? after)
+        {
+            if ((before ?? 0) != (after ?? 0)) changes.Add(new IncomeLine(name, $"{Fmt.Rp(before ?? 0)} → {Fmt.Rp(after ?? 0)}"));
+        }
+        Add("Billing", m.Billing, _billing);
+        Add("F&B", m.Fnb, _fnb);
+        Add("Lainnya", m.Other, _other);
+        var delete = m.Total > 0 && (_billing ?? 0) + (_fnb ?? 0) + (_other ?? 0) == 0;
+        if (m.Total > 0 && (changes.Count > 0 || delete)) _incomeConfirm = new IncomeAsk(label, changes, delete);   // a change needs a confirm
+        else _ = SaveIncomeAsync();
+    }
+
+    private async Task SaveIncomeAsync()
+    {
+        var m = _month!;
+        _busy = true;
+        try
+        {
+            var text = await Data.SaveIncomeAsync(Session, m.Year, m.Month, _billing, _fnb, _other, _incomeNote);
+            _incomeConfirm = null;
+            _typing = false;
+            Snackbar.Add(text.Length == 0 ? "Tidak ada yang berubah." : $"Tersimpan: {text}", Severity.Success);
+            await LoadIncomeAsync();
+        }
+        catch (Exception ex) when (OwnerEnded(ex)) { }
+        catch (InvalidOperationException ex) { _incomeConfirm = null; _incomeError = ex.Message; }
+        finally { _busy = false; StateHasChanged(); }
+    }
+
+    private void Redraw() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Gate.Changed -= Redraw;
+}
