@@ -48,6 +48,16 @@ public sealed class SaleService(
     public string QrisOffReason => !midtrans.IsConfigured && !IsDebug ? "QRIS belum diatur (owner: Pengaturan → QRIS). Pakai tunai." : QrisOffText;
     public const string PaymentCheckText = "Pembayaran sedang dicek, jangan bayar dua kali.";
 
+    // Midtrans order_id, unique per charge: payment numbers restart in every new database (and after restoring an
+    // older backup), so a random end keeps Midtrans from refusing a "duplicate" or answering about an older order.
+    // "WRN-20261231-5-k3f9qz" (letters, digits, dashes; far below Midtrans' 50 characters). Old ids still work.
+    public static string NewOrderId(DateTime nowUtc, int paymentId)
+    {
+        const string chars = "abcdefghijkmnpqrstuvwxyz23456789";
+        var tail = new string(Enumerable.Range(0, 6).Select(_ => chars[System.Security.Cryptography.RandomNumberGenerator.GetInt32(chars.Length)]).ToArray());
+        return $"WRN-{Fmt.ToJakarta(nowUtc):yyyyMMdd}-{paymentId}-{tail}";
+    }
+
     // ===== Midtrans sandbox ("Uji coba") only: the QR picture link for the Midtrans QRIS simulator =====
     // Kept in memory only (never in the database or a log); never in mode Asli.
     public sealed record TestQr(int PaymentId, int? PcId, long Amount, string Url, DateTime ExpiresAtUtc);
@@ -116,7 +126,7 @@ public sealed class SaleService(
             return payment;
         }
 #endif
-        var orderId = $"WRN-{Fmt.ToJakarta(now):yyyyMMdd}-{payment.Id}";
+        var orderId = NewOrderId(now, payment.Id);
         payment.SetOrderId(orderId);
         try
         {
@@ -267,7 +277,7 @@ public sealed class SaleService(
         await db.SaveChangesAsync();
 
         var now = time.GetUtcNow().UtcDateTime;
-        var orderId = $"WRN-{Fmt.ToJakarta(now):yyyyMMdd}-{payment.Id}";
+        var orderId = NewOrderId(now, payment.Id);
         payment.SetOrderId(orderId);
         try
         {

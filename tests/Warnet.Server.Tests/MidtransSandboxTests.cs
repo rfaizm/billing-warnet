@@ -78,3 +78,21 @@ public class MidtransSandboxTests
         Assert.Equal(MidtransClient.NoPermissionText, await t.MidtransClient.TestKeyAsync("SB-Mid-server-restricted", production: false));
     }
 }
+
+// Order ids are unique per charge, also when payment numbers restart (new database, older backup restored).
+public class OrderIdTests
+{
+    [Fact]
+    public async Task Same_payment_number_in_two_databases_gives_two_order_ids()
+    {
+        using var a = new TestDb();
+        using var b = new TestDb();
+        var pa = await a.Sales.StartQrisAsync(await a.BudiOnShiftAsync(), new SaleRequest(SaleKind.GuestTicket, 1, 1));
+        var pb = await b.Sales.StartQrisAsync(await b.BudiOnShiftAsync(), new SaleRequest(SaleKind.GuestTicket, 1, 1));
+        Assert.Equal(pa.Id, pb.Id);
+        Assert.NotEqual(pa.OrderId, pb.OrderId);
+        Assert.Matches(@"^WRN-20261221-\d+-[a-z2-9]{6}$", pa.OrderId);
+        Assert.True(pa.OrderId!.Length <= 50);
+        Assert.Matches(@"^[A-Za-z0-9\-_.~]+$", pa.OrderId);
+    }
+}
