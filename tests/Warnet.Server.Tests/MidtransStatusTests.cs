@@ -69,13 +69,64 @@ public class MidtransStatusTests
     }
 
     [Fact]
-    public async Task Paid_with_a_wrong_signature_is_not_trusted()
+    public async Task Settlement_signed_with_the_separate_signature_secret_key_is_paid()
+    {
+        // Faiz's sandbox test 31 Dec: Midtrans signs with its "Signature Secret Key" (not our Server Key) since 28 Oct 2026.
+        var (t, p) = await OpenQrisAsync();
+        using var _ = t;
+        t.Midtrans.Status = id => (HttpStatusCode.OK, FakeMidtrans.RealisticStatus(id, "200", "settlement", Gross(p), key: "signature-secret-key"));
+        Assert.Equal(PaymentStatus.Paid, (await t.Sales.CheckQrisAsync(p.Id, "Budi")).Status);
+    }
+
+    [Theory]
+    [InlineData("order", "order lain")]
+    [InlineData("amount", "Jumlah")]
+    [InlineData("currency", "IDR")]
+    [InlineData("type", "QRIS")]
+    [InlineData("fraud", "menandai")]
+    public async Task Settlement_about_something_else_is_not_paid_and_shown(string wrong, string shown)
     {
         var (t, p) = await OpenQrisAsync();
         using var _ = t;
-        t.Midtrans.Status = id => (HttpStatusCode.OK, FakeMidtrans.RealisticStatus(id, "200", "settlement", Gross(p), key: "another-key"));
+        t.Midtrans.Status = id =>
+        {
+            var body = FakeMidtrans.RealisticStatus(wrong == "order" ? "WRN-20261221-999" : id, "200", "settlement", wrong == "amount" ? "80000.00" : Gross(p));
+            body = wrong switch
+            {
+                "currency" => body.Replace("\"IDR\"", "\"USD\""),
+                "type" => body.Replace("\"qris\"", "\"gopay\""),
+                "fraud" => body.Replace("\"accept\"", "\"deny\""),
+                _ => body
+            };
+            return (HttpStatusCode.OK, body);
+        };
         Assert.Equal(PaymentStatus.Pending, (await t.Sales.CheckQrisAsync(p.Id, "Budi")).Status);
-        Assert.Contains("tanda tangan", t.Sales.LastCheck(p.Id)!.Error);
+        Assert.Contains(shown, t.Sales.LastCheck(p.Id)!.Error);
+        using var db = t.Db();
+        Assert.False(db.LedgerEntries.Any(l => l.PaymentId == p.Id));
+    }
+
+    [Fact]
+    public async Task An_answer_from_another_host_is_not_trusted()
+    {
+        var (t, p) = await OpenQrisAsync();
+        using var _ = t;
+        t.Midtrans.Status = id => (HttpStatusCode.OK, FakeMidtrans.RealisticStatus(id, "200", "settlement", Gross(p)));
+        t.Midtrans.AnsweredBy = new HttpRequestMessage(HttpMethod.Get, "https://midtrans.example.net/v2/x/status");
+        Assert.Equal(PaymentStatus.Pending, (await t.Sales.CheckQrisAsync(p.Id, "Budi")).Status);
+        Assert.Contains("bukan dari", t.Sales.LastCheck(p.Id)!.Error);
+    }
+
+    [Fact]
+    public async Task Poll_cek_sekarang_and_recheck_at_once_complete_the_sale_once()
+    {
+        var (t, p) = await OpenQrisAsync();
+        using var _ = t;
+        t.Midtrans.Status = id => (HttpStatusCode.OK, FakeMidtrans.RealisticStatus(id, "200", "settlement", Gross(p)));
+        await Task.WhenAll(t.Sales.CheckQrisAsync(p.Id, "Budi"), t.Sales.CheckQrisAsync(p.Id, "Budi"), t.Sales.CheckQrisAsync(p.Id, ""), t.Sales.RecheckClosedQrisAsync());
+        using var db = t.Db();
+        Assert.Single(db.LedgerEntries.Where(l => l.PaymentId == p.Id));
+        Assert.Single(db.GuestTickets);
     }
 
     [Fact]

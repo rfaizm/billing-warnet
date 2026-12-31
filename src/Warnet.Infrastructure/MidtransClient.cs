@@ -100,14 +100,23 @@ public sealed class MidtransClient(HttpClient http, MidtransOptions options)
     }
 
     // Ask Midtrans if the QRIS was paid.
-    public async Task<PaymentStatus> GetStatusAsync(string orderId, CancellationToken ct = default) => (await CheckAsync(orderId, ct)).Status;
+    public async Task<PaymentStatus> GetStatusAsync(string orderId, long expectedAmount, CancellationToken ct = default) =>
+        (await CheckAsync(orderId, expectedAmount, ct)).Status;
 
     // The full answer. Network down: HttpRequestException (nothing may change). Any doubt -> Pending + Error (never silent).
-    public async Task<MidtransCheck> CheckAsync(string orderId, CancellationToken ct = default)
+    // Trust (we never take webhooks, we ask Midtrans ourselves): HTTPS with normal certificate checks to the exact host of
+    // the mode, authenticated with our Server Key, and the answer must be about OUR order: same order id, same amount,
+    // IDR, QRIS. signature_key is not used: since 28 Oct 2026 Midtrans signs with a separate "Signature Secret Key"
+    // (docs.midtrans.com/docs/access-keys) and the official libraries also trust the status they fetch themselves.
+    public async Task<MidtransCheck> CheckAsync(string orderId, long expectedAmount, CancellationToken ct = default)
     {
         using var request = NewRequest(HttpMethod.Get, $"/v2/{orderId}/status");
         using var response = await http.SendAsync(request, ct);
         var code = (int)response.StatusCode;
+        // A redirect to anywhere else is never trusted.
+        var answeredBy = response.RequestMessage?.RequestUri;
+        if (answeredBy is null || answeredBy.Scheme != Uri.UriSchemeHttps || answeredBy.Host != new Uri(Options.BaseUrl).Host)
+            return new MidtransCheck(PaymentStatus.Pending, code, null, null, $"Jawaban bukan dari {new Uri(Options.BaseUrl).Host}.");
         if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
             return new MidtransCheck(PaymentStatus.Pending, code, "403", null, NoPermissionText);
         JsonNode? json;
@@ -126,10 +135,22 @@ public sealed class MidtransClient(HttpClient http, MidtransOptions options)
         };
         if (error is not null) return new MidtransCheck(PaymentStatus.Pending, code, statusCode, tx, error);
         var status = MapStatus(tx);
-        // Only trust "paid" when the signature matches (proves the answer is from Midtrans and for this key).
-        if (status == PaymentStatus.Paid && !SignatureIsValid(json))
-            return new MidtransCheck(PaymentStatus.Pending, code, statusCode, tx, "Midtrans bilang lunas, tapi tanda tangan tidak cocok.");
+        if (AnswerMismatch(json, orderId, expectedAmount) is { } mismatch)
+            return new MidtransCheck(PaymentStatus.Pending, code, statusCode, tx, mismatch);
         return new MidtransCheck(status, code, statusCode, tx, null);
+    }
+
+    // The answer is about another order / amount / currency / payment type: never trusted (shown on screen).
+    public static string? AnswerMismatch(JsonNode json, string orderId, long expectedAmount)
+    {
+        if ((string?)json["order_id"] != orderId) return "Jawaban Midtrans untuk order lain.";
+        var gross = json["gross_amount"]?.ToString();
+        if (!decimal.TryParse(gross, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var amount) || amount != expectedAmount)
+            return $"Jumlah di Midtrans ({gross}) beda dengan di kasir ({expectedAmount}).";
+        if (json["currency"] is { } cur && (string?)cur != "IDR") return "Mata uang di Midtrans bukan IDR.";
+        if (json["payment_type"] is { } pt && (string?)pt != "qris") return "Jenis pembayaran di Midtrans bukan QRIS.";
+        if (json["fraud_status"] is { } fs && (string?)fs is not ("accept" or null)) return $"Midtrans menandai transaksi ini ({(string?)fs}).";
+        return null;
     }
 
     // true = cancelled at Midtrans (or it is already cancelled / expired there). false = refused, e.g. already paid.
@@ -150,14 +171,6 @@ public sealed class MidtransClient(HttpClient http, MidtransOptions options)
         "deny" or "failure" => PaymentStatus.Failed,
         _ => PaymentStatus.Pending
     };
-
-    // signature_key = SHA512(order_id + status_code + gross_amount + ServerKey)
-    private bool SignatureIsValid(JsonNode json)
-    {
-        var raw = $"{json["order_id"]}{json["status_code"]}{json["gross_amount"]}{Options.ServerKey}";
-        var expected = Convert.ToHexStringLower(SHA512.HashData(Encoding.UTF8.GetBytes(raw)));
-        return string.Equals(expected, (string?)json["signature_key"], StringComparison.OrdinalIgnoreCase);
-    }
 
     private HttpRequestMessage NewRequest(HttpMethod method, string path)
     {

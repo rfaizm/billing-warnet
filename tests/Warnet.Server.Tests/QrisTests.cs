@@ -79,7 +79,9 @@ public class QrisTests
     }
 
     [Fact]
-    public async Task Wrong_signature_is_not_trusted_as_paid()
+    // Since 28 Oct 2026 Midtrans signs with a separate Signature Secret Key: signature_key is not checked any more.
+    // The status we fetch ourselves (HTTPS, our key, our order id + amount) is what counts (see MidtransStatusTests).
+    public async Task Signature_not_made_with_our_server_key_does_not_block_a_real_payment()
     {
         using var t = new TestDb();
         var op = await t.BudiOnShiftAsync();
@@ -89,9 +91,9 @@ public class QrisTests
         t.Midtrans.BadSignature = true;
         var (status, _) = await t.Sales.CheckQrisAsync(payment.Id, "Budi");
 
-        Assert.Equal(PaymentStatus.Pending, status);
+        Assert.Equal(PaymentStatus.Paid, status);
         using var db = t.Db();
-        Assert.Equal(0, await db.LedgerEntries.CountAsync());
+        Assert.Equal(1, await db.LedgerEntries.CountAsync());
     }
 
     [Fact]

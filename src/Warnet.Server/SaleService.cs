@@ -80,7 +80,7 @@ public sealed class SaleService(
         {
             try
             {
-                var check = await midtrans.CheckAsync(p.OrderId!, ct);
+                var check = await midtrans.CheckAsync(p.OrderId!, p.Amount, ct);
                 if (check.Status != PaymentStatus.Paid || _paidAfterClose.ContainsKey(p.Id)) continue;
                 _paidAfterClose[p.Id] = new PaidAfterClose(p.Id, p.OrderId!, p.Amount, p.PcId);
                 db.AuditLogs.Add(new AuditLog(time.GetUtcNow().UtcDateTime, null, AuditActions.PaymentNotPaid,
@@ -292,6 +292,7 @@ public sealed class SaleService(
     {
         string orderId;
         DateTime? expires;
+        long amount;
         await using (var db = await dbFactory.CreateDbContextAsync())
         {
             var p = await db.Payments.SingleAsync(x => x.Id == paymentId);
@@ -300,10 +301,10 @@ public sealed class SaleService(
             if (!midtrans.IsConfigured)   // dev fake QR: only "Simulasi bayar" pays it
                 return time.GetUtcNow().UtcDateTime > p.ExpiresAtUtc?.AddMinutes(1)
                     ? (await CloseNotPaidAsync(paymentId, PaymentStatus.Expired), null) : (PaymentStatus.Pending, null);
-            (orderId, expires) = (p.OrderId!, p.ExpiresAtUtc);
+            (orderId, expires, amount) = (p.OrderId!, p.ExpiresAtUtc, p.Amount);
         }
 
-        var check = await midtrans.CheckAsync(orderId);   // no internet: throws, nothing changes
+        var check = await midtrans.CheckAsync(orderId, amount);   // no internet: throws, nothing changes
         _lastChecks[paymentId] = check with { };
         var status = check.Status;
         return status switch
@@ -323,18 +324,19 @@ public sealed class SaleService(
     public async Task<PaymentStatus> CancelQrisAsync(int paymentId)
     {
         string? orderId;
+        long amount;
         await using (var db = await dbFactory.CreateDbContextAsync())
         {
             var p = await db.Payments.SingleAsync(x => x.Id == paymentId);
             if (p.Status != PaymentStatus.Pending) return p.Status;
-            orderId = p.OrderId;
+            (orderId, amount) = (p.OrderId, p.Amount);
         }
         if (!InternetOnline) throw new InvalidOperationException(PaymentCheckText);
         if (orderId is not null && midtrans.IsConfigured)
         {
             try
             {
-                var check = await midtrans.CheckAsync(orderId);
+                var check = await midtrans.CheckAsync(orderId, amount);
                 _lastChecks[paymentId] = check;
                 if (check.Status == PaymentStatus.Paid)
                 {
@@ -345,7 +347,7 @@ public sealed class SaleService(
                 // Midtrans refuses to cancel (e.g. paid a moment ago): ask again, never cancel a paid QRIS here.
                 if (!await midtrans.CancelAsync(orderId))
                 {
-                    var again = await midtrans.CheckAsync(orderId);
+                    var again = await midtrans.CheckAsync(orderId, amount);
                     _lastChecks[paymentId] = again;
                     if (again.Status == PaymentStatus.Paid)
                     {

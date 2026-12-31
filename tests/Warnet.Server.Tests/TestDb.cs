@@ -164,6 +164,8 @@ public sealed class FakeMidtrans : HttpMessageHandler
     public Func<string, (HttpStatusCode Http, string Body)>? Status { get; set; }
     public string CancelBody { get; set; } = """{"status_code":"200","status_message":"Success, transaction is canceled","transaction_status":"cancel"}""";
     public int StatusCalls { get; private set; }
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _amounts = new();
+    public HttpRequestMessage? AnsweredBy { get; set; }   // pretend another host answered (a redirect)
 
     // A realistic Midtrans QRIS sandbox status body with a correct signature.
     public static string RealisticStatus(string orderId, string statusCode, string transactionStatus, string gross = "8000.00", string key = TestDb.FakeServerKey)
@@ -175,31 +177,39 @@ public sealed class FakeMidtrans : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var path = request.RequestUri!.AbsolutePath;
-        if (Forbidden)
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("""{"status_code":"403","status_message":"forbidden"}""") });
+        // Like the real handler: the response knows the request (the client checks which host answered).
+        Task<HttpResponseMessage> Reply(HttpStatusCode http, string body) =>
+            Task.FromResult(new HttpResponseMessage(http) { Content = new StringContent(body), RequestMessage = AnsweredBy ?? request });
+        if (Forbidden) return Reply(HttpStatusCode.Forbidden, """{"status_code":"403","status_message":"forbidden"}""");
         string json;
         if (path.EndsWith("/charge"))
+        {
+            // Remember the amount of each order: the status answer reports it back, like Midtrans.
+            var charge = System.Text.Json.Nodes.JsonNode.Parse(request.Content!.ReadAsStringAsync(ct).Result)!["transaction_details"]!;
+            _amounts[(string)charge["order_id"]!] = (long)charge["gross_amount"]!;
             json = $$"""{"status_code":"201","qr_string":"00020101021226FAKEQR","transaction_status":"pending"{{(QrActionsJson is null ? "" : ",\"actions\":" + QrActionsJson)}}}""";
+        }
         else if (path.Contains("KEYTEST"))   // Alur 11 key test: a known key gets "order not found"
             json = """{"status_code":"404","status_message":"Transaction doesn't exist."}""";
         else if (path.EndsWith("/status") && Status is not null)
         {
             StatusCalls++;
             var (http, body) = Status(path.Split('/')[2]);
-            return Task.FromResult(new HttpResponseMessage(http) { Content = new StringContent(body) });
+            return Reply(http, body);
         }
         else if (path.EndsWith("/status"))
         {
             StatusCalls++;
             var orderId = path.Split('/')[2];
-            const string code = "200", gross = "79000.00";
+            const string code = "200";
+            var gross = $"{_amounts.GetValueOrDefault(orderId, 79000)}.00";
             var sig = Convert.ToHexStringLower(SHA512.HashData(Encoding.UTF8.GetBytes(orderId + code + gross + TestDb.FakeServerKey)));
             if (BadSignature) sig = "bad";
             json = $$"""{"status_code":"{{code}}","order_id":"{{orderId}}","gross_amount":"{{gross}}","transaction_status":"{{TransactionStatus}}","signature_key":"{{sig}}"}""";
         }
         else json = CancelBody;
 
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+        return Reply(HttpStatusCode.OK, json);
     }
 }
 
