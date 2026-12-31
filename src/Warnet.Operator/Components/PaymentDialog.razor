@@ -38,10 +38,26 @@
             </div>
             <div class="muted">Berlaku @Fmt.Clock(SecondsLeft) · menunggu pembayaran…</div>
             <TestQrLink PaymentId="_payment!.Id" />
+            @* Never silent: what Midtrans answered last (test mode: the details), and "Cek sekarang". *@
+            @if (Sales.LastCheck(_payment!.Id) is { } lc)
+            {
+                @if (!lc.Trusted)
+                {
+                    <div class="refused">Belum bisa cek ke Midtrans: @lc.Error</div>
+                }
+                @if (Sales.SandboxQris)
+                {
+                    <div class="muted small-note">Uji coba · jawaban Midtrans: @(lc.TransactionStatus ?? "-") (HTTP @lc.Http, kode @(lc.StatusCode ?? "-"))</div>
+                }
+            }
             <div class="row">
                 <MudButton Variant="Variant.Outlined" OnClick="CancelQrisAsync">Batalkan</MudButton>
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="SwitchToCashAsync">Ganti ke Tunai</MudButton>
-                @if (IsDev)
+                @if (Sales.QrisReady)
+                {
+                    <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="CheckNowAsync">Cek sekarang</MudButton>
+                }
+                @if (IsDev && !Sales.QrisReady)   @* only for the fake QR; never next to a real Midtrans QR *@
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Warning" OnClick="SimulatePaidAsync">Simulasi bayar (dev)</MudButton>
                 }
@@ -123,35 +139,55 @@
         });
     }
 
-    // Ask Midtrans every 3 seconds.
+    // Ask Midtrans every 3 seconds; after problems a little slower (up to 15 s), never giving up while the QR is shown.
     private async Task PollAsync(int paymentId, CancellationToken ct)
     {
+        var wait = 3000;
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(3000, ct);
-                var (status, result) = await Sales.CheckQrisAsync(paymentId, Session.Operator!.DisplayName);
-                if (status == PaymentStatus.Paid)
-                {
-                    await InvokeAsync(() => OnPaid.InvokeAsync(result!));
-                    return;
-                }
-                if (status != PaymentStatus.Pending)
-                {
-                    _error = status == PaymentStatus.Expired ? "QRIS kedaluwarsa. Tidak ada pemasukan." : "QRIS gagal / dibatalkan.";
-                    _payment = null;
-                    await InvokeAsync(StateHasChanged);
-                    return;
-                }
+                await Task.Delay(wait, ct);
+                if (await CheckOnceAsync(paymentId)) return;
+                wait = Sales.LastCheck(paymentId) is { Trusted: false } ? Math.Min(wait * 2, 15000) : 3000;
             }
             catch (OperationCanceledException) { return; }
             catch (Exception)
             {
                 _error = SaleService.PaymentCheckText + " Status QRIS belum bisa dicek (internet?). Mencoba lagi…";
+                wait = Math.Min(wait * 2, 15000);
                 await InvokeAsync(StateHasChanged);
             }
         }
+    }
+
+    // true = finished (paid, expired or cancelled).
+    private async Task<bool> CheckOnceAsync(int paymentId)
+    {
+        var (status, result) = await Sales.CheckQrisAsync(paymentId, Session.Operator!.DisplayName);
+        if (status == PaymentStatus.Paid)
+        {
+            _poll?.Cancel();
+            await InvokeAsync(() => OnPaid.InvokeAsync(result!));
+            return true;
+        }
+        if (status != PaymentStatus.Pending)
+        {
+            _error = status == PaymentStatus.Expired ? "QRIS kedaluwarsa. Tidak ada pemasukan." : "QRIS gagal / dibatalkan.";
+            _payment = null;
+            _poll?.Cancel();
+            await InvokeAsync(StateHasChanged);
+            return true;
+        }
+        _error = null;
+        await InvokeAsync(StateHasChanged);
+        return false;
+    }
+
+    private async Task CheckNowAsync()
+    {
+        if (_payment is not { } p) return;
+        await RunAsync(async () => await CheckOnceAsync(p.Id));
     }
 
     private async Task SimulatePaidAsync()

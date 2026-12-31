@@ -160,6 +160,17 @@ public sealed class FakeMidtrans : HttpMessageHandler
     public bool BadSignature { get; set; }
     public string? QrActionsJson { get; set; } = """[{"name":"generate-qr-code","method":"GET","url":"https://api.sandbox.midtrans.com/v2/qris/test/qr-code"}]""";
     public bool Forbidden { get; set; }   // a Server Key without the needed permission (HTTP 403)
+    // Optional: a whole status answer (orderId -> (HTTP, body)) and the cancel answer, like the real sandbox sends.
+    public Func<string, (HttpStatusCode Http, string Body)>? Status { get; set; }
+    public string CancelBody { get; set; } = """{"status_code":"200","status_message":"Success, transaction is canceled","transaction_status":"cancel"}""";
+    public int StatusCalls { get; private set; }
+
+    // A realistic Midtrans QRIS sandbox status body with a correct signature.
+    public static string RealisticStatus(string orderId, string statusCode, string transactionStatus, string gross = "8000.00", string key = TestDb.FakeServerKey)
+    {
+        var sig = Convert.ToHexStringLower(SHA512.HashData(Encoding.UTF8.GetBytes(orderId + statusCode + gross + key)));
+        return $$"""{"status_code":"{{statusCode}}","status_message":"Success, transaction is found","transaction_id":"0d8f7f4a-1234-4c1e-9a57-3f0c2b9f1a11","order_id":"{{orderId}}","merchant_id":"G123456789","gross_amount":"{{gross}}","currency":"IDR","payment_type":"qris","transaction_time":"2026-12-21 10:00:05","transaction_status":"{{transactionStatus}}","fraud_status":"accept","acquirer":"gopay","expiry_time":"2026-12-21 10:10:05","signature_key":"{{sig}}"}""";
+    }
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -171,15 +182,22 @@ public sealed class FakeMidtrans : HttpMessageHandler
             json = $$"""{"status_code":"201","qr_string":"00020101021226FAKEQR","transaction_status":"pending"{{(QrActionsJson is null ? "" : ",\"actions\":" + QrActionsJson)}}}""";
         else if (path.Contains("KEYTEST"))   // Alur 11 key test: a known key gets "order not found"
             json = """{"status_code":"404","status_message":"Transaction doesn't exist."}""";
+        else if (path.EndsWith("/status") && Status is not null)
+        {
+            StatusCalls++;
+            var (http, body) = Status(path.Split('/')[2]);
+            return Task.FromResult(new HttpResponseMessage(http) { Content = new StringContent(body) });
+        }
         else if (path.EndsWith("/status"))
         {
+            StatusCalls++;
             var orderId = path.Split('/')[2];
             const string code = "200", gross = "79000.00";
             var sig = Convert.ToHexStringLower(SHA512.HashData(Encoding.UTF8.GetBytes(orderId + code + gross + TestDb.FakeServerKey)));
             if (BadSignature) sig = "bad";
             json = $$"""{"status_code":"{{code}}","order_id":"{{orderId}}","gross_amount":"{{gross}}","transaction_status":"{{TransactionStatus}}","signature_key":"{{sig}}"}""";
         }
-        else json = """{"status_code":"200","transaction_status":"cancel"}""";
+        else json = CancelBody;
 
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
     }

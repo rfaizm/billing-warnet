@@ -21,6 +21,13 @@ public sealed record MidtransOptions(string? ServerKey, bool IsProduction = fals
 // The picture link is what the Midtrans sandbox QRIS simulator needs (test mode only, see SaleService).
 public sealed record QrisCharge(string QrString, string? ImageUrl);
 
+// What Midtrans answered to "is it paid?" (never the key or the signature value).
+// Error null = a trustworthy answer. Paid only with a valid signature.
+public sealed record MidtransCheck(PaymentStatus Status, int Http, string? StatusCode, string? TransactionStatus, string? Error)
+{
+    public bool Trusted => Error is null;
+}
+
 // Talks to the Midtrans Core API for dynamic QRIS (TRD §11).
 public sealed class MidtransClient(HttpClient http, MidtransOptions options)
 {
@@ -93,21 +100,45 @@ public sealed class MidtransClient(HttpClient http, MidtransOptions options)
     }
 
     // Ask Midtrans if the QRIS was paid.
-    public async Task<PaymentStatus> GetStatusAsync(string orderId, CancellationToken ct = default)
+    public async Task<PaymentStatus> GetStatusAsync(string orderId, CancellationToken ct = default) => (await CheckAsync(orderId, ct)).Status;
+
+    // The full answer. Network down: HttpRequestException (nothing may change). Any doubt -> Pending + Error (never silent).
+    public async Task<MidtransCheck> CheckAsync(string orderId, CancellationToken ct = default)
     {
         using var request = NewRequest(HttpMethod.Get, $"/v2/{orderId}/status");
-        var json = await SendAsync(request, ct);
-        var status = MapStatus((string?)json["transaction_status"]);
-
-        // Only trust "paid" when the signature matches (proves the answer is from Midtrans).
-        if (status == PaymentStatus.Paid && !SignatureIsValid(json)) return PaymentStatus.Pending;
-        return status;
+        using var response = await http.SendAsync(request, ct);
+        var code = (int)response.StatusCode;
+        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            return new MidtransCheck(PaymentStatus.Pending, code, "403", null, NoPermissionText);
+        JsonNode? json;
+        try { json = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)); }
+        catch (System.Text.Json.JsonException) { json = null; }
+        if (json is null) return new MidtransCheck(PaymentStatus.Pending, code, null, null, $"Jawaban Midtrans tidak dikenali (HTTP {code}).");
+        var statusCode = (string?)json["status_code"];
+        var tx = (string?)json["transaction_status"];
+        string? error = statusCode switch
+        {
+            "401" => "Kunci ditolak Midtrans (401).",
+            "403" => NoPermissionText,
+            "404" => "Midtrans belum kenal transaksi ini (404).",
+            _ when code >= 500 || (statusCode?.StartsWith("5") ?? false) => $"Midtrans sedang bermasalah ({statusCode ?? code.ToString()}).",
+            _ => null,
+        };
+        if (error is not null) return new MidtransCheck(PaymentStatus.Pending, code, statusCode, tx, error);
+        var status = MapStatus(tx);
+        // Only trust "paid" when the signature matches (proves the answer is from Midtrans and for this key).
+        if (status == PaymentStatus.Paid && !SignatureIsValid(json))
+            return new MidtransCheck(PaymentStatus.Pending, code, statusCode, tx, "Midtrans bilang lunas, tapi tanda tangan tidak cocok.");
+        return new MidtransCheck(status, code, statusCode, tx, null);
     }
 
-    public async Task CancelAsync(string orderId, CancellationToken ct = default)
+    // true = cancelled at Midtrans (or it is already cancelled / expired there). false = refused, e.g. already paid.
+    public async Task<bool> CancelAsync(string orderId, CancellationToken ct = default)
     {
         using var request = NewRequest(HttpMethod.Post, $"/v2/{orderId}/cancel");
-        await SendAsync(request, ct);
+        var json = await SendAsync(request, ct);
+        var tx = (string?)json["transaction_status"];
+        return (string?)json["status_code"] == "200" || tx is "cancel" or "expire";
     }
 
     // Midtrans status -> our status. Unknown / not found yet -> still Pending.

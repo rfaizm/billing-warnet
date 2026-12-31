@@ -145,7 +145,7 @@
                 <div class="row">
                     <MudButton Variant="Variant.Outlined" OnClick="() => CancelQrisAsync(toCash: false)">Batalkan</MudButton>
                     <MudButton Variant="Variant.Outlined" OnClick="() => CancelQrisAsync(toCash: true)">Ganti ke Tunai</MudButton>
-                    @if (SaleService.IsDebug)
+                    @if (SaleService.IsDebug && !Sales.QrisReady)   @* only for the fake QR, never next to a real Midtrans QR *@
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Warning" OnClick="SimulatePaidAsync">Simulasi bayar (dev)</MudButton>
                     }

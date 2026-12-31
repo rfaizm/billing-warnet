@@ -154,11 +154,14 @@ public sealed class PaymentPoller(
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3), time);
+        var tick = 0;
         while (await timer.WaitForNextTickAsync(ct))
         {
             try
             {
                 if (!sales.InternetOnline) continue;
+                // At start and every 2 minutes: a QRIS closed here but paid at Midtrans is never lost (Dashboard warning).
+                if (tick++ % 40 == 0) await sales.RecheckClosedQrisAsync(ct);
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
                 // Every open QRIS (PC, food, operator): after an app restart / internet return it is finished or released here.
                 // An operator QRIS still shown in its dialog is checked by the dialog too: completing twice is impossible.

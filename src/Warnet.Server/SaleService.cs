@@ -58,6 +58,39 @@ public sealed class SaleService(
         ? _testQrs.Values.Where(q => q.ExpiresAtUtc > time.GetUtcNow().UtcDateTime).OrderBy(q => q.PaymentId).ToList() : [];
     public void ForgetTestQr(int paymentId) => _testQrs.TryRemove(paymentId, out _);
 
+    // The last answer from Midtrans per open QRIS (for the screen: never silent). Memory only, never the key.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, MidtransCheck> _lastChecks = new();
+    public MidtransCheck? LastCheck(int paymentId) => _lastChecks.TryGetValue(paymentId, out var c) ? c : null;
+
+    // QRIS closed here (cancelled / expired) in the last 24 h that Midtrans nevertheless reports as PAID (trusted answer).
+    // Never completed automatically (the customer may have left): shown on the Dashboard for the cashier to settle.
+    public sealed record PaidAfterClose(int PaymentId, string OrderId, long Amount, int? PcId);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, PaidAfterClose> _paidAfterClose = new();
+    public IReadOnlyList<PaidAfterClose> PaidAfterCloseList() => [.. _paidAfterClose.Values.OrderBy(p => p.PaymentId)];
+
+    public async Task RecheckClosedQrisAsync(CancellationToken ct = default)
+    {
+        if (!midtrans.IsConfigured || !InternetOnline) return;
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var since = time.GetUtcNow().UtcDateTime.AddHours(-24);
+        var closed = await db.Payments.Where(p => p.Method == PaymentMethod.Qris && p.CreatedAtUtc > since && p.OrderId != null
+                && (p.Status == PaymentStatus.Cancelled || p.Status == PaymentStatus.Expired))
+            .Select(p => new { p.Id, p.OrderId, p.Amount, p.PcId }).ToListAsync(ct);
+        foreach (var p in closed.Where(p => !p.OrderId!.StartsWith("DEV-")))
+        {
+            try
+            {
+                var check = await midtrans.CheckAsync(p.OrderId!, ct);
+                if (check.Status != PaymentStatus.Paid || _paidAfterClose.ContainsKey(p.Id)) continue;
+                _paidAfterClose[p.Id] = new PaidAfterClose(p.Id, p.OrderId!, p.Amount, p.PcId);
+                db.AuditLogs.Add(new AuditLog(time.GetUtcNow().UtcDateTime, null, AuditActions.PaymentNotPaid,
+                    $"{p.OrderId} DIBAYAR di Midtrans setelah ditutup di kasir ({Fmt.Rp(p.Amount)})"));
+                await db.SaveChangesAsync(ct);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException) { }
+        }
+    }
+
     private void KeepTestQr(Payment payment, QrisCharge charge, DateTime expiresAtUtc)
     {
         if (SandboxQris && charge.ImageUrl is { } url) _testQrs[payment.Id] = new TestQr(payment.Id, payment.PcId, payment.Amount, url, expiresAtUtc);
@@ -270,10 +303,14 @@ public sealed class SaleService(
             (orderId, expires) = (p.OrderId!, p.ExpiresAtUtc);
         }
 
-        var status = await midtrans.GetStatusAsync(orderId);   // no internet: throws, nothing changes
+        var check = await midtrans.CheckAsync(orderId);   // no internet: throws, nothing changes
+        _lastChecks[paymentId] = check with { };
+        var status = check.Status;
         return status switch
         {
             PaymentStatus.Paid => (PaymentStatus.Paid, await FulfilPaidAsync(paymentId, operatorName)),
+            // An answer we cannot trust (401/403/404/5xx/bad signature): never closed by the clock, shown on screen instead.
+            PaymentStatus.Pending when !check.Trusted => (PaymentStatus.Pending, null),
             PaymentStatus.Pending when time.GetUtcNow().UtcDateTime > expires?.AddMinutes(1)
                 => (await CloseNotPaidAsync(paymentId, PaymentStatus.Expired), null),
             PaymentStatus.Pending => (PaymentStatus.Pending, null),
@@ -297,12 +334,27 @@ public sealed class SaleService(
         {
             try
             {
-                if (await midtrans.GetStatusAsync(orderId) == PaymentStatus.Paid)
+                var check = await midtrans.CheckAsync(orderId);
+                _lastChecks[paymentId] = check;
+                if (check.Status == PaymentStatus.Paid)
                 {
                     await FulfilPaidAsync(paymentId, "");
                     return PaymentStatus.Paid;
                 }
-                await midtrans.CancelAsync(orderId);
+                if (!check.Trusted) throw new InvalidOperationException($"Belum bisa cek ke Midtrans: {check.Error} QRIS tetap terbuka; coba lagi.");
+                // Midtrans refuses to cancel (e.g. paid a moment ago): ask again, never cancel a paid QRIS here.
+                if (!await midtrans.CancelAsync(orderId))
+                {
+                    var again = await midtrans.CheckAsync(orderId);
+                    _lastChecks[paymentId] = again;
+                    if (again.Status == PaymentStatus.Paid)
+                    {
+                        await FulfilPaidAsync(paymentId, "");
+                        return PaymentStatus.Paid;
+                    }
+                    if (again.Status == PaymentStatus.Pending)
+                        throw new InvalidOperationException("Midtrans belum mau membatalkan QRIS ini. QRIS tetap terbuka; coba lagi sebentar.");
+                }
             }
             catch (HttpRequestException) { throw new InvalidOperationException(PaymentCheckText); }
         }

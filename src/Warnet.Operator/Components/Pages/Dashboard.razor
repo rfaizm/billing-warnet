@@ -66,6 +66,12 @@
             }
         </div>
 
+        @* A QRIS closed here (cancelled / expired) that Midtrans says was PAID: never lost, the cashier settles it. *@
+        @foreach (var pa in TestQrs.PaidAfterCloseList())
+        {
+            <div class="refused lost-warning">⚠ QRIS @pa.OrderId (@Fmt.Rp(pa.Amount)@(pa.PcId is { } ppc ? $", PC {_cards.FirstOrDefault(c => c.PcId == ppc)?.Number:00}" : "")) sudah DIBAYAR di Midtrans, tapi di kasir sudah dibatalkan / kedaluwarsa.
+                Berikan tiket / pesanannya secara manual, atau kembalikan uang pelanggan.</div>
+        }
         @* Midtrans sandbox ("Uji coba") only: QRIS made on a customer PC, so the cashier can pay it in the Midtrans simulator. *@
         @foreach (var tq in TestQrs.OpenTestQrs().Where(q => q.PcId is not null))
         {
