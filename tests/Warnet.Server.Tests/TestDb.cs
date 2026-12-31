@@ -158,13 +158,17 @@ public sealed class FakeMidtrans : HttpMessageHandler
 {
     public string TransactionStatus { get; set; } = "pending";
     public bool BadSignature { get; set; }
+    public string? QrActionsJson { get; set; } = """[{"name":"generate-qr-code","method":"GET","url":"https://api.sandbox.midtrans.com/v2/qris/test/qr-code"}]""";
+    public bool Forbidden { get; set; }   // a Server Key without the needed permission (HTTP 403)
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var path = request.RequestUri!.AbsolutePath;
+        if (Forbidden)
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("""{"status_code":"403","status_message":"forbidden"}""") });
         string json;
         if (path.EndsWith("/charge"))
-            json = """{"status_code":"201","qr_string":"00020101021226FAKEQR","transaction_status":"pending"}""";
+            json = $$"""{"status_code":"201","qr_string":"00020101021226FAKEQR","transaction_status":"pending"{{(QrActionsJson is null ? "" : ",\"actions\":" + QrActionsJson)}}}""";
         else if (path.Contains("KEYTEST"))   // Alur 11 key test: a known key gets "order not found"
             json = """{"status_code":"404","status_message":"Transaction doesn't exist."}""";
         else if (path.EndsWith("/status"))

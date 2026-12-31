@@ -470,3 +470,6 @@ tr.voided td.keep { text-decoration: none; opacity: 1; }
 .pw-big { font-family: "Rajdhani","Segoe UI",sans-serif; font-weight: 700; font-size: 1.6rem; color: var(--gold); letter-spacing: 2px; }
 .row-ok td:first-child { border-left: 3px solid var(--green); }
 .row-bad td:first-child { border-left: 3px solid #ef4444; }.bar-row { grid-template-columns: 200px 1fr 120px; }
+
+/* Midtrans sandbox: copy the QR picture link for the simulator */
+.test-qr { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 6px 0; }

@@ -37,6 +37,7 @@
                 <img src="@_qrImage" alt="QRIS" />
             </div>
             <div class="muted">Berlaku @Fmt.Clock(SecondsLeft) · menunggu pembayaran…</div>
+            <TestQrLink PaymentId="_payment!.Id" />
             <div class="row">
                 <MudButton Variant="Variant.Outlined" OnClick="CancelQrisAsync">Batalkan</MudButton>
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="SwitchToCashAsync">Ganti ke Tunai</MudButton>

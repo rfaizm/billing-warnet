@@ -48,6 +48,21 @@ public sealed class SaleService(
     public string QrisOffReason => !midtrans.IsConfigured && !IsDebug ? "QRIS belum diatur (owner: Pengaturan → QRIS). Pakai tunai." : QrisOffText;
     public const string PaymentCheckText = "Pembayaran sedang dicek, jangan bayar dua kali.";
 
+    // ===== Midtrans sandbox ("Uji coba") only: the QR picture link for the Midtrans QRIS simulator =====
+    // Kept in memory only (never in the database or a log); never in mode Asli.
+    public sealed record TestQr(int PaymentId, int? PcId, long Amount, string Url, DateTime ExpiresAtUtc);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TestQr> _testQrs = new();
+    public bool SandboxQris => midtrans.IsConfigured && !midtrans.Options.IsProduction;
+    public string? TestQrUrl(int paymentId) => SandboxQris && _testQrs.TryGetValue(paymentId, out var q) ? q.Url : null;
+    public IReadOnlyList<TestQr> OpenTestQrs() => SandboxQris
+        ? _testQrs.Values.Where(q => q.ExpiresAtUtc > time.GetUtcNow().UtcDateTime).OrderBy(q => q.PaymentId).ToList() : [];
+    public void ForgetTestQr(int paymentId) => _testQrs.TryRemove(paymentId, out _);
+
+    private void KeepTestQr(Payment payment, QrisCharge charge, DateTime expiresAtUtc)
+    {
+        if (SandboxQris && charge.ImageUrl is { } url) _testQrs[payment.Id] = new TestQr(payment.Id, payment.PcId, payment.Amount, url, expiresAtUtc);
+    }
+
     private void NeedQris()
     {
         if (!QrisAvailable) throw new InvalidOperationException(QrisOffText);
@@ -73,7 +88,8 @@ public sealed class SaleService(
         try
         {
             var qr = await midtrans.CreateQrisAsync(orderId, payment.Amount);
-            payment.SetQris(orderId, qr, now.AddMinutes(10));
+            payment.SetQris(orderId, qr.QrString, now.AddMinutes(10));
+            KeepTestQr(payment, qr, now.AddMinutes(10));
         }
         catch
         {
@@ -223,7 +239,8 @@ public sealed class SaleService(
         try
         {
             var qr = await midtrans.CreateQrisAsync(orderId, payment.Amount);
-            payment.SetQris(orderId, qr, now.AddMinutes(10));
+            payment.SetQris(orderId, qr.QrString, now.AddMinutes(10));
+            KeepTestQr(payment, qr, now.AddMinutes(10));
         }
         catch
         {
@@ -431,6 +448,7 @@ public sealed class SaleService(
 
     private async Task<SaleResult> FulfilPaidAsync(int paymentId, string operatorName)
     {
+        ForgetTestQr(paymentId);
         using var _ = await writeLock.EnterAsync();
         await using var db = await dbFactory.CreateDbContextAsync();
         await using var tx = await db.Database.BeginTransactionAsync();
@@ -571,6 +589,7 @@ public sealed class SaleService(
 
     private async Task<PaymentStatus> CloseNotPaidAsync(int paymentId, PaymentStatus status)
     {
+        ForgetTestQr(paymentId);
         await using var db = await dbFactory.CreateDbContextAsync();
         var p = await db.Payments.SingleAsync(x => x.Id == paymentId);
         if (p.Status != PaymentStatus.Pending) return p.Status;

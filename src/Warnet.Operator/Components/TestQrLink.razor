@@ -1,0 +1,21 @@
+﻿@inject SaleService Sales
+
+@* Midtrans sandbox ("Uji coba") only: copy the QR picture link for the Midtrans QRIS simulator. Never in mode Asli. *@
+@if (Sales.TestQrUrl(PaymentId) is { } url)
+{
+    <div class="test-qr">
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" OnClick="() => Copy(url)">Salin URL QR (uji coba)</MudButton>
+        <div class="muted small-note">Tempel di simulator Midtrans. Jangan scan pakai e-wallet asli.</div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public int PaymentId { get; set; }
+    [Inject] private ISnackbar Snackbar { get; set; } = null!;
+
+    private void Copy(string url)
+    {
+        System.Windows.Application.Current.Dispatcher.Invoke(() => System.Windows.Clipboard.SetText(url));
+        Snackbar.Add("URL QR disalin. Tempel di simulator QRIS Midtrans (sandbox).", Severity.Info);
+    }
+}

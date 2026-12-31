@@ -141,6 +141,7 @@
             {
                 <div class="qr-box"><img src="@_qrImage" alt="QRIS" /></div>
                 <div class="muted">Berlaku sampai @Fmt.Time(_qris.ExpiresAtUtc!.Value) · menunggu pembayaran…</div>
+                <TestQrLink PaymentId="_qris.Id" />
                 <div class="row">
                     <MudButton Variant="Variant.Outlined" OnClick="() => CancelQrisAsync(toCash: false)">Batalkan</MudButton>
                     <MudButton Variant="Variant.Outlined" OnClick="() => CancelQrisAsync(toCash: true)">Ganti ke Tunai</MudButton>

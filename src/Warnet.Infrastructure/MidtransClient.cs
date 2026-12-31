@@ -17,6 +17,10 @@ public sealed record MidtransOptions(string? ServerKey, bool IsProduction = fals
     public override string ToString() => $"MidtransOptions {{ Configured = {IsConfigured}, IsProduction = {IsProduction} }}";
 }
 
+// A QRIS from Midtrans: the text to draw, and (when Midtrans sends it) the link to its QR picture.
+// The picture link is what the Midtrans sandbox QRIS simulator needs (test mode only, see SaleService).
+public sealed record QrisCharge(string QrString, string? ImageUrl);
+
 // Talks to the Midtrans Core API for dynamic QRIS (TRD §11).
 public sealed class MidtransClient(HttpClient http, MidtransOptions options)
 {
@@ -39,6 +43,7 @@ public sealed class MidtransClient(HttpClient http, MidtransOptions options)
             using var response = await http.SendAsync(request, ct);
             var body = await response.Content.ReadAsStringAsync(ct);
             var code = (string?)JsonNode.Parse(body)?["status_code"];
+            if (code == "403" || response.StatusCode == System.Net.HttpStatusCode.Forbidden) return NoPermissionText;
             return code == "404" ? null : code == "401" || response.StatusCode == System.Net.HttpStatusCode.Unauthorized
                 ? "Kunci ditolak Midtrans. Cek lagi (dan cek mode Uji coba / Asli)." : $"Midtrans menjawab kode {code}. Coba lagi.";
         }
@@ -47,8 +52,13 @@ public sealed class MidtransClient(HttpClient http, MidtransOptions options)
         catch (System.Text.Json.JsonException) { return "Jawaban Midtrans tidak dikenali. Coba lagi."; }
     }
 
-    // Ask Midtrans for a QRIS code for this amount. Returns the text to draw as a QR image.
-    public async Task<string> CreateQrisAsync(string orderId, long amount, CancellationToken ct = default)
+    // Newer Midtrans Server Keys have permissions (dashboard → Settings → Access Keys). The app needs the Core API
+    // transaction calls: create (charge), read the status, cancel. A key without one of them gets HTTP 403.
+    public const string NoPermissionText =
+        "Kunci ini tidak punya izin untuk transaksi QRIS (buat, cek status, batalkan). Di dashboard Midtrans → Settings → Access Keys, beri izinnya atau pakai kunci lain.";
+
+    // Ask Midtrans for a QRIS code for this amount: the text to draw as a QR image + the picture link (if any).
+    public async Task<QrisCharge> CreateQrisAsync(string orderId, long amount, CancellationToken ct = default)
     {
         var body = new
         {
@@ -62,9 +72,24 @@ public sealed class MidtransClient(HttpClient http, MidtransOptions options)
 
         var status = (string?)json["status_code"];
         var qr = (string?)json["qr_string"];
+        if (status == "403") throw new InvalidOperationException(NoPermissionText);
         if (status != "201" || string.IsNullOrEmpty(qr))
             throw new InvalidOperationException($"Midtrans menolak QRIS: {(string?)json["status_message"]}");
-        return qr;
+        return new QrisCharge(qr, QrImageUrl(json));
+    }
+
+    // The "generate-qr-code-v2" action (newer), else "generate-qr-code". Only https links on midtrans.com.
+    public static string? QrImageUrl(JsonNode json)
+    {
+        if (json["actions"] is not JsonArray actions) return null;
+        foreach (var name in new[] { "generate-qr-code-v2", "generate-qr-code" })
+        {
+            var url = actions.OfType<JsonObject>().FirstOrDefault(a => (string?)a["name"] == name)?["url"]?.ToString();
+            if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
+                && (u.Host == "midtrans.com" || u.Host.EndsWith(".midtrans.com", StringComparison.OrdinalIgnoreCase)))
+                return u.ToString();
+        }
+        return null;
     }
 
     // Ask Midtrans if the QRIS was paid.
@@ -116,6 +141,7 @@ public sealed class MidtransClient(HttpClient http, MidtransOptions options)
     private async Task<JsonNode> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         using var response = await http.SendAsync(request, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) throw new InvalidOperationException(NoPermissionText);
         var text = await response.Content.ReadAsStringAsync(ct);
         return JsonNode.Parse(text) ?? throw new InvalidOperationException("Jawaban Midtrans kosong.");
     }

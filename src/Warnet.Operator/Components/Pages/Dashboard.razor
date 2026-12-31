@@ -9,6 +9,7 @@
 @inject TimeProvider Time
 @using Warnet.Infrastructure
 @inject BackupService Backup
+@inject SaleService TestQrs
 @inject NavigationManager Nav
 
 @* All PCs, live. Click a card to open the side panel. *@
@@ -65,6 +66,12 @@
             }
         </div>
 
+        @* Midtrans sandbox ("Uji coba") only: QRIS made on a customer PC, so the cashier can pay it in the Midtrans simulator. *@
+        @foreach (var tq in TestQrs.OpenTestQrs().Where(q => q.PcId is not null))
+        {
+            <div class="note-orange lost-warning">QRIS uji coba dari PC @(_cards.FirstOrDefault(c => c.PcId == tq.PcId)?.Number.ToString("00") ?? "?") · @Fmt.Rp(tq.Amount)
+                <TestQrLink PaymentId="tq.PaymentId" /></div>
+        }
         @* Alur 11: backup state (no backup for 26 h, failed, or on the same disk as the data). *@
         @if (Backup.State is { Folder: not null } bk && (bk.TooOld || bk.LastError is not null || bk.SameDriveAsDatabase))
         {
