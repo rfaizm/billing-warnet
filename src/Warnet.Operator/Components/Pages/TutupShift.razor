@@ -5,6 +5,7 @@
 @inject OperatorSession Session
 @inject OwnerGate Gate
 @inject PreviewPrinter Printer
+@inject PrinterService Paper
 @inject NavigationManager Nav
 
 @* Tutup Shift (FR-K16) with a BLIND count: first type the money in the drawer and lock it ("KUNCI HITUNGAN"),
@@ -13,8 +14,9 @@
 {
     <div class="card stack" style="max-width:520px">
         <div class="title" style="font-size:1.4rem">SHIFT DITUTUP</div>
-        <div class="muted">Laporan shift (kertas 58 mm):</div>
+        <div class="muted">Laporan shift (kertas @_paper mm):</div>
         <pre class="receipt">@string.Join("\n", Printer.LastLines)</pre>
+        @if (_printWarning is not null) { <div class="refused">⚠ Printer: @_printWarning Shift sudah ditutup; bisa Cetak ulang nanti.</div> }
         <div class="row">
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">Cetak ulang</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Finish">Selesai → layar login</MudButton>
@@ -185,7 +187,17 @@ else if (_warnings is { } w && Session.Shift is { } shift)
         finally { _busy = false; _confirm = false; }
     }
 
-    private Task PrintAsync() => Printer.PrintLinesAsync(ShiftCloseService.ReportLines(_report!));
+    // Preview + the printer from Pengaturan. A printer problem never blocks or undoes the shift close.
+    private int _paper = 58;
+    private string? _printWarning;
+    private async Task PrintAsync()
+    {
+        var config = await Paper.ConfigAsync();
+        _paper = config.IsSet ? config.Width : 58;
+        var lines = ShiftCloseService.ReportLines(_report!, _paper);
+        await Printer.PrintLinesAsync(lines);
+        _printWarning = await Paper.PrintAsync(lines);
+    }
 
     // Operator logs out; PCs keep running.
     private void Finish()

@@ -226,9 +226,9 @@ public sealed class FoodService(IDbContextFactory<WarnetDbContext> dbFactory, Ti
     }
 
     // Receipt text (58 mm).
-    public static IReadOnlyList<string> ReceiptLines(FoodSaleResult r)
+    public static IReadOnlyList<string> ReceiptLines(FoodSaleResult r, int paperMm = 58)
     {
-        const int w = 32;
+        var w = paperMm >= 80 ? 48 : 32;
         string Row(string l, string v) => l.Length + 1 + v.Length <= w ? l + v.PadLeft(w - l.Length) : $"{l}\n{v.PadLeft(w)}";
         string Center(string t) => t.Length >= w ? t[..w] : t.PadLeft((w + t.Length) / 2).PadRight(w);
         var o = r.Order;

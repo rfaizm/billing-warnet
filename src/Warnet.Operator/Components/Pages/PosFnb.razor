@@ -8,6 +8,7 @@
 @inject OperatorSession Session
 
 @inject PreviewPrinter Printer
+@inject PrinterService Paper
 @inject SessionTicker Ticker
 
 @* Alur 8 "POS F&B": photo menu left, cart right. Cash or QRIS (stock held while the QR is open). *@
@@ -191,10 +192,11 @@
             @if (_receipt is not null)
             {
                 <pre class="receipt">@string.Join("\n", _receipt)</pre>
+                @if (_printWarning is not null) { <div class="refused">⚠ Printer: @_printWarning Penjualan sudah tercatat.</div> }
             }
             <div class="row" style="justify-content:flex-end">
                 <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">Cetak struk</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => { _done = null; _receipt = null; }">OK</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => { _done = null; _receipt = null; _printWarning = null; }">OK</MudButton>
             </div>
         </div>
     </div>
@@ -215,6 +217,7 @@
     private Payment? _qris;
     private FoodSaleResult? _done;
     private IReadOnlyList<string>? _receipt;
+    private string? _printWarning;
     private CancellationTokenSource? _poll;
 
     private IEnumerable<MenuItem> Visible => _menu
@@ -364,8 +367,10 @@
 
     private async Task PrintAsync()
     {
-        _receipt = FoodService.ReceiptLines(_done!);
+        var config = await Paper.ConfigAsync();
+        _receipt = FoodService.ReceiptLines(_done!, config.IsSet ? config.Width : 58);
         await Printer.PrintLinesAsync(_receipt);
+        _printWarning = await Paper.PrintAsync(_receipt);   // never undoes the sale
     }
 
     public void Dispose()

@@ -4,6 +4,7 @@
 @inject ShiftCloseService ShiftClose
 @inject OperatorSession Session
 @inject PreviewPrinter Printer
+@inject PrinterService Paper
 
 @* Alur 7 "Tarik / Tambah Kas": the owner takes money out of / puts money into the drawer. Owner PIN; the operator on duty is the witness.
    Not income and not expense. After a save: a big "BERHASIL" pop-up (Faiz's request). *@
@@ -117,6 +118,7 @@
             @if (_slip is not null)
             {
                 <pre class="receipt">@string.Join("\n", _slip)</pre>
+                @if (_printWarning is not null) { <div class="refused">⚠ Printer: @_printWarning Kas sudah tercatat.</div> }
             }
             <div class="row" style="justify-content:flex-end">
                 @if (!d.Cancelled)
@@ -134,7 +136,8 @@ else if (_slip is not null)
         <div class="card pay-card stack" style="width:380px">
             <div class="title" style="font-size:1.2rem;margin:0">Slip dicetak</div>
             <pre class="receipt">@string.Join("\n", _slip)</pre>
-            <div class="row" style="justify-content:flex-end"><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => _slip = null">OK</MudButton></div>
+            @if (_printWarning is not null) { <div class="refused">⚠ Printer: @_printWarning Kas sudah tercatat.</div> }
+            <div class="row" style="justify-content:flex-end"><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => { _slip = null; _printWarning = null; }">OK</MudButton></div>
         </div>
     </div>
 }
@@ -248,12 +251,16 @@ else if (_slip is not null)
         finally { _busy = false; }
     }
 
+    // Preview on screen + the printer from Pengaturan (saved paper width). A printer problem never undoes the kas entry.
     private async Task PrintAsync(CashMoveRow r)
     {
-        var lines = CashService.SlipLines(r);
+        var config = await Paper.ConfigAsync();
+        var lines = CashService.SlipLines(r, config.IsSet ? config.Width : 58);
         await Printer.PrintLinesAsync(lines);
         _slip = lines;
+        _printWarning = await Paper.PrintAsync(lines);
     }
+    private string? _printWarning;
 
     private void CloseDone()
     {
